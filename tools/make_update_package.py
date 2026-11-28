@@ -19,6 +19,8 @@ build files, client_builder.py, launcher.py, lab_overlay.py (the bootstrap is ne
 Updates cannot add new Python libraries or new files under static\ - for those build a new Setup.
 """
 import argparse
+import ast
+import re
 import base64
 import hashlib
 import importlib.util
@@ -35,6 +37,31 @@ EXCLUDE_PY = {"local_config.py", "local_config.example.py", "lab_overlay.py", "c
               "fix_patient_name_en_and_map_templates.py", "enable_examining_tests.py", "db_add_columns.py",
               "db_dedupe_copied_results.py", "apply_patient_meta_vars.py", "apply_transliteration_engine.py",
               "extract_patient_route.py", "extract_print_function.py", "check_report_template_map.py", "update_publisher.py"}
+
+
+# حارس ضد الملفات الغريبة: lab_overlay يشغّل كل .py بجذر الحزمة وقت الإقلاع، فأي سكربت (اختبار/apply/patch/input) يوقف التحديث كله.
+_SKIP_RE = re.compile(r"^(apply_|patch_|check_|fix_|extract_|enable_|db_|restore_|reset_|ui3d_|test_|tmp_|old_)|(_test|_tool|_bak|_old)\.py$", re.I)
+_KEEP = {"app.py"}
+
+
+def _skip_reason(fn, full):
+    """يرجّع سبب استبعاد ملف .py من الحزمة، أو '' لو سليم."""
+    if fn in _KEEP:
+        return ""
+    if fn in EXCLUDE_PY:
+        return "قائمة الاستبعاد"
+    if _SKIP_RE.search(fn):
+        return "اسم سكربت مساعد"
+    try:
+        with open(full, "r", encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+    except Exception:
+        return ""
+    for node in tree.body:                      # استدعاء input() على مستوى الملف = سكربت تفاعلي يفشل داخل الـexe
+        for sub in ast.walk(node) if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else []:
+            if isinstance(sub, ast.Call) and getattr(sub.func, "id", "") == "input":
+                return "يستدعي input() بالمستوى الأعلى"
+    return ""
 
 
 def _crypto():
@@ -96,7 +123,11 @@ def main():
 
     files = []
     for fn in sorted(os.listdir(src)):
-        if fn.endswith(".py") and fn not in EXCLUDE_PY and os.path.isfile(os.path.join(src, fn)):
+        if fn.endswith(".py") and os.path.isfile(os.path.join(src, fn)):
+            why = _skip_reason(fn, os.path.join(src, fn))
+            if why:
+                print("SKIP  %-45s (%s)" % (fn, why))
+                continue
             files.append((fn, os.path.join(src, fn)))
     for dp, dns, fns in os.walk(os.path.join(src, "templates")):
         dns[:] = [d for d in dns if d != "__pycache__"]
@@ -104,6 +135,7 @@ def main():
             if fn.endswith(".html") or fn.endswith(".txt"):
                 full = os.path.join(dp, fn)
                 files.append((os.path.relpath(full, src).replace("\\", "/"), full))
+    print("PY files in package: " + ", ".join(sorted(n for n, _ in files if n.endswith(".py"))))
     if not any(n == "app.py" for n, _ in files):
         sys.exit("ERROR: app.py not found in " + src)
 

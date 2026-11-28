@@ -586,6 +586,19 @@ _BANNER_JS = r"""
     };
     hideT=setTimeout(hide,15000);
   }
+  // v144: بعد ضغط «تحديث الآن» يُعاد تشغيل البرنامج تلقائياً (عدّ تنازلي 8 ثوانٍ مع زر إلغاء) حتى يشتغل التحديث فعلاً
+  function autoRestart(v){
+    if(hideT){clearTimeout(hideT);hideT=null;}
+    var n=8,t=null;
+    function paint(){mk('<span>✅ تم تجهيز التحديث (إصدار '+esc(v)+'). سيُعاد تشغيل البرنامج خلال <b>'+n+'</b> ثوانٍ لتفعيله — احفظ عملك.</span>'+
+      '<button id="lisUpdGo" style="'+BTN+'background:#2e9e6b;color:#fff">إعادة التشغيل الآن</button>'+
+      '<button id="lisUpdCx" style="'+BTN+'background:transparent;color:#cfe0f5;border:1px solid #5b7aa0">لاحقاً</button>');
+      document.getElementById('lisUpdGo').onclick=go;
+      document.getElementById('lisUpdCx').onclick=function(){clearInterval(t);showStaged(v);};}
+    function go(){clearInterval(t);mk('<span>⏳ جاري إعادة التشغيل... لا تغلق النافذة</span>');
+      fetch('/api/update/restart',{method:'POST'}).then(function(){waitBack(v);}).catch(function(){waitBack(v);});}
+    paint();t=setInterval(function(){n--;if(n<=0){go();}else{paint();}},1000);
+  }
   function showAvail(v, notes){
     // «لاحقاً» تُحفظ 24 ساعة بالمتصفح (localStorage + كوكي احتياطي) بدل sessionStorage الي يضيع بنافذة البرنامج
     try{ var z=lget('lis_upd_later'); if(z){ var a=z.split('|'); if(a[0]===v && (Date.now()-Number(a[1]||0))<86400000) return; } }catch(e){}
@@ -600,7 +613,7 @@ _BANNER_JS = r"""
       mk('<span>⏳ جاري تنزيل التحديث وتجهيزه... (لن يُعاد تشغيل البرنامج الآن)</span>');
       fetch('/api/update/apply',{method:'POST'}).then(function(r){return r.json();}).then(function(j){
         if(!j.ok){mk('<span>⚠️ '+esc(j.message)+'</span>');hideT=setTimeout(hide,8000);return;}
-        showStaged(j.version);
+        autoRestart(j.version);
       }).catch(function(){mk('<span>⚠️ تعذر الاتصال بالبرنامج</span>');hideT=setTimeout(hide,8000);});
     };
   }

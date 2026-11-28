@@ -1,7 +1,7 @@
 {
- "version": "285",
- "file": "update_285.zip",
- "sha256": "e71aeac1ed842ae2b45fd4263c0e4b1a970d0ea71ed567c940fd02ca7918522e",
- "sig": "RxfBswxGrnjerAmlzgq+8UJ8mbrU0l3JZy3ZG3IvCBoJWfe5POQxZg9JIYbVcNviUSOL1f3QKTqgx4Dw38wSBQ==",
- "notes": ""
+ "version": "287",
+ "file": "update_287.zip",
+ "sha256": "7860e09cb88bed969b4df42cca2fafa849a7c24a94a959ab59bb37eaf6c633a4",
+ "sig": "ySiw5IeBUVSMy3eOKPWEPpfrPn9v8g/toFa/2Ee81BsKMDTTKKFnyZKutBxDeG2px1b18WHHok0gVsQ0xOLLDA==",
+ "notes": "اصلاح التحديث"
 }

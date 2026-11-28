@@ -2028,28 +2028,38 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .pnl input[type=number]{width:60px}
  .pnl button{background:#1d4ed8;color:#fff;border:0;border-radius:7px;padding:5px 12px;font:inherit;cursor:pointer;margin-left:6px}
  .pnl button.o{background:#64748b}
- /* v140: أنماط الترويسة */
- .st-compact .hd{padding-bottom:4px;margin-bottom:6px;border-bottom-width:1px}
- .st-compact .nm h1{font-size:17px}.st-compact .nm .sub{font-size:11px}
- .st-compact .info{grid-template-columns:repeat(4,1fr);font-size:13px}.st-compact .info .k{width:auto;padding:3px 5px}.st-compact .info .v{padding:3px 5px}.st-compact .info .cell{min-height:24px;flex-direction:column}
- .st-word .hd{display:block;position:relative;border:0;text-align:center;direction:rtl;padding-bottom:2px;margin-bottom:4px;min-height:54px}
- .st-word .hd{min-height:104px}.st-word .hd .lg img{max-height:100px;width:auto}.st-word .hd .lg{position:absolute;top:0;left:0}.st-word.lp-right .hd .lg{left:auto;right:0}.st-word.lp-center .hd .lg{position:static;text-align:center;margin-bottom:4px}
- .st-word .nm h1{display:inline-block;border:1.5px solid #6b8fcf;border-radius:10px;padding:6px 26px;background:linear-gradient(#fff,#dbe7fb);box-shadow:0 2px 4px rgba(0,0,0,.25);font-size:19px}
- .st-word #hdwrap{border-bottom:2px dashed #333;padding-bottom:6px;margin-bottom:6px}
- .st-word .info{grid-template-columns:1fr 1fr}
- .st-logo .hd{justify-content:center;border-bottom:0}.st-logo .hd .lg img{width:150px}
- .lp-center .hd{flex-direction:column;justify-content:center}.lp-center .hd .lg{order:-1;text-align:center}
- .lp-right .hd .lg{order:0}
- .page{width:210mm;min-height:297mm;box-sizing:border-box;margin:12px auto;background:#fff;padding:10mm;box-shadow:0 6px 24px rgba(0,0,0,.25)}
- .hd{display:flex;direction:ltr;align-items:center;gap:10px;border-bottom:2px solid #333;padding-bottom:8px;margin-bottom:10px}
- .hd .lg{flex:0 0 auto}.hd .lg img{width:{{ logo_width or 100 }}px;height:auto}
- .hd .lg.l{order:-1}
- .hd .nm{flex:1;text-align:center;direction:rtl}
- .nm h1{margin:0 0 2px;font-size:22px;color:{{ report_header_accent or '#26529C' }}}
- .nm .sub{font-size:13px;color:#444}
- .docs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 2px;margin-bottom:8px;font-family:{{ letterhead_font_family }}}
+ /* v143: الترويسة مطابقة لتقارير مصمم التقارير (لافتة + دكاترة + شعار) والعنوان بالأسفل */
+ .page{width:210mm;min-height:297mm;box-sizing:border-box;margin:12px auto;background:#fff;padding:10mm 10mm 22mm;box-shadow:0 6px 24px rgba(0,0,0,.25);position:relative;color:#14213D}
+ .lab-title-box{text-align:center;margin:0 auto 10px;border:2px solid var(--lc,#26529C);border-radius:20px;padding:5px 14px;max-width:480px;color:var(--lc,#26529C);font-weight:700;font-size:var(--ls,17px)}
+ .lab-title-box.nofr{border-color:transparent}
+ .sub{text-align:center;font-size:13px;color:#444;margin:0 0 6px}
+ .logo-center-row{text-align:center;margin-bottom:8px}.logo-center-row:empty{display:none}
+ .lg{flex:0 0 auto;display:flex;align-items:center;justify-content:center}.lg img{width:{{ logo_width or 100 }}px;height:auto}
+ .lg.l{order:-1}
+ .doctors-row{display:flex;direction:ltr;align-items:flex-start;justify-content:space-between;border-bottom:2px solid #333;padding-bottom:8px;margin-bottom:10px;gap:4px}
+ .docs{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 2px;align-items:start;font-family:{{ letterhead_font_family|default("'Segoe UI', Tahoma, Arial, sans-serif")|safe }}}
  .docs .c{text-align:center;line-height:1.4;font-size:{{ letterhead_font_size or 14 }}px}
  .docs .t{color:#7A1F1F;font-weight:700}.docs .n{color:#1F3B7A;font-weight:700}.docs .d{color:#1F3B7A}.docs .e{color:#1F3B7A;font-style:italic}
+ .ftr{position:absolute;left:10mm;right:10mm;bottom:8mm;border-top:1px dashed #333;padding-top:4px;font-size:14px;text-align:center;background:#fff}
+ .ftr .addr-label{text-decoration:underline;font-weight:700}.ftr .phone{color:#C0392B;font-weight:700}
+ /* أنماط الترويسة */
+ .st-compact .lab-title-box{font-size:15px;padding:3px 12px;margin-bottom:6px}
+ .st-compact .doctors-row{padding-bottom:4px;margin-bottom:6px;border-bottom-width:1px}
+ .st-compact .info{grid-template-columns:repeat(4,1fr);font-size:13px}.st-compact .info .k{width:auto;padding:3px 5px}.st-compact .info .v{padding:3px 5px}.st-compact .info .cell{min-height:24px;flex-direction:column}
+ .st-word .doctors-row{border-bottom:0}
+ .st-word .info{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px 10px;border:0;font-size:19px;margin:6px 0 10px}
+ .st-word .info .cell{border:0;min-height:0}.st-word .info .k{background:none;width:auto;padding:2px 6px 2px 0}.st-word .info .k::after{content:" :"}.st-word .info .v{flex:0 0 auto;padding:2px 4px;white-space:nowrap}.st-word .info .k{white-space:nowrap}.st-word .info .cell{gap:4px}
+ .st-word .info [data-k=sex]{order:1;justify-content:flex-start}.st-word .info [data-k=age]{order:2;justify-content:center}.st-word .info [data-k=name_ar]{order:3;justify-content:flex-end}.st-word .info .cell{grid-column:auto}.st-word.is-lines .info .k{width:auto;display:block}
+ .lg.wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:var(--lo,.12);z-index:0;pointer-events:none}.lg.wm img{width:320px}
+ #hdwrap,.info,.ttl,.body,.ftr{position:relative;z-index:1}.ftr{position:absolute}
+ .st-logo .doctors-row{justify-content:center;border-bottom:0}.st-logo .lg img{width:150px}
+ /* شكل بيانات المريض: سطور مثل التقارير */
+ .is-lines .info{border:0;grid-auto-flow:column;gap:2px 28px;font-size:16px}
+ .is-lines .info .cell{border:0;min-height:0}
+ .is-lines .info .k{background:none;width:40%;padding:3px 4px;color:#14213D;display:flex;justify-content:space-between;white-space:nowrap}.is-lines .info .k::after{content:":"}
+ .is-lines .info .v{padding:3px 4px}
+ .is-lines .info [data-k=name_ar]{order:1}.is-lines .info [data-k=name_en]{order:2}.is-lines .info [data-k=age]{order:3}.is-lines .info [data-k=sex]{order:4}.is-lines .info [data-k=ref]{order:5}.is-lines .info [data-k=sample]{order:6}.is-lines .info [data-k=reg]{order:7}.is-lines .info [data-k=date]{order:8}.is-lines .info [data-k=time]{order:9}
+ .st-compact.is-lines .info,.st-word.is-lines .info{grid-auto-flow:row}
  .info{display:grid;grid-template-columns:1fr 1fr;margin:8px 0;font-size:15px;direction:ltr;border-top:1px solid #333;border-left:1px solid #333}
  .info .cell{display:flex;border-right:1px solid #333;border-bottom:1px solid #333;min-height:30px}
  .info .k{font-weight:700;background:#f3f4f6;padding:5px 8px;width:38%;box-sizing:border-box;text-align:left}
@@ -2059,31 +2069,30 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .body{min-height:440px;border:1px dashed #94a3b8;padding:8px;outline:none;font-size:15px;line-height:1.8}
  [contenteditable]:focus{background:#fffbe6}
  @page{size:A4;margin:10mm}
- @media print{body{background:#fff}.bar,.pnl{display:none!important}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:0}.body{border:0}[contenteditable]:focus{background:none}}
+ @media print{body{background:#fff}.bar,.pnl{display:none!important}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:0 0 16mm}.ftr{position:fixed;left:0;right:0;bottom:0}.body{border:0}[contenteditable]:focus{background:none}}
 </style></head><body>
 <div class="bar no-print"><b>تقرير فارغ — اضغط على أي نص لتعديله، ومن «ترويسة التقرير» احذف أي جزء ثم اطبع</b>
  <button class="o" id="bTog" type="button">⚙ ترويسة التقرير</button><button onclick="window.print()">🖨 طباعة</button></div>
 <div class="pnl no-print" id="pnl">
  <div class="grp"><b>أجزاء الترويسة (شيل العلامة لحذف الجزء من الطباعة)</b><span id="gHd"></span></div>
  <div class="grp"><b>بيانات المريض</b><span id="gInfo"></span></div>
- <div class="grp"><b>شكل الترويسة</b><label>النمط <select id="sSty"><option value="classic">كلاسيك (شعار + اسم + أطباء)</option><option value="compact">مضغوط (شعار + اسم + بيانات بصف)</option><option value="word">مثل ورقة الوورد (لافتة + أطباء + بيانات)</option><option value="logo">الشعار + بيانات المريض فقط</option><option value="patient">بيانات المريض فقط (بدون ترويسة)</option></select></label> <label>مكان الشعار <select id="sLp"><option value="left">يسار</option><option value="right">يمين</option><option value="center">وسط</option></select></label> <label>حجم الشعار (px، 0 = الأصلي) <input type="number" id="nLw" min="0" max="400" step="10"></label> <span style="color:#64748b">اختيار النمط يضبط الأجزاء المحذوفة؛ بعدها شيل/ضع العلامات كما تريد.</span></div>
+ <div class="grp"><b>شكل الترويسة</b><label>النمط <select id="sSty"><option value="classic">مثل التقارير المصممة (لافتة + أطباء + شعار + بيانات)</option><option value="compact">مضغوط (شعار + اسم + بيانات بصف)</option><option value="word">ورقة جهاز CBC (لافتة + اسم/جنس/عمر فقط)</option><option value="logo">الشعار + بيانات المريض فقط</option><option value="patient">بيانات المريض فقط (بدون ترويسة)</option></select></label> <label>مكان الشعار <select id="sLp"><option value="auto">كما في التقارير</option><option value="left">يسار</option><option value="right">يمين</option><option value="center">وسط (تحت اسم المختبر)</option><option value="water">خلفية باهتة وسط الصفحة</option></select></label> <label>شفافية الشعار الخلفي % <input type="number" id="nLo" min="3" max="100" step="1"></label> <label>بيانات المريض <select id="sIs"><option value="lines">سطور (مثل التقارير)</option><option value="table">جدول بحدود</option></select></label> <label>حجم الشعار (px، 0 = الأصلي) <input type="number" id="nLw" min="0" max="400" step="10"></label> <span style="color:#64748b">اختيار النمط يضبط الأجزاء المحذوفة؛ بعدها شيل/ضع العلامات كما تريد.</span></div>
+ <div class="grp"><b>لافتة اسم المختبر (اضغط على النص بالورقة لتعديله)</b><label>لون الكتابة <input type="color" id="cLab"></label> <label>حجم الخط (px، 0 = تلقائي) <input type="number" id="nLs" min="0" max="60" step="1"></label> <label><input type="checkbox" id="kFr"> إطار حول الاسم</label> <span style="color:#64748b">النص واللون والعنوان السفلي يُحفظون بزر «حفظ كإعداد افتراضي».</span></div>
  <div class="grp"><label>حجم الترويسة % <input type="number" id="nScale" min="40" max="130" step="5"></label>
   <label>مسافة فارغة من الأعلى (مم) <input type="number" id="nTop" min="0" max="80" step="1"></label>
   <label>شعار مختلف لهذا التقرير <input type="file" id="fLogo" accept="image/*"></label><button type="button" class="o" id="bLogoX">إلغاء الشعار المخصص</button>
   <button type="button" id="bSave">💾 حفظ كإعداد افتراضي</button><button type="button" class="o" id="bAll">إظهار الكل</button><span id="sMsg" style="color:#15803d"></span></div>
 </div>
 <div class="page" id="pg"><div id="hdwrap">
- <div class="hd" id="hd">
-  <div class="lg {{ 'l' if logo_position != 'right' else '' }}" data-k="logo" data-l="الشعار"><img id="lgi" src="{{ logo_url if (logo_url and logo_position != 'none') else '' }}" alt=""></div>
-  <div class="nm" id="nm"><h1 data-k="lab" data-l="اسم المختبر" contenteditable="true">{{ lab_name_ar or brand_name }}</h1>
-   {% if report_header_subtitle %}<div class="sub" data-k="sub" data-l="العنوان الفرعي" contenteditable="true">{{ report_header_subtitle }}</div>{% endif %}
-   <div class="sub" data-k="addr" data-l="العنوان والهاتف" contenteditable="true">{{ lab_address }} {% if lab_phone %} — {{ lab_phone }}{% endif %}</div></div>
- </div>
- {% if letterhead_doctors %}<div class="docs" id="docs">
-  {% for d in letterhead_doctors %}<div class="c" data-k="d{{ loop.index0 }}" data-l="د. {{ d['name'] }}" contenteditable="true" style="{% if d['font_size'] %}font-size:{{ d['font_size'] }}px{% endif %}"><div class="t">{{ d['title'] or 'الدكتور' }}</div><div class="n">{{ d['name'] }}</div>
+ <div class="lab-title-box" id="nm" data-k="lab" data-l="اسم المختبر (اللافتة)" contenteditable="true">{{ lab_name_ar or brand_name }}</div>
+ {% if report_header_subtitle %}<div class="sub" data-k="sub" data-l="العنوان الفرعي" contenteditable="true">{{ report_header_subtitle }}</div>{% endif %}
+ <div class="logo-center-row" id="lgc"></div>
+ <div class="doctors-row" id="hd">
+  <div class="docs" id="docs">{% for d in letterhead_doctors or [] %}<div class="c" data-k="d{{ loop.index0 }}" data-l="د. {{ d['name'] }}" contenteditable="true" style="{% if d['font_size'] %}font-size:{{ d['font_size'] }}px{% endif %}"><div class="t">{{ d['title'] or 'الدكتور' }}</div><div class="n">{{ d['name'] }}</div>
    {% if d['degree_ar'] %}<div class="d">{{ (d['degree_ar'] or '')|e|replace('\\n','<br>'|safe) }}</div>{% endif %}
-   {% if d['degree_en'] %}<div class="e">{{ (d['degree_en'] or '')|e|replace('\\n','<br>'|safe) }}</div>{% endif %}</div>{% endfor %}
- </div>{% endif %}
+   {% if d['degree_en'] %}<div class="e">{{ (d['degree_en'] or '')|e|replace('\\n','<br>'|safe) }}</div>{% endif %}</div>{% endfor %}</div>
+  <div class="lg" id="lgbox" data-k="logo" data-l="الشعار"><img id="lgi" src="{{ logo_url if (logo_url and logo_position != 'none') else '' }}" alt=""></div>
+ </div>
 </div>
  <div class="info" id="info" dir="ltr">
   <div class="cell" data-k="name_ar" data-l="الاسم بالعربي"><div class="k" contenteditable="true">اسم المريض</div><div class="v ar" contenteditable="true">{{ info.name }}</div></div>
@@ -2098,6 +2107,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  </div>
  <div class="ttl" contenteditable="true" data-k="ttl" data-l="عنوان «Laboratory Report»">Laboratory Report</div>
  <div class="body" contenteditable="true" dir="auto"><br></div>
+ <div class="ftr" id="ftr" data-k="addr" data-l="العنوان والهاتف (أسفل الصفحة)"><span id="addr" contenteditable="true"><span class="addr-label">العنوان</span> : {{ lab_address }}{% if lab_phone %} // للاستفسار: <span class="phone">{{ lab_phone }}</span>{% endif %}</span></div>
 </div>
 <script>
 (function(){
@@ -2107,19 +2117,28 @@ CFG.logo=CFG.logo||'';var lgi=document.getElementById('lgi'),ORIG=lgi?(lgi.getAt
 function hasLogo(){return !!(CFG.logo||ORIG);}
 function isHid(k){return CFG.hide.indexOf(k)>=0||(k==='logo'&&!hasLogo());}
 function vis(ids){return ids.some(function(k){return !isHid(k);});}
-var PRESET={classic:{hide:['ttl']},compact:{hide:['ttl','sub','addr','d0','d1','d2','d3','d4','d5']},word:{hide:['ttl']},logo:{hide:['ttl','lab','sub','addr','d0','d1','d2','d3','d4','d5']},patient:{hide:['ttl','logo','lab','sub','addr','d0','d1','d2','d3','d4','d5']}};
-function applyCls(){var pg=document.getElementById('pg');pg.className='page st-'+(CFG.style||'classic')+' lp-'+(CFG.lpos||'left');if(lgi)lgi.style.width=(CFG.lw>0)?(CFG.lw+'px'):'';var lg=document.querySelector('.hd .lg');if(lg)lg.classList.toggle('l',(CFG.lpos||'left')==='left');}
+var LPOS0='{{ logo_position if logo_position in ('left','right','center') else 'right' }}';
+var DOC=['d0','d1','d2','d3','d4','d5'];
+var PRESET={classic:{hide:['ttl']},compact:{hide:['ttl','sub','addr'].concat(DOC)},word:{hide:['ttl','sub','name_en','date','time','ref','reg','sample'].concat(DOC)},logo:{hide:['ttl','lab','sub','addr'].concat(DOC)},patient:{hide:['ttl','logo','lab','sub','addr'].concat(DOC)}};
+var nm=document.getElementById('nm'),adr=document.getElementById('addr'),ORIGLAB=nm.innerText.trim(),ORIGADR=adr.innerText.trim();
+if(CFG.lt)nm.textContent=CFG.lt;if(CFG.la)adr.textContent=CFG.la;
+function applyCls(){var pg=document.getElementById('pg');pg.className='page st-'+(CFG.style||'classic')+' lp-'+(CFG.lpos||'auto')+' is-'+(CFG.istyle||'lines');if(lgi)lgi.style.width=(CFG.lw>0)?(CFG.lw+'px'):'';
+ var box=document.getElementById('lgbox'),pos=(CFG.lpos&&CFG.lpos!=='auto')?CFG.lpos:LPOS0;
+ box.classList.toggle('wm',pos==='water');pg.style.setProperty('--lo',((CFG.lo>0?CFG.lo:12)/100));
+ if(pos==='water'){pg.appendChild(box);box.classList.remove('l');}else if(pos==='center'){document.getElementById('lgc').appendChild(box);box.classList.remove('l');}else{document.getElementById('hd').appendChild(box);box.classList.toggle('l',pos==='left');}
+ nm.style.setProperty('--lc',CFG.lc||'#26529C');nm.style.setProperty('--ls',(CFG.ls>0?CFG.ls:17)+'px');nm.classList.toggle('nofr',CFG.lf===0);}
 function apply(){
   applyCls();
   if(lgi)lgi.src=CFG.logo||ORIG;
   els.forEach(function(e){e.style.display=isHid(e.getAttribute('data-k'))?'none':'';});
-  var hd=document.getElementById('hd'),nm=document.getElementById('nm'),docs=document.getElementById('docs'),info=document.getElementById('info');
+  var hd=document.getElementById('hd'),docs=document.getElementById('docs'),info=document.getElementById('info');
   var hk=els.filter(function(e){return hd.contains(e);}).map(function(e){return e.getAttribute('data-k');});
   if(hd)hd.style.display=vis(hk)?'':'none';
-  if(nm){var nk=els.filter(function(e){return nm.contains(e);}).map(function(e){return e.getAttribute('data-k');});nm.style.display=vis(nk)?'':'none';}
   if(docs){var dk=els.filter(function(e){return docs.contains(e);}).map(function(e){return e.getAttribute('data-k');});docs.style.display=vis(dk)?'':'none';}
   var ik=els.filter(function(e){return info.contains(e);}).map(function(e){return e.getAttribute('data-k');});
   info.style.display=vis(ik)?'':'none';
+  var nv=els.filter(function(e){return info.contains(e)&&e.style.display!=='none';}).length,sy=CFG.style||'classic';
+  info.style.gridTemplateRows=(sy==='classic'||sy==='logo'||sy==='patient')&&(CFG.istyle||'lines')==='lines'?'repeat('+Math.max(1,Math.ceil(nv/2))+',auto)':'';
   document.getElementById('hdwrap').style.zoom=(CFG.scale/100);
   document.getElementById('hdwrap').style.paddingTop=CFG.top+'mm';
 }
@@ -2133,14 +2152,17 @@ function build(){
     (document.getElementById('info').contains(e)?gI:gH).appendChild(lb);
   });
   var ns=document.getElementById('nScale'),nt=document.getElementById('nTop');ns.value=CFG.scale;nt.value=CFG.top;
-  var ss=document.getElementById('sSty'),sl=document.getElementById('sLp'),nw=document.getElementById('nLw');ss.value=CFG.style||'classic';sl.value=CFG.lpos||'left';nw.value=CFG.lw||0;
-  ss.onchange=function(){CFG.style=ss.value;CFG.hide=(PRESET[ss.value]||PRESET.classic).hide.slice();document.getElementById('gHd').innerHTML='';document.getElementById('gInfo').innerHTML='';build();apply();};
+  var ss=document.getElementById('sSty'),sl=document.getElementById('sLp'),nw=document.getElementById('nLw'),si=document.getElementById('sIs'),cl=document.getElementById('cLab'),nl=document.getElementById('nLs'),kf=document.getElementById('kFr');ss.value=CFG.style||'classic';sl.value=CFG.lpos||'auto';nw.value=CFG.lw||0;si.value=CFG.istyle||'lines';cl.value=CFG.lc||'#26529C';nl.value=CFG.ls||0;kf.checked=CFG.lf!==0;
+  var no=document.getElementById('nLo');no.value=CFG.lo||12;no.oninput=function(){CFG.lo=Math.max(3,Math.min(100,parseInt(no.value)||12));apply();};
+  si.onchange=function(){CFG.istyle=si.value;apply();};cl.oninput=function(){CFG.lc=cl.value;apply();};nl.oninput=function(){CFG.ls=Math.max(0,Math.min(60,parseInt(nl.value)||0));apply();};kf.onchange=function(){CFG.lf=kf.checked?1:0;apply();};
+  ss.onchange=function(){CFG.style=ss.value;CFG.lpos=(ss.value==='word')?'water':((CFG.lpos==='water')?'auto':CFG.lpos);CFG.hide=(PRESET[ss.value]||PRESET.classic).hide.slice();document.getElementById('gHd').innerHTML='';document.getElementById('gInfo').innerHTML='';build();apply();};
   sl.onchange=function(){CFG.lpos=sl.value;apply();};
   nw.oninput=function(){CFG.lw=Math.max(0,Math.min(400,parseInt(nw.value)||0));apply();};
   ns.oninput=function(){CFG.scale=Math.max(40,Math.min(130,parseInt(ns.value)||100));apply();};
   nt.oninput=function(){CFG.top=Math.max(0,Math.min(80,parseInt(nt.value)||0));apply();};
-  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='left';CFG.lw=0;gH.innerHTML='';gI.innerHTML='';build();apply();};
+  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
   document.getElementById('bSave').onclick=function(){
+    var t1=nm.innerText.trim(),t2=adr.innerText.trim();CFG.lt=(t1&&t1!==ORIGLAB)?t1.slice(0,120):'';CFG.la=(t2&&t2!==ORIGADR)?t2.slice(0,300):'';
     fetch('/api/blank-report-cfg',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(CFG)})
     .then(function(r){return r.json()}).then(function(j){var m=document.getElementById('sMsg');m.textContent=j.ok?' تم الحفظ — يُستعمل كل مرة':' تعذّر الحفظ';setTimeout(function(){m.textContent='';},3000);});
   };
@@ -2160,7 +2182,7 @@ build();apply();
 </script></body></html>"""
 
 
-_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "left", "lw": 0}
+_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "auto", "lw": 0, "istyle": "lines", "lc": "", "ls": 0, "lf": 1, "lt": "", "la": "", "lo": 12}
 
 
 def _blank_logo(x):
@@ -2169,22 +2191,39 @@ def _blank_logo(x):
     return x if re.match(r"^data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$", x) and len(x) <= 700000 else ""
 
 
+def _blank_clean(d):
+    """تنظيف إعداد التقرير الفارغ (يُستعمل عند الحفظ وعند القراءة). أي قيمة غير صالحة = الافتراضي."""
+    d = d if isinstance(d, dict) else {}
+    def _i(k, lo, hi, df):
+        try:
+            return max(lo, min(hi, int(d.get(k, df) or 0)))
+        except Exception:
+            return df
+    hide = [str(x) for x in (d.get("hide") or [])  if re.fullmatch(r"[a-z_0-9]{1,20}", str(x))][:40]
+    lc = d.get("lc") if isinstance(d.get("lc"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", d.get("lc")) else ""
+    return {"hide": hide, "scale": _i("scale", 40, 130, 100), "top": _i("top", 0, 80, 0),
+            "logo": _blank_logo(d.get("logo")),
+            "style": d.get("style") if d.get("style") in ("classic", "compact", "word", "logo", "patient") else "classic",
+            "lpos": d.get("lpos") if d.get("lpos") in ("auto", "left", "right", "center", "water") else "auto",
+            "lw": _i("lw", 0, 400, 0),
+            "istyle": d.get("istyle") if d.get("istyle") in ("lines", "table") else "lines",
+            "lc": lc, "ls": _i("ls", 0, 60, 0), "lf": 0 if str(d.get("lf", 1)) in ("0", "False", "false") else 1,
+            "lo": _i("lo", 3, 100, 12), "lt": str(d.get("lt") or "")[:120].strip(), "la": str(d.get("la") or "")[:300].strip()}
+
+
 def _blank_cfg(db):
-    """إعداد التقرير الفارغ المحفوظ: أجزاء محذوفة + حجم الترويسة + مسافة علوية. أي خلل = الافتراضي."""
+    """إعداد التقرير الفارغ المحفوظ. أي خلل = الافتراضي."""
     import json as _j
     try:
         raw = _get(db, "blank_report_cfg", "")
         if not raw:
-            return {"hide": list(_BLANK_DEFAULT["hide"]), "scale": 100, "top": 0, "logo": "", "style": "classic", "lpos": "left", "lw": 0}
+            return _blank_clean({"hide": list(_BLANK_DEFAULT["hide"])})
         d = _j.loads(raw)
-        hide = [str(x) for x in (d.get("hide") or []) if re.fullmatch(r"[a-z_0-9]{1,20}", str(x))][:40]
-        return {"hide": hide, "scale": max(40, min(130, int(d.get("scale", 100)))), "top": max(0, min(80, int(d.get("top", 0)))),
-                "logo": _blank_logo(d.get("logo")),
-                "style": d.get("style") if d.get("style") in ("classic", "compact", "word", "logo", "patient") else "classic",
-                "lpos": d.get("lpos") if d.get("lpos") in ("left", "right", "center") else "left",
-                "lw": max(0, min(400, int(d.get("lw", 0) or 0)))}
+        if "istyle" not in d:
+            d["istyle"] = "lines"
+        return _blank_clean(d)
     except Exception:
-        return dict(_BLANK_DEFAULT)
+        return _blank_clean({"hide": list(_BLANK_DEFAULT["hide"])})
 
 
 # ------------------------------------------------------------------ v138: أزرار صفحة «زيارة جديدة»
@@ -2504,7 +2543,7 @@ def install(app, helpers=None):
         d = request.get_json(silent=True) or {}
         db = _db()
         try:
-            _set(db, "blank_report_cfg", _j.dumps({"hide": d.get("hide") or [], "scale": d.get("scale", 100), "top": d.get("top", 0), "logo": _blank_logo(d.get("logo")), "style": d.get("style"), "lpos": d.get("lpos"), "lw": d.get("lw", 0)}))
+            _set(db, "blank_report_cfg", _j.dumps(_blank_clean(d)))
             db.commit()
             return jsonify(ok=True, cfg=_blank_cfg(db))
         finally:

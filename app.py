@@ -17035,6 +17035,56 @@ try:
     lab_updater.register(app, get_db, get_setting, set_setting, login_required)
 except Exception as _lu_err:
     print("lab_updater not loaded:", _lu_err)
+
+# --- v142: التحديث المجهَّز يُفعَّل تلقائياً. التحديث يُنزَّل ويُجهَّز لكنه لا يشتغل إلا بعد إغلاق عملية البرنامج وفتحها من جديد؛
+#     وإغلاق النافذة لا يغلق العملية، فيبقى العميل على النسخة القديمة (مثال: الشغّالة 280 والمجهَّزة 286).
+#     هنا: إذا في تحديث مجهَّز ولا أحد يستعمل البرنامج منذ 30 دقيقة → يعيد تشغيل نفسه مرة وحدة لكل إصدار.
+#     لإيقافه: الإعداد update_auto_restart = 0
+_V142 = {"last": time.time()}
+_V142_IDLE = 30 * 60
+
+
+@app.before_request
+def _v142_touch():
+    try:
+        p_ = request.path or ""
+        if p_.startswith(("/api/update/", "/static/", "/ledger/", "/favicon")):
+            return
+        if request.method != "GET" or (request.headers.get("Accept") or "").startswith("text/html"):
+            _V142["last"] = time.time()
+    except Exception:
+        pass
+
+
+def _v142_auto_restart_loop():
+    time.sleep(120)
+    while True:
+        db = None
+        try:
+            import lab_updater as _U
+            if _U.frozen():
+                db = get_db()
+                stg = _U.staged_version()
+                if (stg and get_setting(db, "update_auto_restart", "1") != "0"
+                        and get_setting(db, "v142_autorestart_ver", "") != stg
+                        and time.time() - _V142["last"] >= _V142_IDLE):
+                    set_setting(db, "v142_autorestart_ver", stg)
+                    db.commit()
+                    _U._ulog("v142: auto-restart to activate staged %s (idle %d min)" % (stg, int((time.time() - _V142["last"]) / 60)))
+                    _U.restart()
+        except Exception:
+            pass
+        finally:
+            try:
+                if db is not None:
+                    db.close()
+            except Exception:
+                pass
+        time.sleep(60)
+
+
+if os.environ.get("LIS_UPDATER_NO_THREADS") != "1":
+    threading.Thread(target=_v142_auto_restart_loop, daemon=True).start()
 # --- v60: صفحة المصمم "نشر تحديث للعملاء" (update_publisher.py): إعداد المفتاح/الرابط + زر بناء وتوقيع ونشر ---
 try:
     import update_publisher
