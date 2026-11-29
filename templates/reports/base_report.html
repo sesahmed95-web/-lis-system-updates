@@ -599,7 +599,7 @@
             <div class="prev-visit-note">زيارة سابقة بتاريخ: {{ previous_visit_date }}</div>
             {% endif %}
             {% if from_other_lab %}
-            <div class="other-lab-note">The sample received from another Lab.</div>
+            <div class="other-lab-note" style="white-space:nowrap;">The sample received from another Lab.</div>
             {% if other_lab_visit_id is defined and other_lab_visit_id %}
             {% set _olx = other_lab_extra(other_lab_visit_id) %}
             <div class="other-lab-note" id="olExtra" style="font-style:normal;{% if not _olx %}display:none;{% endif %}">{{ _olx }}</div>

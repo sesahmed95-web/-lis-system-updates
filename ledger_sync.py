@@ -2010,7 +2010,11 @@ def _blank_btn(page_html):
                 "var el=document.querySelector('a[href*=\"/print/full-report\"],[onclick*=\"/print/full-report\"],[data-href*=\"/print/full-report\"]');"
                 "if(!el)return;var b=document.createElement('a');b.id='lisBlankBtn';b.className=el.className;b.href='/front-desk/visits/'+vid+'/print/blank-report';"
                 "b.target='_blank';b.style.cssText=el.style.cssText;b.textContent='\\uD83D\\uDCC4 \\u0637\\u0628\\u0627\\u0639\\u0629 \\u062A\\u0642\\u0631\\u064A\\u0631 \\u0641\\u0627\\u0631\\u063A';"
-                "el.parentNode.insertBefore(b,el);}catch(e){}})();</script>") % m.group(1)
+                "el.parentNode.insertBefore(b,el);"
+                "var c=document.createElement('a');c.id='lisBlankCbc';c.className=el.className;c.href='#';c.style.cssText=el.style.cssText;c.textContent='\\uD83E\\uDE78 \\u062A\\u0642\\u0631\\u064A\\u0631 \\u0641\\u0627\\u0631\\u063A CBC';"
+                "c.onclick=function(ev){ev.preventDefault();var u='/front-desk/visits/'+vid+'/print/blank-report?preset=cbc';"
+                "var f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';f.src=u;f.onload=function(){setTimeout(function(){try{f.contentWindow.focus();f.contentWindow.print();}catch(e){window.open(u,'_blank');}setTimeout(function(){try{f.remove();}catch(e){}},90000);},500);};document.body.appendChild(f);};"
+                "el.parentNode.insertBefore(c,el);}catch(e){}})();</script>") % m.group(1)
     except Exception:
         return ""
 
@@ -2040,7 +2044,10 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .docs{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 2px;align-items:start;font-family:{{ letterhead_font_family|default("'Segoe UI', Tahoma, Arial, sans-serif")|safe }}}
  .docs .c{text-align:center;line-height:1.4;font-size:{{ letterhead_font_size or 14 }}px}
  .docs .t{color:#7A1F1F;font-weight:700}.docs .n{color:#1F3B7A;font-weight:700}.docs .d{color:#1F3B7A}.docs .e{color:#1F3B7A;font-style:italic}
- .ftr{position:absolute;left:10mm;right:10mm;bottom:8mm;border-top:1px dashed #333;padding-top:4px;font-size:14px;text-align:center;background:#fff}
+ .fwrap{position:absolute;left:10mm;right:10mm;bottom:8mm;background:#fff}
+ .ftr{border-top:1px dashed #333;padding-top:4px;font-size:14px;text-align:center;background:#fff}
+ .olab{direction:ltr;text-align:left;font-style:italic;font-weight:700;font-size:15px;margin:0 0 6px}
+ .cmt{display:flex;gap:6px;align-items:flex-start;direction:ltr;text-align:left;font-size:15px;line-height:1.6;margin:0 0 8px;min-height:1.6em;position:relative;z-index:1}.cmt .cl{font-weight:700;margin-right:6px}.cmt .ct{flex:1;min-height:1.6em;outline:none;white-space:pre-wrap}
  .ftr .addr-label{text-decoration:underline;font-weight:700}.ftr .phone{color:#C0392B;font-weight:700}
  /* أنماط الترويسة */
  .st-compact .lab-title-box{font-size:15px;padding:3px 12px;margin-bottom:6px}
@@ -2051,7 +2058,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .st-word .info .cell{border:0;min-height:0}.st-word .info .k{background:none;width:auto;padding:2px 6px 2px 0}.st-word .info .k::after{content:" :"}.st-word .info .v{flex:0 0 auto;padding:2px 4px;white-space:nowrap}.st-word .info .k{white-space:nowrap}.st-word .info .cell{gap:4px}
  .st-word .info [data-k=sex]{order:1;justify-content:flex-start}.st-word .info [data-k=age]{order:2;justify-content:center}.st-word .info [data-k=name_ar]{order:3;justify-content:flex-end}.st-word .info .cell{grid-column:auto}.st-word.is-lines .info .k{width:auto;display:block}
  .lg.wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:var(--lo,.12);z-index:0;pointer-events:none}.lg.wm img{width:320px}
- #hdwrap,.info,.ttl,.body,.ftr{position:relative;z-index:1}.ftr{position:absolute}
+ #hdwrap,.info,.ttl,.body,.fwrap{position:relative;z-index:1}.fwrap{position:absolute}
  .st-logo .doctors-row{justify-content:center;border-bottom:0}.st-logo .lg img{width:150px}
  /* شكل بيانات المريض: سطور مثل التقارير */
  .is-lines .info{border:0;grid-auto-flow:column;gap:2px 28px;font-size:16px}
@@ -2064,7 +2071,8 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .info .cell{display:flex;border-right:1px solid #333;border-bottom:1px solid #333;min-height:30px}
  .info .k{font-weight:700;background:#f3f4f6;padding:5px 8px;width:38%;box-sizing:border-box;text-align:left}
  .info .v{flex:1;padding:5px 8px;text-align:left;unicode-bidi:plaintext;direction:ltr}
- .info .v.ar{direction:rtl;text-align:right}
+ .info .v.ar{direction:rtl;text-align:left;unicode-bidi:plaintext}
+ .is-lines .info .v.ar,.st-compact .info .v.ar{text-align:left}
  /* v146: نمط CBC لجهاز بيكمن: ورقة بيضاء، لافتة عالية، سطر مريض واحد، شعار باهت مكان ختم الجهاز، العنوان بالأسفل */
  .st-cbc{padding-top:6mm}
  .st-cbc .lab-title-box{margin:0 auto 6px}
@@ -2073,28 +2081,30 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .st-cbc .info .cell{border:0;min-height:0}.st-cbc .info .k{background:none;width:auto;padding:0 4px 0 0;white-space:nowrap;display:block}.st-cbc .info .k::after{content:" :"}.st-cbc .info .v{padding:0 4px;white-space:nowrap;flex:0 0 auto}
  .st-cbc .info [data-k=name_ar]{order:1}.st-cbc .info [data-k=age]{order:2}.st-cbc .info [data-k=sex]{order:3}.st-cbc .info [data-k=date]{order:4}
  .st-cbc .info .v.ar,.st-cbc .info .v{direction:rtl;text-align:right}
+ .st-cbc.cbc-en .info [data-k=age],.st-cbc.cbc-en .info [data-k=sex],.st-cbc.cbc-en .info [data-k=date]{direction:ltr}.st-cbc.cbc-en .info [data-k=age] .v,.st-cbc.cbc-en .info [data-k=sex] .v,.st-cbc.cbc-en .info [data-k=date] .v{direction:ltr;text-align:left}
  .st-cbc .body{border:0;min-height:560px}
  .st-cbc .ftr{border-top:0}
  .st-cbc .lg.wm{top:var(--ly,34mm);left:50%;transform:translate(-50%,0)}.st-cbc .lg.wm img{width:130px}
  .ttl{text-align:center;font-size:22px;font-weight:700;text-decoration:underline;margin:14px 0}
- .body{min-height:440px;border:1px dashed #94a3b8;padding:8px;outline:none;font-size:15px;line-height:1.8}
+ .body{min-height:440px;border:0;padding:8px;outline:none;font-size:15px;line-height:1.8}
  [contenteditable]:focus{background:#fffbe6}
  @page{size:A4;margin:10mm}
- @media print{body{background:#fff}.bar,.pnl{display:none!important}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:0 0 16mm}.ftr{position:fixed;left:0;right:0;bottom:0}.body{border:0}[contenteditable]:focus{background:none}}
+ @media print{body{background:#fff}.bar,.pnl{display:none!important}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:0 0 16mm}.fwrap{position:fixed;left:0;right:0;bottom:0}.body{border:0}[contenteditable]:focus{background:none}}
 </style></head><body>
 <div class="bar no-print"><b>تقرير فارغ — اضغط على أي نص لتعديله، ومن «ترويسة التقرير» احذف أي جزء ثم اطبع</b>
- <button class="o" id="bTog" type="button">⚙ ترويسة التقرير</button><button onclick="window.print()">🖨 طباعة</button></div>
+ <button class="o" id="bCm" type="button">＋ Comment / Note</button><button class="o" id="bTog" type="button">⚙ ترويسة التقرير</button><button onclick="window.print()">🖨 طباعة</button></div>
 <div class="pnl no-print" id="pnl">
  <div class="grp"><b>أجزاء الترويسة (شيل العلامة لحذف الجزء من الطباعة)</b><span id="gHd"></span></div>
  <div class="grp"><b>بيانات المريض</b><span id="gInfo"></span></div>
- <div class="grp"><b>شكل الترويسة</b><label>النمط <select id="sSty"><option value="classic">مثل التقارير المصممة (لافتة + أطباء + شعار + بيانات)</option><option value="compact">مضغوط (شعار + اسم + بيانات بصف)</option><option value="word">ورقة جهاز CBC (لافتة + اسم/جنس/عمر فقط)</option><option value="cbc">تقرير CBC — جهاز بيكمن (ورقة بيضاء + ترويسة عالية)</option><option value="logo">الشعار + بيانات المريض فقط</option><option value="patient">بيانات المريض فقط (بدون ترويسة)</option></select></label> <label>مكان الشعار <select id="sLp"><option value="auto">كما في التقارير</option><option value="left">يسار</option><option value="right">يمين</option><option value="center">وسط (تحت اسم المختبر)</option><option value="water">خلفية باهتة وسط الصفحة</option></select></label> <label>شفافية الشعار الخلفي % <input type="number" id="nLo" min="3" max="100" step="1"></label> <label>حجم خط بيانات المريض (px، 0 = تلقائي) <input type="number" id="nPs" min="0" max="40" step="1"></label> <label>مكان الشعار من الأعلى لنمط CBC (مم، 0 = تلقائي) <input type="number" id="nLy" min="0" max="200" step="1"></label> <label>بيانات المريض <select id="sIs"><option value="lines">سطور (مثل التقارير)</option><option value="table">جدول بحدود</option></select></label> <label>حجم الشعار (px، 0 = الأصلي) <input type="number" id="nLw" min="0" max="400" step="10"></label> <span style="color:#64748b">اختيار النمط يضبط الأجزاء المحذوفة؛ بعدها شيل/ضع العلامات كما تريد.</span></div>
+ <div class="grp"><b>شكل الترويسة</b><label>النمط <select id="sSty"><option value="classic">مثل التقارير المصممة (لافتة + أطباء + شعار + بيانات)</option><option value="compact">مضغوط (شعار + اسم + بيانات بصف)</option><option value="word">ورقة جهاز CBC (لافتة + اسم/جنس/عمر فقط)</option><option value="cbc">تقرير CBC — جهاز بيكمن (ورقة بيضاء + ترويسة عالية)</option><option value="logo">الشعار + بيانات المريض فقط</option><option value="patient">بيانات المريض فقط (بدون ترويسة)</option></select></label> <label>مكان الشعار <select id="sLp"><option value="auto">كما في التقارير</option><option value="left">يسار</option><option value="right">يمين</option><option value="center">وسط (تحت اسم المختبر)</option><option value="water">خلفية باهتة وسط الصفحة</option></select></label> <label>شفافية الشعار الخلفي % <input type="number" id="nLo" min="3" max="100" step="1"></label> <label><input type="checkbox" id="kEn"> الجنس والعمر والتاريخ بالإنكليزي أيضاً (نمط CBC)</label> <label>حجم خط بيانات المريض (px، 0 = تلقائي) <input type="number" id="nPs" min="0" max="40" step="1"></label> <label>مكان الشعار من الأعلى لنمط CBC (مم، 0 = تلقائي) <input type="number" id="nLy" min="0" max="200" step="1"></label> <label>بيانات المريض <select id="sIs"><option value="lines">سطور (مثل التقارير)</option><option value="table">جدول بحدود</option></select></label> <label>حجم الشعار (px، 0 = الأصلي) <input type="number" id="nLw" min="0" max="400" step="10"></label> <span style="color:#64748b">اختيار النمط يضبط الأجزاء المحذوفة؛ بعدها شيل/ضع العلامات كما تريد.</span></div>
+ <div class="grp"><b>تعليق / Note أعلى الصفحة (فوق اسم المختبر، بالإنكليزي، سطر أو أكثر)</b><label><input type="checkbox" id="kCm"> إظهار</label> <label>العنوان <select id="sCml"><option value="Comment:">Comment:</option><option value="Note:">Note:</option><option value="">بدون عنوان</option></select></label> <span style="color:#64748b">اكتب النص بالورقة نفسها (Enter = سطر جديد)؛ النص لهذا التقرير فقط، والإظهار/العنوان يُحفظان.</span></div>
  <div class="grp"><b>لافتة اسم المختبر (اضغط على النص بالورقة لتعديله)</b><label>لون الكتابة <input type="color" id="cLab"></label> <label>حجم الخط (px، 0 = تلقائي) <input type="number" id="nLs" min="0" max="60" step="1"></label> <label><input type="checkbox" id="kFr"> إطار حول الاسم</label> <span style="color:#64748b">النص واللون والعنوان السفلي يُحفظون بزر «حفظ كإعداد افتراضي».</span></div>
  <div class="grp"><label>حجم الترويسة % <input type="number" id="nScale" min="40" max="130" step="5"></label>
   <label>مسافة فارغة من الأعلى (مم) <input type="number" id="nTop" min="0" max="80" step="1"></label>
   <label>شعار مختلف لهذا التقرير <input type="file" id="fLogo" accept="image/*"></label><button type="button" class="o" id="bLogoX">إلغاء الشعار المخصص</button>
   <button type="button" id="bSave">💾 حفظ كإعداد افتراضي</button><button type="button" class="o" id="bAll">إظهار الكل</button><span id="sMsg" style="color:#15803d"></span></div>
 </div>
-<div class="page" id="pg"><div id="hdwrap">
+<div class="page" id="pg"><div class="cmt" id="cmt" dir="ltr" style="display:none"><b class="cl" id="cmtl" contenteditable="false">Comment:</b><span class="ct" id="cmtt" contenteditable="true" spellcheck="true"></span></div><div id="hdwrap">
  <div class="lab-title-box" id="nm" data-k="lab" data-l="اسم المختبر (اللافتة)" contenteditable="true">{{ lab_name_ar or brand_name }}</div>
  {% if report_header_subtitle %}<div class="sub" data-k="sub" data-l="العنوان الفرعي" contenteditable="true">{{ report_header_subtitle }}</div>{% endif %}
  <div class="logo-center-row" id="lgc"></div>
@@ -2118,7 +2128,8 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  </div>
  <div class="ttl" contenteditable="true" data-k="ttl" data-l="عنوان «Laboratory Report»">Laboratory Report</div>
  <div class="body" contenteditable="true" dir="auto"><br></div>
- <div class="ftr" id="ftr" data-k="addr" data-l="العنوان والهاتف (أسفل الصفحة)"><span id="addr" contenteditable="true"><span class="addr-label">العنوان</span> : {{ lab_address }}{% if lab_phone %} // للاستفسار: <span class="phone">{{ lab_phone }}</span>{% endif %}</span></div>
+ <div class="fwrap" id="fwrap"><div class="olab" data-k="olab" data-l="عبارة «The sample received from another Lab.» (أسفل الصفحة)" contenteditable="true" dir="ltr"><span style="white-space:nowrap">The sample received from another Lab.</span>{% if info.other_note %}<br>{{ info.other_note }}{% endif %}</div>
+ <div class="ftr" id="ftr" data-k="addr" data-l="العنوان والهاتف (أسفل الصفحة)"><span id="addr" contenteditable="true"><span class="addr-label">العنوان</span> : {{ lab_address }}{% if lab_phone %} // للاستفسار: <span class="phone">{{ lab_phone }}</span>{% endif %}</span></div></div>
 </div>
 <script>
 (function(){
@@ -2131,14 +2142,17 @@ function vis(ids){return ids.some(function(k){return !isHid(k);});}
 var LPOS0='{{ logo_position if logo_position in ('left','right','center') else 'right' }}';
 var DOC=['d0','d1','d2','d3','d4','d5'];
 var PRESET={classic:{hide:['ttl']},compact:{hide:['ttl','sub','addr'].concat(DOC)},word:{hide:['ttl','sub','name_en','date','time','ref','reg','sample'].concat(DOC)},logo:{hide:['ttl','lab','sub','addr'].concat(DOC)},patient:{hide:['ttl','logo','lab','sub','addr'].concat(DOC)},cbc:{hide:['ttl','sub','name_en','time','ref','reg','sample'].concat(DOC)}};
+var LASTSTY0=null;var OTHER={{ 'true' if info.other_lab else 'false' }};
+function fixO(){var i=CFG.hide.indexOf('olab');if(OTHER){if(i>=0)CFG.hide.splice(i,1);}else if(i<0)CFG.hide.push('olab');}fixO();
 var AR={name_ar:'اسم المريض',age:'العمر',sex:'الجنس',date:'التاريخ'},ARV={age:function(v){return v.replace(/\\s*Years?/i,' سنة');},sex:function(v){return /^m/i.test(v)?'ذكر':(/^f/i.test(v)?'أنثى':v);}},EN0={},LASTSTY=null;
 var nm=document.getElementById('nm'),adr=document.getElementById('addr'),ORIGLAB=nm.innerText.trim(),ORIGADR=adr.innerText.trim();
 if(CFG.lt)nm.textContent=CFG.lt;if(CFG.la)adr.textContent=CFG.la;
 function applyCls(){var pg=document.getElementById('pg');
  var sy=CFG.style||'classic';
- if(sy!==LASTSTY){Object.keys(AR).forEach(function(k){var c=document.querySelector('[data-k='+k+']');if(!c)return;var kk=c.querySelector('.k'),vv=c.querySelector('.v');if(!(k in EN0))EN0[k]=[kk.textContent,vv.textContent];if(sy==='cbc'){kk.textContent=AR[k];if(ARV[k])vv.textContent=ARV[k](EN0[k][1]);}else if(LASTSTY==='cbc'){kk.textContent=EN0[k][0];vv.textContent=EN0[k][1];}});LASTSTY=sy;}
+ var key=sy+'|'+(CFG.en?1:0);
+ if(key!==LASTSTY){Object.keys(AR).forEach(function(k){var c=document.querySelector('[data-k='+k+']');if(!c)return;var kk=c.querySelector('.k'),vv=c.querySelector('.v');if(!(k in EN0))EN0[k]=[kk.textContent,vv.textContent];var useAr=(sy==='cbc')&&!(CFG.en&&k!=='name_ar');if(useAr){kk.textContent=AR[k];if(ARV[k])vv.textContent=ARV[k](EN0[k][1]);}else if(LASTSTY!==null||sy!=='cbc'){kk.textContent=EN0[k][0];vv.textContent=EN0[k][1];}});LASTSTY=key;}
  pg.style.setProperty('--ps',(CFG.ps>0?CFG.ps:18)+'px');if(CFG.ly>0)pg.style.setProperty('--ly',CFG.ly+'mm');else pg.style.removeProperty('--ly');
-pg.className='page st-'+(CFG.style||'classic')+' lp-'+(CFG.lpos||'auto')+' is-'+(CFG.istyle||'lines');if(lgi)lgi.style.width=(CFG.lw>0)?(CFG.lw+'px'):'';
+pg.className='page st-'+(CFG.style||'classic')+' lp-'+(CFG.lpos||'auto')+' is-'+(CFG.istyle||'lines');pg.classList.toggle('cbc-en',!!CFG.en);if(lgi)lgi.style.width=(CFG.lw>0)?(CFG.lw+'px'):'';
  var box=document.getElementById('lgbox'),pos=(CFG.lpos&&CFG.lpos!=='auto')?CFG.lpos:LPOS0;
  box.classList.toggle('wm',pos==='water');pg.style.setProperty('--lo',((CFG.lo>0?CFG.lo:12)/100));
  if(pos==='water'){pg.appendChild(box);box.classList.remove('l');}else if(pos==='center'){document.getElementById('lgc').appendChild(box);box.classList.remove('l');}else{document.getElementById('hd').appendChild(box);box.classList.toggle('l',pos==='left');}
@@ -2147,6 +2161,8 @@ function apply(){
   applyCls();
   if(lgi)lgi.src=CFG.logo||ORIG;
   els.forEach(function(e){e.style.display=isHid(e.getAttribute('data-k'))?'none':'';});
+  var cm=document.getElementById('cmt');cm.style.display=CFG.cm?'':'none';document.getElementById('cmtl').textContent=CFG.cml||'';document.getElementById('cmtl').style.display=CFG.cml?'':'none';
+  var fw=document.getElementById('fwrap');fw.style.display=(isHid('olab')&&isHid('addr'))?'none':'';
   var hd=document.getElementById('hd'),docs=document.getElementById('docs'),info=document.getElementById('info');
   var hk=els.filter(function(e){return hd.contains(e);}).map(function(e){return e.getAttribute('data-k');});
   if(hd)hd.style.display=vis(hk)?'':'none';
@@ -2169,15 +2185,16 @@ function build(){
   });
   var ns=document.getElementById('nScale'),nt=document.getElementById('nTop');ns.value=CFG.scale;nt.value=CFG.top;
   var ss=document.getElementById('sSty'),sl=document.getElementById('sLp'),nw=document.getElementById('nLw'),si=document.getElementById('sIs'),cl=document.getElementById('cLab'),nl=document.getElementById('nLs'),kf=document.getElementById('kFr');ss.value=CFG.style||'classic';sl.value=CFG.lpos||'auto';nw.value=CFG.lw||0;si.value=CFG.istyle||'lines';cl.value=CFG.lc||'#26529C';nl.value=CFG.ls||0;kf.checked=CFG.lf!==0;
-  var np=document.getElementById('nPs'),ny=document.getElementById('nLy');np.value=CFG.ps||0;ny.value=CFG.ly||0;np.oninput=function(){CFG.ps=Math.max(0,Math.min(40,parseInt(np.value)||0));apply();};ny.oninput=function(){CFG.ly=Math.max(0,Math.min(200,parseInt(ny.value)||0));apply();};
+  var kc=document.getElementById('kCm'),sc=document.getElementById('sCml');kc.checked=!!CFG.cm;sc.value=(CFG.cml===undefined)?'Comment:':CFG.cml;kc.onchange=function(){CFG.cm=kc.checked?1:0;apply();if(CFG.cm)document.getElementById('cmtt').focus();};sc.onchange=function(){CFG.cml=sc.value;apply();};
+  var ke=document.getElementById('kEn');ke.checked=!!CFG.en;ke.onchange=function(){CFG.en=ke.checked?1:0;apply();};var np=document.getElementById('nPs'),ny=document.getElementById('nLy');np.value=CFG.ps||0;ny.value=CFG.ly||0;np.oninput=function(){CFG.ps=Math.max(0,Math.min(40,parseInt(np.value)||0));apply();};ny.oninput=function(){CFG.ly=Math.max(0,Math.min(200,parseInt(ny.value)||0));apply();};
   var no=document.getElementById('nLo');no.value=CFG.lo||12;no.oninput=function(){CFG.lo=Math.max(3,Math.min(100,parseInt(no.value)||12));apply();};
   si.onchange=function(){CFG.istyle=si.value;apply();};cl.oninput=function(){CFG.lc=cl.value;apply();};nl.oninput=function(){CFG.ls=Math.max(0,Math.min(60,parseInt(nl.value)||0));apply();};kf.onchange=function(){CFG.lf=kf.checked?1:0;apply();};
-  ss.onchange=function(){CFG.style=ss.value;CFG.lpos=(ss.value==='word'||ss.value==='cbc')?'water':((CFG.lpos==='water')?'auto':CFG.lpos);CFG.hide=(PRESET[ss.value]||PRESET.classic).hide.slice();document.getElementById('gHd').innerHTML='';document.getElementById('gInfo').innerHTML='';build();apply();};
+  ss.onchange=function(){CFG.style=ss.value;CFG.lpos=(ss.value==='word'||ss.value==='cbc')?'water':((CFG.lpos==='water')?'auto':CFG.lpos);CFG.hide=(PRESET[ss.value]||PRESET.classic).hide.slice();fixO();document.getElementById('gHd').innerHTML='';document.getElementById('gInfo').innerHTML='';build();apply();};
   sl.onchange=function(){CFG.lpos=sl.value;apply();};
   nw.oninput=function(){CFG.lw=Math.max(0,Math.min(400,parseInt(nw.value)||0));apply();};
   ns.oninput=function(){CFG.scale=Math.max(40,Math.min(130,parseInt(ns.value)||100));apply();};
   nt.oninput=function(){CFG.top=Math.max(0,Math.min(80,parseInt(nt.value)||0));apply();};
-  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.ps=0;CFG.ly=0;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
+  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];fixO();CFG.cm=0;CFG.cml='Comment:';CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.ps=0;CFG.ly=0;CFG.en=0;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
   document.getElementById('bSave').onclick=function(){
     var t1=nm.innerText.trim(),t2=adr.innerText.trim();CFG.lt=(t1&&t1!==ORIGLAB)?t1.slice(0,120):'';CFG.la=(t2&&t2!==ORIGADR)?t2.slice(0,300):'';
     fetch('/api/blank-report-cfg',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(CFG)})
@@ -2193,13 +2210,18 @@ document.getElementById('fLogo').onchange=function(){
     var gh=document.getElementById('gHd');gh.innerHTML='';document.getElementById('gInfo').innerHTML='';build();};im.src=rd.result;};
   rd.readAsDataURL(f);};
 document.getElementById('bLogoX').onclick=function(){CFG.logo='';apply();};
+document.getElementById('bCm').onclick=function(){CFG.cm=CFG.cm?0:1;document.getElementById('kCm').checked=!!CFG.cm;apply();if(CFG.cm)document.getElementById('cmtt').focus();};
 document.getElementById('bTog').onclick=function(){document.getElementById('pnl').classList.toggle('on');};
 build();apply();
+if({{ 'true' if autoprint else 'false' }})setTimeout(function(){try{window.focus();window.print();}catch(e){}},900);
 })();
 </script></body></html>"""
 
 
-_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "auto", "lw": 0, "istyle": "lines", "lc": "", "ls": 0, "lf": 1, "lt": "", "la": "", "lo": 12, "ps": 0, "ly": 0}
+_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "auto", "lw": 0, "istyle": "lines", "lc": "", "ls": 0, "lf": 1, "lt": "", "la": "", "lo": 12, "ps": 0, "ly": 0, "en": 0, "cm": 0, "cml": "Comment:"}
+
+
+_BLANK_CBC_HIDE = ["ttl", "sub", "name_en", "time", "ref", "reg", "sample", "d0", "d1", "d2", "d3", "d4", "d5"]
 
 
 def _blank_logo(x):
@@ -2225,7 +2247,7 @@ def _blank_clean(d):
             "lw": _i("lw", 0, 400, 0),
             "istyle": d.get("istyle") if d.get("istyle") in ("lines", "table") else "lines",
             "lc": lc, "ls": _i("ls", 0, 60, 0), "lf": 0 if str(d.get("lf", 1)) in ("0", "False", "false") else 1,
-            "lo": _i("lo", 3, 100, 12), "ps": _i("ps", 0, 40, 0), "ly": _i("ly", 0, 200, 0), "lt": str(d.get("lt") or "")[:120].strip(), "la": str(d.get("la") or "")[:300].strip()}
+            "lo": _i("lo", 3, 100, 12), "en": 1 if str(d.get("en", 0)) in ("1", "True", "true") else 0, "ps": _i("ps", 0, 40, 0), "ly": _i("ly", 0, 200, 0), "cm": 1 if str(d.get("cm", 0)) in ("1", "True", "true") else 0, "cml": d["cml"] if d.get("cml") in ("Comment:", "Note:", "") else "Comment:", "lt": str(d.get("lt") or "")[:120].strip(), "la": str(d.get("la") or "")[:300].strip()}
 
 
 def _blank_cfg(db):
@@ -2244,6 +2266,48 @@ def _blank_cfg(db):
 
 
 # ------------------------------------------------------------------ v138: أزرار صفحة «زيارة جديدة»
+_BFAB = r"""<script id="lis-bfab">(function(){try{
+if(window.top!==window.self||document.getElementById('lisBfabBtn'))return;
+if(/\/print\//.test(location.pathname))return;
+var st=document.createElement('style');st.textContent='#lisBfabBtn{background:#b91c1c;color:#fff;border:0;border-radius:999px;padding:7px 14px;font:700 13px Tahoma,Arial;cursor:pointer;white-space:nowrap}'
++'#lisBfabBtn.fl{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9000;box-shadow:0 2px 10px rgba(0,0,0,.25)}'
++'#lisBfVeil{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99990;display:flex;align-items:flex-start;justify-content:center;padding-top:8vh;direction:rtl}'
++'#lisBf{background:#fff;color:#0f172a;border-radius:14px;width:min(640px,96vw);max-height:80vh;display:flex;flex-direction:column;font:14px Tahoma,Arial;box-shadow:0 12px 40px rgba(0,0,0,.4)}'
++'#lisBf h3{margin:0;padding:14px 18px 6px;font-size:17px}#lisBf .in{padding:6px 18px 10px}#lisBf input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #94a3b8;border-radius:9px;font:15px Tahoma,Arial}'
++'#lisBf .ls{overflow:auto;padding:0 18px 14px}#lisBf .it{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-top:8px}'
++'#lisBf .it b{font-size:15px}#lisBf .it small{color:#475569;margin-right:8px}#lisBf .bt{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}'
++'#lisBf .bt button{border:0;border-radius:8px;padding:6px 12px;font:600 13px Tahoma,Arial;color:#fff;cursor:pointer}#lisBf .bt .c{background:#b91c1c}#lisBf .bt .b{background:#15803d}#lisBf .bt .f{background:#1d4ed8}#lisBf .bt button[disabled]{opacity:.4;cursor:default}'
++'#lisBf .x{align-self:flex-end;margin:10px 14px 0;border:0;background:#f1f5f9;border-radius:8px;padding:4px 10px;cursor:pointer}#lisBf .m{color:#64748b;padding:10px 0}';
+document.head.appendChild(st);
+var btn=document.createElement('button');btn.id='lisBfabBtn';btn.type='button';btn.textContent='🩸 تقرير فارغ لمريض';
+var sr=document.querySelector('input[placeholder*="بحث سريع"],input[placeholder*="بحث س"]');
+var host=sr&&sr.parentElement&&sr.parentElement.parentElement;
+if(host){btn.style.margin='0 8px';host.insertBefore(btn,sr.parentElement.nextSibling);}else{btn.className='fl';document.body.appendChild(btn);}
+function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function printFrame(u){var f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';f.src=u;
+ f.onload=function(){setTimeout(function(){try{f.contentWindow.focus();f.contentWindow.print();}catch(e){window.open(u,'_blank');}setTimeout(function(){try{f.remove();}catch(e){}},60000);},700);};document.body.appendChild(f);}
+function open_(){
+ var v=document.createElement('div');v.id='lisBfVeil';
+ v.innerHTML='<div id="lisBf"><button class="x" type="button">✕</button><h3>🩸 تقرير فارغ لمريض موجود</h3><div class="in"><input id="lisBfq" placeholder="اكتب اسم المريض أو الهاتف أو رقم التسجيل" autocomplete="off"></div><div class="ls" id="lisBfl"><div class="m">اكتب حرفين على الأقل للبحث.</div></div></div>';
+ document.body.appendChild(v);var q=v.querySelector('#lisBfq'),l=v.querySelector('#lisBfl'),t=null,seq=0;q.focus();
+ function close(){v.remove();document.removeEventListener('keydown',kd,true);}function kd(e){if(e.key==='Escape'){e.stopPropagation();close();}}document.addEventListener('keydown',kd,true);
+ v.addEventListener('click',function(e){if(e.target===v||e.target.closest('.x')){close();return;}
+  var b=e.target.closest('button[data-a]');if(!b)return;var id=b.getAttribute('data-id'),a=b.getAttribute('data-a');
+  if(a==='cbc')printFrame('/front-desk/patients/'+id+'/print/blank-report?preset=cbc');
+  else if(a==='blank')window.open('/front-desk/patients/'+id+'/print/blank-report','_blank');
+  else if(a==='full')window.open('/front-desk/visits/'+b.getAttribute('data-v')+'/print/full-report','_blank');});
+ function go(){var s=q.value.trim(),my=++seq;if(s.length<2){l.innerHTML='<div class="m">اكتب حرفين على الأقل للبحث.</div>';return;}
+  fetch('/api/blank-patient-search?q='+encodeURIComponent(s),{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(j){if(my!==seq)return;
+   if(!j.ok||!j.items.length){l.innerHTML='<div class="m">لا توجد نتائج.</div>';return;}
+   l.innerHTML=j.items.map(function(p){return '<div class="it"><b>'+esc(p.name)+'</b><small>'+esc(p.age)+' · '+esc(p.sex)+(p.phone?' · '+esc(p.phone):'')+(p.date?' · آخر زيارة '+esc(p.date):'')+'</small>'
+    +'<div class="bt"><button class="c" data-a="cbc" data-id="'+p.id+'" type="button">🩸 CBC فارغ (طباعة مباشرة)</button>'
+    +'<button class="b" data-a="blank" data-id="'+p.id+'" type="button">📄 تقرير فارغ</button>'
+    +'<button class="f" data-a="full" data-v="'+(p.vid||'')+'" type="button"'+(p.vid?'':' disabled')+'>📑 التقرير الكامل (آخر زيارة)</button></div></div>';}).join('');
+  }).catch(function(){l.innerHTML='<div class="m">تعذر البحث.</div>';});}
+ q.addEventListener('input',function(){clearTimeout(t);t=setTimeout(go,250);});}
+btn.onclick=open_;
+}catch(e){}})();</script>"""
+
 _NV_JS = r"""<script id="lis-nv-btns">(function(){try{
 var pn=document.querySelector('[name="patient_name"]');var f=pn&&pn.form;if(!f||document.getElementById('lisNvBar'))return;
 function v(n){var e=f.querySelector('[name="'+n+'"]');return e?(e.value||'').trim():'';}
@@ -2251,15 +2315,20 @@ function age(){var a=v('age');if(a)return a;var b=v('birth_date');if(b){var y=pa
 var bar=document.createElement('div');bar.id='lisNvBar';bar.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;direction:rtl';
 function mk(t,c){var b=document.createElement('button');b.type='button';b.textContent=t;b.style.cssText='padding:8px 14px;border-radius:9px;border:1px solid '+c+';background:#fff;color:'+c+';font:600 14px Tahoma;cursor:pointer';return b;}
 var bb=mk('\uD83D\uDCC4 \u0637\u0628\u0627\u0639\u0629 \u062A\u0642\u0631\u064A\u0631 \u0641\u0627\u0631\u063A','#15803d');
+var bc=mk('\uD83E\uDE78 \u062A\u0642\u0631\u064A\u0631 \u0641\u0627\u0631\u063A CBC (\u0628\u064A\u0643\u0645\u0646)','#b91c1c');
 var bi=mk('\uD83D\uDCF7 \u0645\u0631\u064A\u0636 \u062C\u062F\u064A\u062F \u0645\u0646 \u0635\u0648\u0631\u0629 \u0646\u062A\u064A\u062C\u0629','#1d4ed8');
+function lisPrintCbc(u){var f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';f.src=u;f.onload=function(){setTimeout(function(){try{f.contentWindow.focus();f.contentWindow.print();}catch(e){window.open(u,'_blank');}setTimeout(function(){try{f.remove();}catch(e){}},90000);},500);};document.body.appendChild(f);}
 function missing(){var m=[];if(!v('patient_name'))m.push('\u0627\u0633\u0645 \u0627\u0644\u0645\u0631\u064A\u0636');if(!age())m.push('\u0627\u0644\u0639\u0645\u0631');if(!v('gender'))m.push('\u0627\u0644\u062C\u0646\u0633');return m;}
 function refresh(){var ok=missing().length===0;bb.style.opacity=ok?'1':'.45';bb.style.background=ok?'#f0fdf4':'#fff';}
 f.addEventListener('input',refresh);f.addEventListener('change',refresh);setInterval(refresh,1500);refresh();
 bb.onclick=function(){var m=missing();if(m.length){alert('\u0623\u0643\u0645\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0631\u064A\u0636 \u0623\u0648\u0644\u0627\u064B: '+m.join('\u060C '));return;}
  var p=new URLSearchParams({name:v('patient_name'),name_en:v('patient_name_en'),age:age(),age_unit:v('age_unit')||'Years',sex:v('gender'),ref:v('doctor_name')});
  window.open('/front-desk/print/blank-report?'+p.toString(),'_blank');};
+bc.onclick=function(){var m=missing();if(m.length){alert('\u0623\u0643\u0645\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0631\u064A\u0636 \u0623\u0648\u0644\u0627\u064B: '+m.join('\u060C '));return;}
+ var p=new URLSearchParams({preset:'cbc',name:v('patient_name'),name_en:v('patient_name_en'),age:age(),age_unit:v('age_unit')||'Years',sex:v('gender'),ref:v('doctor_name')});
+ lisPrintCbc('/front-desk/print/blank-report?'+p.toString());};
 bi.onclick=function(){location.href='/front-desk/import-image';};
-bar.appendChild(bb);bar.appendChild(bi);f.parentNode.insertBefore(bar,f);
+bar.appendChild(bb);bar.appendChild(bc);bar.appendChild(bi);f.parentNode.insertBefore(bar,f);
 }catch(e){}})();</script>"""
 
 
@@ -2507,10 +2576,19 @@ def install(app, helpers=None):
         from flask import render_template_string
         db = _db()
         try:
-            c_ = _blank_cfg(db)
+            if (request.args.get("preset") or "") == "cbc":
+                try:
+                    raw = _get(db, "blank_report_cfg_cbc", "")
+                    c_ = _blank_clean(_j.loads(raw)) if raw else None
+                except Exception:
+                    c_ = None
+                if not c_ or c_.get("style") != "cbc":
+                    c_ = _blank_clean({"hide": list(_BLANK_CBC_HIDE), "style": "cbc", "lpos": "water", "lo": 10})
+            else:
+                c_ = _blank_cfg(db)
         finally:
             db.close()
-        return Response(render_template_string(_BLANK_TPL, info=info, cfg_json=_j.dumps(c_).replace("</", "<\\/")), mimetype="text/html")
+        return Response(render_template_string(_BLANK_TPL, info=info, autoprint=((request.args.get("autoprint") or "") == "1"), cfg_json=_j.dumps(c_).replace("</", "<\\/")), mimetype="text/html")
 
     _NOAUTH = "<meta charset=utf-8><body dir=rtl style='font-family:Tahoma;padding:20px'>سجّل الدخول من الشاشة الرئيسية أولاً.</body>"
 
@@ -2533,7 +2611,13 @@ def install(app, helpers=None):
             info = {"name": v["full_name"] or "", "name_en": v["full_name_en"] or "", "age": age, "sex": v["gender"] or "",
                     "reg": v["registration_number"] or "", "sample": v["sample_no"] or "",
                     "date": ("%s/%s/%s" % (dt[8:10], dt[5:7], dt[0:4])) if len(dt) >= 10 else "",
-                    "time": dt[11:16], "ref": (v["doctor"] or v["center"] or "")}
+                    "time": dt[11:16], "ref": (v["doctor"] or v["center"] or ""),
+                    "other_lab": bool(v["center"]) and str(v["center"]).strip() not in ("", "Walk-in")}
+            try:
+                _on = db.execute("SELECT other_lab_note FROM visits WHERE id=?", (visit_id,)).fetchone()
+                info["other_note"] = ((_on["other_lab_note"] or "").strip() if _on else "")
+            except Exception:
+                info["other_note"] = ""
         finally:
             db.close()
         return _blank_render(info)
@@ -2552,6 +2636,58 @@ def install(app, helpers=None):
                 "date": now.strftime("%d/%m/%Y"), "time": now.strftime("%H:%M"), "ref": g("ref")}
         return _blank_render(info)
 
+    # ---- v149: تقرير فارغ / CBC فارغ / تقرير كامل لمريض موجود (من البحث بأي صفحة) بنفس ترويسة المصمم
+    def _age_txt(age, unit):
+        au = {"years": "Years", "year": "Years", "months": "Months", "month": "Months", "days": "Days", "day": "Days"}
+        if age in (None, ""):
+            return ""
+        return ("%s %s" % (age, au.get(str(unit or "").lower(), unit or "Years"))).strip()
+
+    @bp.route("/front-desk/patients/<int:pid>/print/blank-report")
+    def blank_report_patient(pid):
+        if not allowed():
+            return Response(_NOAUTH, 401, mimetype="text/html")
+        from datetime import datetime as _dt
+        db = _db()
+        try:
+            p = db.execute("SELECT * FROM patients WHERE id=?", (pid,)).fetchone()
+            if not p:
+                return Response("المريض غير موجود", 404)
+            keys = p.keys()
+            now = _dt.now()
+            info = {"name": p["full_name"] or "", "name_en": (p["full_name_en"] if "full_name_en" in keys else "") or "",
+                    "age": _age_txt(p["age"], p["age_unit"]), "sex": p["gender"] or "", "reg": "", "sample": "",
+                    "date": now.strftime("%d/%m/%Y"), "time": now.strftime("%H:%M"), "ref": ""}
+        finally:
+            db.close()
+        return _blank_render(info)
+
+    @bp.route("/api/blank-patient-search")
+    def blank_patient_search():
+        if not allowed():
+            return jsonify(ok=False, error="login"), 401
+        q = (request.args.get("q") or "").strip()[:60]
+        if len(q) < 2:
+            return jsonify(ok=True, items=[])
+        db = _db()
+        try:
+            like = "%" + q.replace("%", "").replace("_", "") + "%"
+            rows = db.execute(
+                "SELECT p.id, p.full_name, p.gender, p.age, p.age_unit, p.phone, "
+                "(SELECT v.id FROM visits v WHERE v.patient_id=p.id ORDER BY v.id DESC LIMIT 1) AS vid, "
+                "(SELECT v.created_at FROM visits v WHERE v.patient_id=p.id ORDER BY v.id DESC LIMIT 1) AS vdt, "
+                "(SELECT v.registration_number FROM visits v WHERE v.patient_id=p.id ORDER BY v.id DESC LIMIT 1) AS reg "
+                "FROM patients p WHERE p.full_name LIKE ? OR p.phone LIKE ? "
+                "OR p.id IN (SELECT patient_id FROM visits WHERE registration_number LIKE ?) "
+                "ORDER BY p.id DESC LIMIT 20", (like, like, like)).fetchall()
+            items = [{"id": r["id"], "name": r["full_name"] or "", "sex": r["gender"] or "", "age": _age_txt(r["age"], r["age_unit"]),
+                      "phone": r["phone"] or "", "vid": r["vid"], "date": str(r["vdt"] or "")[:10], "reg": r["reg"] or ""} for r in rows]
+            return jsonify(ok=True, items=items)
+        except Exception as e:
+            return jsonify(ok=False, error=str(e)[:120])
+        finally:
+            db.close()
+
     @bp.route("/api/blank-report-cfg", methods=["POST"])
     def blank_report_cfg_save():
         if not allowed():
@@ -2560,7 +2696,8 @@ def install(app, helpers=None):
         d = request.get_json(silent=True) or {}
         db = _db()
         try:
-            _set(db, "blank_report_cfg", _j.dumps(_blank_clean(d)))
+            cl_ = _blank_clean(d)
+            _set(db, "blank_report_cfg_cbc" if cl_.get("style") == "cbc" else "blank_report_cfg", _j.dumps(cl_))
             db.commit()
             return jsonify(ok=True, cfg=_blank_cfg(db))
         finally:
@@ -2621,7 +2758,7 @@ def install(app, helpers=None):
                     and request.method == "GET" and not request.path.startswith(("/ledger", "/ai/assistant", "/api/"))):
                 b = resp.get_data(as_text=True)
                 if "</body>" in b and "lis-ledger-badge" not in b:
-                    resp.set_data(b.replace("</body>", _BADGE + _BELL + _NOTES + _blank_btn(b) + (_NV_JS if request.path == "/front-desk/new-visit" else "") + (_INR_JS if "data-param-name" in b else "") + "</body>", 1))
+                    resp.set_data(b.replace("</body>", _BADGE + _BELL + _NOTES + _blank_btn(b) + ("" if "/print/" in request.path else _BFAB) + (_NV_JS if request.path == "/front-desk/new-visit" else "") + (_INR_JS if "data-param-name" in b else "") + "</body>", 1))
         except Exception:
             pass
         return resp
