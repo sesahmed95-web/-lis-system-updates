@@ -481,6 +481,106 @@ def _letterhead_payload(db):
         return None
 
 
+_APP = {"app": None}
+_AGE_D = {"hours": 1 / 24.0, "days": 1, "weeks": 7, "months": 30, "years": 365}
+
+
+def _age_days(v, u):
+    try:
+        return float(v) * _AGE_D.get(str(u or "Years").strip().lower(), 365)
+    except Exception:
+        return None
+
+
+def _cbc_design(db):
+    """v158: تصميم CBC كما يطبعه الـLIS (الستايل الفعّال + الصفوف بأسمائها ووحداتها + مدى الأعمار/الجنس) ليرسمه سجل المرضى بنفس الشكل."""
+    app = _APP.get("app")
+    if app is None:
+        return None
+    try:
+        row = db.execute("SELECT id FROM test_definitions WHERE UPPER(COALESCE(code,''))='CBC' ORDER BY id LIMIT 1").fetchone()
+        if not row:
+            return None
+        tid = row["id"]
+        plist = db.execute("SELECT * FROM test_parameters WHERE test_definition_id=? ORDER BY sort_order, id", (tid,)).fetchall()
+    except Exception:
+        try:
+            plist = db.execute("SELECT * FROM test_parameters WHERE test_definition_id=? ORDER BY id", (tid,)).fetchall()
+        except Exception:
+            return None
+    groups = [["WBCs", "NE", "Ly", "MO", "BA", "EO", "NE#", "LY#", "MO#", "BA#", "EO#"],
+              ["RBC", "HGB", "HCT", "MCV", "MCH", "MCHC", "RDW", "RDW-SD"], ["PLT", "MPV"]]
+    try:
+        _m = __import__("__main__")
+        groups = list(getattr(_m, "CBC_ROW_GROUPS", groups)) or groups
+    except Exception:
+        pass
+    st = {"id": "lab_table", "opts": {}}
+    try:
+        with app.test_request_context("/"):
+            st = app.config["LAB_STYLES"]["report_style"]("cbc")
+    except Exception:
+        pass
+    o = dict(st.get("opts") or {})
+    byname = {p["name"]: p for p in plist}
+
+    def label(p):
+        try:
+            dl = p["display_label"]
+        except Exception:
+            dl = None
+        return (dl or p["name"] or "").strip()
+
+    def tiers(p):
+        out = []
+        try:
+            rs = db.execute("SELECT * FROM reference_ranges WHERE test_parameter_id=?", (p["id"],)).fetchall()
+        except Exception:
+            return out
+        gen = [r for r in rs if not r["patient_id"] and not r["analyzer"]] if rs and "patient_id" in rs[0].keys() else list(rs)
+        for r in (gen or rs):
+            g = str(r["gender"] or "Both").strip().lower()
+            g = "M" if g.startswith("m") else ("F" if g.startswith("f") else "B")
+            a = _age_days(r["age_from"] if r["age_from"] is not None else 0, r["age_from_unit"])
+            b = _age_days(r["age_to"] if r["age_to"] is not None else 120, r["age_to_unit"])
+            out.append({"g": g, "a": a, "b": b, "lo": r["low"], "hi": r["high"], "t": str(r["range_text"] or "")})
+        return out[:24]
+
+    rows, used = [], set()
+    for gi, grp in enumerate(groups):
+        for n in grp:
+            p = byname.get(n)
+            if not p:
+                continue
+            used.add(n)
+            hl = 0
+            try:
+                hl = 1 if p["highlight"] else 0
+            except Exception:
+                pass
+            rows.append({"k": p["name"], "n": label(p), "u": str(p["unit"] or ""), "hl": hl, "g": gi, "tr": tiers(p)})
+    if o.get("show_all", 1):
+        for p in plist:
+            if p["name"] in used:
+                continue
+            rows.append({"k": p["name"], "n": label(p), "u": str(p["unit"] or ""), "hl": 0, "g": 9, "x": 1, "tr": tiers(p)})
+    if not rows:
+        return None
+    keep = ("line", "section", "abn", "font", "range_note", "show_unit", "unit_col", "title_top", "title_text", "hide")
+    return {"style": st.get("id") or "lab_table", "o": {k: o[k] for k in keep if k in o}, "rows": rows[:60]}
+
+
+def _design_payload(db):
+    d = {}
+    try:
+        c = _cbc_design(db)
+        if c:
+            d["cbc"] = c
+    except Exception:
+        pass
+    return d
+
+
 def _push_rates(db, c):
     """أجور الأطباء الفاحصين (لكل طبيب ولكل تحليل) + ترويسة الأطباء إلى السحابة ليحسب السجل نفس الأجور ويطبع نفس الترويسة. فشلها لا يوقف المزامنة."""
     try:
@@ -491,12 +591,15 @@ def _push_rates(db, c):
             for k in keys.get(r["tid"], []):
                 d[k] = float(r["rate"])
         lh = _letterhead_payload(db)
-        h = hashlib.sha1(json.dumps([rates, lh], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        ds = _design_payload(db)
+        h = hashlib.sha1(json.dumps([rates, lh, ds], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
         if h == _get(db, "ledger_rates_hash", ""):
             return
         body = {"docRates": rates}
         if lh:
             body["letterhead"] = lh   # Worker قديم يتجاهل هذا المفتاح؛ المحدَّث يحفظه بـsettings/acct
+        if ds:
+            body["designs"] = ds      # v161: تصاميم التقارير (CBC) كما بالـLIS
         code, j = _request(c["url"] + "/api/lis/accounts", c["key"], body, 30)
         if code == 200 and j.get("ok"):
             _set(db, "ledger_rates_hash", h)
@@ -2342,6 +2445,7 @@ bar.appendChild(bb);bar.appendChild(bc);bar.appendChild(bi);f.parentNode.insertB
 
 
 def install(app, helpers=None):
+    _APP["app"] = app
     if helpers:
         _H.update(helpers)
     from flask import Blueprint, request, jsonify, session, Response

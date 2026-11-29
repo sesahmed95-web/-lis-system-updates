@@ -2,6 +2,15 @@
 {% block page_title %}{{ t('patients') }}{% include "_delete_js.html" %}
 {% endblock %}
 {% block content %}
+<script>
+function lisPatientCard(pid, a){
+  if(!window.lisOpenPatientCard) return true;
+  fetch('/api/patient/'+pid+'/latest-visit',{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(j){
+    if(j&&j.ok&&j.visit_id) window.lisOpenPatientCard(j.visit_id); else location.href=a.href;
+  }).catch(function(){ location.href=a.href; });
+  return false;
+}
+</script>
 <div class="card">
   <form class="filters" method="GET">
     <div class="form-field">
@@ -19,7 +28,7 @@
     <tbody>
       {% for p in patients %}
       <tr>
-        <td>{{ p['full_name'] }}</td>
+        <td><a href="{{ url_for('patient_history', patient_id=p['id']) }}" title="فتح بطاقة المريض" style="color:inherit; text-decoration:underline; text-decoration-style:dotted;" onclick="return lisPatientCard({{ p['id'] }}, this);">{{ p['full_name'] }}</a></td>
         <td>{{ p['gender'] }}</td>
         <td>{{ p['age'] }}</td>
         <td class="mono">{{ p['phone'] }}</td>

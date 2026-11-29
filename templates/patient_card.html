@@ -150,8 +150,12 @@ td input{padding:3px 5px}
     <span id="bulkMsg" class="msg"></span>
   </div>
   <div class="bulk" style="border-color:#BBF7D0;background:#F0FDF4">
-    <label>➕ إضافة تحليل نسيته<select id="addSel"><option value="">— اختر —</option>{% for c in catalog %}<option value="{{ c.id }}">{{ c.department or '' }} · {{ c.name }}</option>{% endfor %}</select></label>
+    <label style="position:relative;display:block">➕ إضافة تحليل — اكتب اسمه
+      <input id="addIn" autocomplete="off" placeholder="مثال: CBC أو TSH" style="width:100%">
+      <div id="addDd" style="display:none;position:absolute;inset-inline:0;bottom:100%;max-height:230px;overflow:auto;background:#fff;border:1px solid #94A3B8;border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:50"></div>
+      <input type="hidden" id="addSel"></label>
     <button class="ok" onclick="addTest()">إضافة</button><span id="addMsg" class="msg"></span>
+    <div id="addPay" style="display:none;margin-top:8px;padding:9px 11px;border-radius:9px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700"></div>
   </div>
 </div></div>
 
@@ -184,6 +188,10 @@ td input{padding:3px 5px}
       <a class="b s" onclick="op('{{ url_for('report_pdf_visit', visit_id=v['id']) }}');return false" href="#">📄 النتائج PDF</a>
       <a class="b s" onclick="op('{{ url_for('print_invoice', visit_id=v['id']) }}');return false" href="#">🧾 الفاتورة</a>
       <a class="b s" target="_top" href="{{ url_for('visit_edit', visit_id=v['id']) }}">✏️ التعديل الكامل</a>
+      <a class="b s" onclick="op('/front-desk/visits/{{ v['id'] }}/print/blank-report?preset=cbc&autoprint=1');return false" href="#">🩸 CBC فارغ</a>
+      <a class="b s" onclick="op('/front-desk/visits/{{ v['id'] }}/print/blank-report?autoprint=1');return false" href="#">📄 تقرير فارغ</a>
+      <a class="b s" style="color:#B91C1C" onclick="delCard('visit',{{ v['id'] }});return false" href="#">🗑 حذف الزيارة</a>
+      <a class="b s" style="color:#B91C1C" onclick="delCard('patient',{{ v['patient_id'] }});return false" href="#">🗑 حذف المريض</a>
     </div>
   </div>
 </div>
@@ -192,10 +200,18 @@ td input{padding:3px 5px}
 <script>
 var VID={{ v['id'] }},API='/api/patient-card/'+VID,PR={{ pc_prices|tojson }},dirty=false;
 function $(i){return document.getElementById(i);}
+function delCard(kind,id){
+  var pw=prompt(kind==='patient'?'حذف المريض مع كل زياراته ونتائجه نهائيًا. اكتب كلمة مرور الحذف:':'حذف هذه الزيارة نهائيًا. اكتب كلمة مرور الحذف:'); if(pw===null||pw==='')return;
+  post('/api/delete/'+kind+'/'+id,{password:pw}).then(function(d){
+    if(!d.ok){alert(d.error||'فشل الحذف');return;}
+    try{window.parent.location.reload();}catch(e){} closeCard();
+  });
+}
 function op(u){try{(window.top||window).location.href=u;}catch(e){location.href=u;}}  /* v94b: يبقى داخل نافذة البرنامج (بدون متصفح خارجي) */
-function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){return r.json();});}
+function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){return r.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:'ردّ غير متوقع من السيرفر (HTTP '+r.status+') '+String(t||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,140)};}});}).catch(function(e){return {ok:false,error:'تعذر الاتصال بالسيرفر: '+(e&&e.message||e)};});}
 function say(id,m,ok){var e=$(id);e.textContent=m;e.className='msg '+(ok?'ok':'er');if(ok)setTimeout(function(){e.textContent='';},2500);}
-function closeCard(){ if(window.parent!==window){window.parent.postMessage({lisCard:'close'},'*');} else {window.close();} }
+function closeCard(){ try{var _o=JSON.parse(sessionStorage.getItem('pcAdd')||'null');if(_o&&_o.vid===PC_VID&&_o.price>0&&!confirm('⚠ لم تسجّل استلام مبلغ التحليل المضاف ('+_o.price+'). تغلق بدون تسجيل؟')){return;} sessionStorage.removeItem('pcAdd');}catch(e){}
+  if(window.parent!==window){window.parent.postMessage({lisCard:'close'},'*');} else {window.close();} }
 document.addEventListener('keydown',function(e){if(e.key==='Escape')closeCard();});
 if(window.parent===window){$('xBtn').style.display='none';}
 /* تبويبات (تُحفظ بين إعادة التحميل) */
@@ -236,8 +252,40 @@ function bulkSend(clear){var ids=[];document.querySelectorAll('.chk:checked').fo
 /* حذف / إضافة */
 function rmTest(id){if(!confirm('حذف هذا التحليل من الزيارة؟'))return;
  post(API+'/remove/'+id).then(function(d){if(!d.ok){alert(d.error||'تعذّر الحذف');return;}reloadSafe();});}
-function addTest(){var v=$('addSel').value;if(!v){say('addMsg','اختر تحليلًا',false);return;}
- post(API+'/add-test',{test_id:v}).then(function(d){say('addMsg',d.ok?'✔ أُضيف':(d.error||'تعذّر'),d.ok);if(d.ok)setTimeout(function(){location.reload();},500);});}
+var CAT={{ catalog|tojson }};
+var PC_VID={{ v['id'] }};
+function normQ(x){return String(x||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,'');}
+(function(){var inp=$('addIn'),dd=$('addDd'),hid=$('addSel');
+ function show(q){var k=normQ(q);hid.value='';if(!k){dd.style.display='none';return;}
+  var m=CAT.filter(function(c){return normQ(c.name).indexOf(k)!==-1;}).sort(function(a,b){return (normQ(a.name).indexOf(k)===0?0:1)-(normQ(b.name).indexOf(k)===0?0:1);}).slice(0,10);
+  if(!m.length){dd.innerHTML='<div style="padding:9px;color:#64748B">ما لكيت تحليل بهذا الاسم</div>';dd.style.display='block';return;}
+  dd.innerHTML='';m.forEach(function(c){var d=document.createElement('div');d.style.cssText='padding:7px 10px;cursor:pointer;border-bottom:1px solid #EEF2F6;display:flex;justify-content:space-between;gap:8px';
+   d.innerHTML='<b></b><span style="color:#15803D;font-weight:700"></span>';d.children[0].textContent=c.name;d.children[1].textContent=(c.price||0)>0?Number(c.price).toLocaleString('en-US'):'—';
+   d.onmousedown=function(e){e.preventDefault();hid.value=c.id;inp.value=c.name;dd.style.display='none';};dd.appendChild(d);});
+  dd.style.display='block';}
+ inp.addEventListener('input',function(){show(inp.value);});
+ inp.addEventListener('blur',function(){setTimeout(function(){dd.style.display='none';},120);});
+ inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();if(!hid.value&&dd.firstChild&&dd.firstChild.onmousedown)dd.firstChild.onmousedown({preventDefault:function(){}});addTest();}});
+})();
+function addDone(d,name){
+  var pr=Number(d.price||0);
+  try{sessionStorage.setItem('pcAdd',JSON.stringify({vid:PC_VID,name:name,price:pr}));}catch(e){}
+  setTimeout(function(){location.reload();},400);
+}
+function showAddPay(){
+  var o=null;try{o=JSON.parse(sessionStorage.getItem('pcAdd')||'null');}catch(e){} if(!o||o.vid!==PC_VID)return;
+  var box=$('addPay');box.style.display='block';
+  box.innerHTML='✔ أُضيف «'+String(o.name).replace(/</g,'')+'» على الحساب'+(o.price>0?' — '+Number(o.price).toLocaleString('en-US'):' (بدون سعر محفوظ — عدّله من جدول التحاليل)')+'<br>هل استلمت المبلغ؟ ';
+  if(o.price>0){var b=document.createElement('button');b.className='ok';b.textContent='✔ تم استلام '+Number(o.price).toLocaleString('en-US');b.style.marginInlineStart='6px';
+   b.onclick=function(){post(API+'/pay',{amount:o.price}).then(function(d){if(!d.ok){say('addMsg',d.error||'تعذّر',false);return;}setState(d);sessionStorage.removeItem('pcAdd');box.style.display='none';say('payMsg','✔ سُجّل استلام المبلغ',true);});};box.appendChild(b);}
+  var l=document.createElement('button');l.textContent='لاحقاً';l.style.marginInlineStart='6px';l.onclick=function(){box.style.display='none';};box.appendChild(l);
+}
+document.addEventListener('DOMContentLoaded',showAddPay);
+function addTest(){var v=$('addSel').value,nm=$('addIn').value;if(!v){say('addMsg','اكتب اسم التحليل واختره من القائمة',false);return;}
+ post(API+'/add-test',{test_id:v}).then(function(d){
+  if(!d.ok&&d.dup&&confirm('هذا التحليل موجود بالزيارة. تريد إضافته مرة ثانية (تكرار/إعادة)؟')){
+   return post(API+'/add-test',{test_id:v,repeat:true}).then(function(d2){say('addMsg',d2.ok?'✔ أُضيف (تكرار)':(d2.error||'تعذّر'),d2.ok);if(d2.ok)addDone(d2,nm);});}
+  say('addMsg',d.ok?'✔ أُضيف':(d.error||'تعذّر'),d.ok);if(d.ok)addDone(d,nm);});}
 /* دفع */
 function pay(){var a=$('payAmt').value;post(API+'/pay',{amount:a}).then(function(d){if(!d.ok){say('payMsg',d.error||'تعذّر',false);return;}setState(d);say('payMsg','✔ سُجّلت الدفعة',true);});}
 </script></body></html>

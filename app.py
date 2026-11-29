@@ -4163,8 +4163,26 @@ def _pdf_path_inject(resp):
     return resp
 
 
+def _json_errors(fn):
+    """v161: أي استثناء بمسار JSON يرجع {ok:false,error:...} (بدل صفحة 500 HTML التي كانت تظهر كـ«تعذر الاتصال بالسيرفر») ويُسجَّل بالتفصيل."""
+    import functools as _ft, traceback as _tb
+    @_ft.wraps(fn)
+    def _w(*a, **k):
+        try:
+            return fn(*a, **k)
+        except Exception as _e:  # noqa: BLE001
+            try:
+                _tb.print_exc()
+                _hang_log("[%s] ERR %s %s: %s" % (datetime.now().isoformat(timespec="seconds"), request.method, request.path, _tb.format_exc()[-900:]))
+            except Exception:
+                pass
+            return jsonify(ok=False, error="خطأ بالبرنامج: %s: %s" % (type(_e).__name__, str(_e)[:200])), 500
+    return _w
+
+
 @app.route("/api/delete/visit/<int:visit_id>", methods=["POST"])
 @login_required
+@_json_errors
 def api_delete_visit(visit_id):
     db = get_db()
     d = request.get_json(silent=True) or {}
@@ -4180,6 +4198,7 @@ def api_delete_visit(visit_id):
 
 @app.route("/api/delete/patient/<int:patient_id>", methods=["POST"])
 @login_required
+@_json_errors
 def api_delete_patient(patient_id):
     """حذف المريض مع كل زياراته ونتائجه وفواتيره (بعد كلمة مرور الحذف)."""
     db = get_db()
@@ -17150,7 +17169,7 @@ def patient_card(visit_id):
     tube_groups = [{"label": g["label"], "ids": ",".join(g["ids"]), "n": g["n"]} for g in groups.values()]
     fwd_ids = ",".join(str(t["id"]) for t in tests if t["fwd_lab"])
     try:
-        catalog = [dict(r) for r in db.execute("SELECT id, name, department FROM test_definitions ORDER BY department, name").fetchall()]
+        catalog = [dict(r) for r in db.execute("SELECT id, name, department, COALESCE(price,0) AS price FROM test_definitions WHERE COALESCE(is_active,1)=1 ORDER BY name").fetchall()]
     except Exception:
         catalog = []
     exam = [r[0] for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order, name").fetchall()]
@@ -17159,6 +17178,15 @@ def patient_card(visit_id):
     return render_template("patient_card.html", v=v, tests=tests, bal=type("B", (), _visit_balance(db, visit_id)),
                            tube_groups=tube_groups, fwd_ids=fwd_ids, catalog=catalog, exam_doctors=exam, ref_doctors=refd, fwd_labs=fwd_labs,
                            pc_prices=_pc_partner_prices(db))
+
+
+@app.route("/api/patient/<int:patient_id>/latest-visit")
+@login_required
+def api_patient_latest_visit(patient_id):
+    """v161: آخر زيارة للمريض (لفتح بطاقة المريض عند النقر على اسمه بصفحة Patients)."""
+    db = get_db()
+    r = db.execute("SELECT id FROM visits WHERE patient_id=? ORDER BY id DESC LIMIT 1", (patient_id,)).fetchone()
+    return jsonify(ok=bool(r), visit_id=(r["id"] if r else None))
 
 
 @app.route("/api/patient-card/<int:visit_id>/info", methods=["POST"])
@@ -17227,6 +17255,7 @@ def api_pc_test(visit_id, ot_id):
 
 @app.route("/api/patient-card/<int:visit_id>/add-test", methods=["POST"])
 @login_required
+@_json_errors
 def api_pc_add_test(visit_id):
     db = get_db()
     v = _pc_visit(db, visit_id)
@@ -17240,14 +17269,22 @@ def api_pc_add_test(visit_id):
     if not tid.isdigit() or not db.execute("SELECT id FROM test_definitions WHERE id=?", (tid,)).fetchone():
         return jsonify(ok=False, error="تحليل غير صحيح"), 400
     have = {str(r["test_definition_id"]) for r in db.execute("SELECT test_definition_id FROM order_tests WHERE order_id=?", (order["id"],)).fetchall()}
-    if tid in have:
-        return jsonify(ok=False, error="هذا التحليل موجود أصلًا بالزيارة."), 400
+    _repeat = bool((request.get_json(silent=True) or {}).get("repeat"))
+    if tid in have and not _repeat:
+        return jsonify(ok=False, dup=True, error="هذا التحليل موجود أصلًا بالزيارة."), 400
     reg = v["registration_number"]
-    for t in [tid] + [x for x in expand_required_tests(db, [tid])[1:] if x not in have]:
+    _ids = [tid] if tid in have else [tid] + [x for x in expand_required_tests(db, [tid])[1:] if x not in have]
+    _added_total = 0.0
+    for t in _ids:
         pr = get_test_price(db, t, v["doctor_id"], v["referral_center_id"])
+        _added_total += float(pr or 0)
+        _bc = f"{reg}{str(t).zfill(3)}"
+        if t in have:   # تكرار تحليل موجود: باركود مميَّز
+            _n = db.execute("SELECT COUNT(*) c FROM order_tests WHERE order_id=? AND test_definition_id=?", (order["id"], t)).fetchone()["c"]
+            _bc = f"{_bc}R{_n + 1}"
         db.execute("INSERT INTO order_tests (order_id, test_definition_id, status, barcode, price, doctor_id, created_at, price_missing) "
                    "VALUES (?, ?, 'Accepted', ?, ?, ?, ?, ?)",
-                   (order["id"], t, f"{reg}{str(t).zfill(3)}", pr if pr is not None else 0, v["doctor_id"],
+                   (order["id"], t, _bc, pr if pr is not None else 0, v["doctor_id"],
                     datetime.now().isoformat(timespec="seconds"), 1 if pr is None else 0))
     try:
         recompute_examining_doctor_fee(db, visit_id)
@@ -17256,7 +17293,7 @@ def api_pc_add_test(visit_id):
     _pc_recalc_invoice(db, visit_id)
     db.commit()
     log_action("AddTest", "visit", visit_id, "patient-card test=%s" % tid)
-    return jsonify(ok=True)
+    return jsonify(ok=True, price=_added_total, **_pc_state(db, visit_id))
 
 
 
