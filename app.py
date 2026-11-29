@@ -22410,6 +22410,20 @@ code{background:#eef2f6;padding:2px 6px;border-radius:5px;direction:ltr;display:
 <p class="m">1) اكتب معرّف جهاز العميل (Hardware ID — يظهر بشاشة الترخيص عنده، أو من لوحة المصمم). 2) اكتب رابط ومفتاح السجل السحابي و/أو بوابة النتائج الخاصة بهذا العميل.
 3) اضغط «تنزيل». 4) ضع الملف <code>links_&lt;HWID&gt;.json</code> بنفس مكان <code>update.json</code>: بمجلد <code>updates</code> بمستودع GitHub، و/أو بمجلد <code>lab-ledger-cloud\\public\\updates</code> ثم شغّل <code>نشر-التحديث.bat</code>.
 العميل يلتقطه تلقائياً (خلال دقائق من فتح البرنامج، ثم كل 6 ساعات، أو فوراً بزر «تحقق من تحديث الآن»). الملف موقّع بمفتاح تحديثاتك ومشفّر لجهاز هذا العميل فقط، فلا ينفع لجهاز ثاني.</p>
+<div style="border:2px solid #205072;border-radius:12px;padding:14px;margin:0 0 18px;background:#F8FAFC">
+<h3 style="margin:0 0 6px">⚡ تجهيز عميل جديد (تلقائي كامل)</h3>
+<p class="m">يسوي للعميل Worker + قاعدة بيانات مستقلين ومفاتيح خاصة به (لا تداخل ببيانات أي عميل)، ويضع له مفتاح المساعد من المخزن، وينشر ملف الربط. يحتاج على هذا الجهاز: Node + <code>npx wrangler login</code> مرة واحدة. يستغرق 1–3 دقائق.</p>
+<label>اسم العميل/المختبر</label><input id="pvName" style="direction:rtl">
+<label>HWID العميل</label><input id="pvHw" autocomplete="off">
+<label>مجلد lab-ledger-cloud على هذا الجهاز (يُحفظ)</label><input id="pvDir" value="{{pv_dir}}" placeholder="C:\\Users\\...\\lab-ledger-cloud">
+<button type="button" onclick="pvGo()" id="pvBtn">⚡ جهّز العميل الآن</button>
+<pre id="pvLog" class="m" style="direction:ltr;white-space:pre-wrap;background:#0f172a;color:#e2e8f0;border-radius:9px;padding:10px;display:none;max-height:260px;overflow:auto"></pre>
+<div id="pvRes" style="margin-top:8px;font-weight:700"></div></div>
+<script>var _pvT=null;function pvGo(){var b=document.getElementById('pvBtn');b.disabled=true;var L=document.getElementById('pvLog');L.style.display='block';L.textContent='بدأ…';
+fetch('/designer/client-link/provision',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:pvName.value,hw:pvHw.value,dir:pvDir.value})}).then(function(r){return r.json()}).then(function(j){
+if(!j.ok){L.textContent=j.error||'فشل';b.disabled=false;return}_pvT=setInterval(function(){fetch('/designer/client-link/provision/status?id='+j.id,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(s){
+L.textContent=(s.log||[]).join('\\n');L.scrollTop=L.scrollHeight;if(s.done){clearInterval(_pvT);b.disabled=false;document.getElementById('pvRes').innerHTML=s.html||''}})},2500)})}</script>
+</div>
 <form method="post">
 <label>معرّف جهاز العميل (HWID)</label><input name="hw" required value="{{hw}}" id="hwIn" autocomplete="off"><div id="lkst" class="m" style="min-height:22px"></div>
 <label>رابط السجل السحابي (https://…)</label><input name="ledger_url" value="{{lu}}">
@@ -22569,7 +22583,102 @@ def v95_client_link():
                 err = "تعذّر التوقيع: %s" % e
     _pk, _pu = _v133_clink_pool(db)
     return _v93_rts(_V95_LINK_HTML, err=err, hw=hw, lu=lu, lk=lk, pu=pu, pk=pk, ak=ak, avk=avk,
-                    pool_text=get_setting(db, "clink_ai_pool", "") or "", pool_total=len(_pk), pool_used=len([k for k in _pk if k in _pu]))
+                    pv_dir=get_setting(db, "cloud_template_dir", "") or "", pool_text=get_setting(db, "clink_ai_pool", "") or "", pool_total=len(_pk), pool_used=len([k for k in _pk if k in _pu]))
+
+
+# ===== v166: تجهيز عميل جديد تلقائياً (Worker + D1 مستقل لكل عميل) =====
+_pv_jobs = {}
+
+
+@app.route("/designer/client-link/provision", methods=["POST"])
+def v166_provision_start():
+    if not session.get("designer_id"):
+        return jsonify(ok=False, error="designer only"), 403
+    import client_provision as _cp
+    db = get_db()
+    j = request.get_json(silent=True) or {}
+    name = str(j.get("name") or "").strip()[:60]
+    hw = re.sub(r"[^A-Za-z0-9_-]", "", str(j.get("hw") or "")).upper()
+    tdir = str(j.get("dir") or "").strip().strip('"')
+    if len(hw) < 8 or not name:
+        return jsonify(ok=False, error="اكتب اسم العميل و HWID")
+    if (_v133_clink_get(db, hw) or {}).get("worker"):
+        return jsonify(ok=False, error="هذا العميل مُجهَّز سابقاً (%s). لا أكرّر الإنشاء حتى لا يتيتّم Worker قديم." % _v133_clink_get(db, hw).get("ledger_url"))
+    if not tdir:
+        tdir = get_setting(db, "cloud_template_dir", "") or ""
+    if not tdir or not os.path.isdir(tdir):
+        return jsonify(ok=False, error="مجلد lab-ledger-cloud غير موجود: " + tdir)
+    set_setting(db, "cloud_template_dir", tdir)
+    db.commit()
+    jid = secrets.token_hex(6)
+    job = {"log": [], "done": False, "res": None, "err": None, "hw": hw, "name": name, "html": "", "final": False}
+    _pv_jobs[jid] = job
+
+    def _go():
+        try:
+            job["res"] = _cp.provision(name, hw, tdir, lambda m: job["log"].append(m))
+        except Exception as e:  # noqa: BLE001
+            job["err"] = str(e)
+        job["done"] = True
+    threading.Thread(target=_go, daemon=True).start()
+    return jsonify(ok=True, id=jid)
+
+
+@app.route("/designer/client-link/provision/status")
+def v166_provision_status():
+    if not session.get("designer_id"):
+        return jsonify(error="designer only"), 403
+    job = _pv_jobs.get(request.args.get("id") or "")
+    if not job:
+        return jsonify(done=True, log=["لا توجد عملية"], html="")
+    if job["done"] and not job["final"]:
+        job["final"] = True
+        if job["err"]:
+            job["log"].append("❌ " + job["err"])
+            job["html"] = '<span class="er">فشل التجهيز — راجع السجل. (إن وصل لمرحلة الإنشاء فقد يبقى Worker/D1 ناقص بحسابك؛ احذفه من لوحة Cloudflare قبل الإعادة.)</span>'
+        else:
+            try:
+                db = get_db()
+                r, hw = job["res"], job["hw"]
+                keys, used = _v133_clink_pool(db)
+                free = [k for k in keys if k not in used]
+                ak = free[0] if free else ""
+                data = dict(ledger_url=r["url"], ledger_key=r["ledger_key"], portal_url=r["url"], portal_key=r["portal_key"])
+                if ak:
+                    data.update(ai_key=ak, ai_provider="gemini")
+                created = datetime.now().isoformat(timespec="seconds")
+                payload = {"created": created, "links": lab_updater.seal_links(hw, created, data)}
+                env = {"created": created, "sig": _cfg_sign(db, created, payload), "payload": payload}
+                raw = _v93_json.dumps(env, ensure_ascii=False, indent=1).encode("utf-8")
+                _v133_clink_save(db, hw, dict(ledger_url=r["url"], ledger_key=r["ledger_key"], portal_url=r["url"], portal_key=r["portal_key"],
+                                              ai_key=ak, worker=r["worker"], db_name=r["db"], admin_user=r["admin_user"],
+                                              admin_pass=r["admin_pass"], reset_code=r["reset_code"], client_name=job["name"]))
+                log_action("ClientProvision", "settings", 0, hw)
+                import client_provision as _cp
+                pushed = False
+                try:
+                    bases = lab_updater.update_urls(db, get_setting)
+                    for b in bases:
+                        if _cp.github_put(get_setting(db, "github_write_token", ""), b, "links_%s.json" % hw, raw, lambda m: job["log"].append(m)):
+                            pushed = True
+                            break
+                except Exception as e:  # noqa: BLE001
+                    job["log"].append("تعذّر الرفع لـGitHub: %s" % e)
+                try:
+                    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "update_packages")
+                    os.makedirs(d, exist_ok=True)
+                    open(os.path.join(d, "links_%s.json" % hw), "wb").write(raw)
+                except Exception:
+                    pass
+                job["log"].append("7/7 " + ("نُشر ملف الربط على GitHub ✓" if pushed else "⚠️ ما نُشر تلقائياً — ضع update_packages\\links_%s.json بجانب update.json" % hw))
+                if not ak:
+                    job["log"].append("⚠️ لا يوجد مفتاح مساعد حر بالمخزن — أضف مفتاحاً ثم أعد توليد الملف من النموذج أدناه")
+                job["html"] = ("✅ تم. رابط السجل: <code>%s</code><br>مدير السجل: <code>%s</code> / <code>%s</code> · رمز الاستعادة: <code>%s</code><br>"
+                               "العميل يستلم الربط تلقائياً بعد تثبيت البرنامج وفحص التحديث." % (r["url"], r["admin_user"] or "(موجود)", r["admin_pass"] or "-", r["reset_code"]))
+            except Exception as e:  # noqa: BLE001
+                job["log"].append("❌ بعد الإنشاء: %s" % e)
+                job["html"] = '<span class="er">أُنشئ الـWorker لكن فشل حفظ/توقيع الملف: %s</span>' % _html_escape(str(e))
+    return jsonify(done=job["done"], log=job["log"], html=job["html"])
 
 
 @app.route("/designer/client-link/mine")
