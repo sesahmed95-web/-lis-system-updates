@@ -22,7 +22,7 @@ import urllib.request
 from datetime import date, datetime, timedelta
 
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) LIS-Ledger/1.0"
-INTERVAL = 120
+INTERVAL = 30   # v156: كانت 120 ثانية (كل نتيجة من السجل تنتظر حتى دقيقتين قبل أن يلتقطها الـLIS)
 _lock = threading.Lock()
 _started = {"v": False}
 _st = {"syncing": False, "ok_t": 0.0, "err": "", "try_t": 0.0, "incoming": 0}

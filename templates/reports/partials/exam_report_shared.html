@@ -358,7 +358,8 @@
      الحفظ: هذا المريض/كل التحليل) — حقول ترويسة المريض (الاسم الإنكليزي
      وغيرها) تُحفظ بنفس الطريقة كـ"نص مطبوع مخصص" (تصحيح عرض فقط، ما
      يغيّر بيانات المريض الحقيقية بجداول أخرى). ============== */
-  .report-title-wrap { display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .report-title-wrap { display: flex !important; visibility: visible !important; align-items: center; justify-content: center; gap: 6px; }
+  .report-title-wrap .report-title { display: inline-block !important; }
   .editable-meta-row { position: relative; }
   /* القلم يطفو خارج الشبكة (كان يلفّ لسطر ثانٍ ويضاعف ارتفاع كل سطر بمعلومات المريض) */
   .editable-meta-row .meta-edit-btn { position: absolute; inset-inline-end: 0; top: 50%; transform: translateY(-50%); }
@@ -581,7 +582,7 @@
      style="{% if rl.get('page_offset_px') %}margin-top:{{ rl.get('page_offset_px') }}px;{% endif %}{% if row_spacing_px is defined and row_spacing_px %}--exam-row-pad:{{ row_spacing_px }}px;{% endif %}">
 
   <div class="report-title-wrap">
-    <span class="report-title" data-editable="report_title">{{ rl.get('report_title') or report_title }}</span>
+    {% set _rt = (rl.get('report_title') or '')|string|trim %}<span class="report-title" data-keep="1" data-editable="report_title">{{ _rt or report_title }}</span>
     <span class="title-edit-btn" onclick="examEditInline(this.previousElementSibling)" title="تعديل عنوان التحليل">✏️</span>
   </div>
 

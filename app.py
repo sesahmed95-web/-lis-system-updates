@@ -22546,6 +22546,54 @@ def v95_client_link_mine():
 # ===================== end v95 =====================
 
 
+
+# ---- v160: مزامنة تعريفات التحاليل من حزمة التحديث (يضيف الناقص فقط، لا يمس النتائج) ----
+_catalog_sync_done = [False]
+
+
+@app.before_request
+def _catalog_sync_once():
+    if _catalog_sync_done[0]:
+        return None
+    _catalog_sync_done[0] = True
+    try:
+        import catalog_sync
+        _db = get_db()
+        _r = catalog_sync.auto_apply(_db, get_setting, set_setting)
+        if _r:
+            log_action("CatalogSync", "test_definitions", 0, json.dumps(_r)[:200])
+    except Exception as _e:  # noqa: BLE001
+        try:
+            print("catalog_sync:", _e)
+        except Exception:
+            pass
+    return None
+
+
+@app.route("/api/catalog-sync/report")
+@login_required
+def api_catalog_sync_report():
+    import catalog_sync
+    db = get_db()
+    p = catalog_sync.load_pack()
+    return jsonify(pack_present=bool(p), pack_tests=len((p or {}).get("tests", [])),
+                   applied=get_setting(db, "catalog_pack_applied", ""), tests=catalog_sync.report(db))
+
+
+@app.route("/api/catalog-sync/run", methods=["GET", "POST"])
+@roles_required("supervisor")
+def api_catalog_sync_run():
+    import catalog_sync
+    db = get_db()
+    p = catalog_sync.load_pack()
+    if not p:
+        return jsonify(ok=False, message="لا توجد حزمة تعريفات داخل هذا التحديث")
+    r = catalog_sync.apply_pack(db, p)
+    set_setting(db, "catalog_pack_applied", catalog_sync.pack_hash(p))
+    db.commit()
+    return jsonify(ok=True, **r)
+
+
 if __name__ == "__main__":
     _startup_mark("انتهى تحميل كل الوحدات، بدء init_db")
     try:
