@@ -2065,6 +2065,17 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .info .k{font-weight:700;background:#f3f4f6;padding:5px 8px;width:38%;box-sizing:border-box;text-align:left}
  .info .v{flex:1;padding:5px 8px;text-align:left;unicode-bidi:plaintext;direction:ltr}
  .info .v.ar{direction:rtl;text-align:right}
+ /* v146: نمط CBC لجهاز بيكمن: ورقة بيضاء، لافتة عالية، سطر مريض واحد، شعار باهت مكان ختم الجهاز، العنوان بالأسفل */
+ .st-cbc{padding-top:6mm}
+ .st-cbc .lab-title-box{margin:0 auto 6px}
+ .st-cbc .doctors-row{border:0;padding:0;margin:0}
+ .st-cbc .info{display:grid;grid-template-columns:1.6fr .8fr .8fr 1.1fr;grid-auto-flow:row;gap:0 8px;border:0;font-size:var(--ps,18px);margin:4px 0 8px;direction:rtl;align-items:baseline}
+ .st-cbc .info .cell{border:0;min-height:0}.st-cbc .info .k{background:none;width:auto;padding:0 4px 0 0;white-space:nowrap;display:block}.st-cbc .info .k::after{content:" :"}.st-cbc .info .v{padding:0 4px;white-space:nowrap;flex:0 0 auto}
+ .st-cbc .info [data-k=name_ar]{order:1}.st-cbc .info [data-k=age]{order:2}.st-cbc .info [data-k=sex]{order:3}.st-cbc .info [data-k=date]{order:4}
+ .st-cbc .info .v.ar,.st-cbc .info .v{direction:rtl;text-align:right}
+ .st-cbc .body{border:0;min-height:560px}
+ .st-cbc .ftr{border-top:0}
+ .st-cbc .lg.wm{top:var(--ly,34mm);left:50%;transform:translate(-50%,0)}.st-cbc .lg.wm img{width:130px}
  .ttl{text-align:center;font-size:22px;font-weight:700;text-decoration:underline;margin:14px 0}
  .body{min-height:440px;border:1px dashed #94a3b8;padding:8px;outline:none;font-size:15px;line-height:1.8}
  [contenteditable]:focus{background:#fffbe6}
@@ -2076,7 +2087,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
 <div class="pnl no-print" id="pnl">
  <div class="grp"><b>أجزاء الترويسة (شيل العلامة لحذف الجزء من الطباعة)</b><span id="gHd"></span></div>
  <div class="grp"><b>بيانات المريض</b><span id="gInfo"></span></div>
- <div class="grp"><b>شكل الترويسة</b><label>النمط <select id="sSty"><option value="classic">مثل التقارير المصممة (لافتة + أطباء + شعار + بيانات)</option><option value="compact">مضغوط (شعار + اسم + بيانات بصف)</option><option value="word">ورقة جهاز CBC (لافتة + اسم/جنس/عمر فقط)</option><option value="logo">الشعار + بيانات المريض فقط</option><option value="patient">بيانات المريض فقط (بدون ترويسة)</option></select></label> <label>مكان الشعار <select id="sLp"><option value="auto">كما في التقارير</option><option value="left">يسار</option><option value="right">يمين</option><option value="center">وسط (تحت اسم المختبر)</option><option value="water">خلفية باهتة وسط الصفحة</option></select></label> <label>شفافية الشعار الخلفي % <input type="number" id="nLo" min="3" max="100" step="1"></label> <label>بيانات المريض <select id="sIs"><option value="lines">سطور (مثل التقارير)</option><option value="table">جدول بحدود</option></select></label> <label>حجم الشعار (px، 0 = الأصلي) <input type="number" id="nLw" min="0" max="400" step="10"></label> <span style="color:#64748b">اختيار النمط يضبط الأجزاء المحذوفة؛ بعدها شيل/ضع العلامات كما تريد.</span></div>
+ <div class="grp"><b>شكل الترويسة</b><label>النمط <select id="sSty"><option value="classic">مثل التقارير المصممة (لافتة + أطباء + شعار + بيانات)</option><option value="compact">مضغوط (شعار + اسم + بيانات بصف)</option><option value="word">ورقة جهاز CBC (لافتة + اسم/جنس/عمر فقط)</option><option value="cbc">تقرير CBC — جهاز بيكمن (ورقة بيضاء + ترويسة عالية)</option><option value="logo">الشعار + بيانات المريض فقط</option><option value="patient">بيانات المريض فقط (بدون ترويسة)</option></select></label> <label>مكان الشعار <select id="sLp"><option value="auto">كما في التقارير</option><option value="left">يسار</option><option value="right">يمين</option><option value="center">وسط (تحت اسم المختبر)</option><option value="water">خلفية باهتة وسط الصفحة</option></select></label> <label>شفافية الشعار الخلفي % <input type="number" id="nLo" min="3" max="100" step="1"></label> <label>حجم خط بيانات المريض (px، 0 = تلقائي) <input type="number" id="nPs" min="0" max="40" step="1"></label> <label>مكان الشعار من الأعلى لنمط CBC (مم، 0 = تلقائي) <input type="number" id="nLy" min="0" max="200" step="1"></label> <label>بيانات المريض <select id="sIs"><option value="lines">سطور (مثل التقارير)</option><option value="table">جدول بحدود</option></select></label> <label>حجم الشعار (px، 0 = الأصلي) <input type="number" id="nLw" min="0" max="400" step="10"></label> <span style="color:#64748b">اختيار النمط يضبط الأجزاء المحذوفة؛ بعدها شيل/ضع العلامات كما تريد.</span></div>
  <div class="grp"><b>لافتة اسم المختبر (اضغط على النص بالورقة لتعديله)</b><label>لون الكتابة <input type="color" id="cLab"></label> <label>حجم الخط (px، 0 = تلقائي) <input type="number" id="nLs" min="0" max="60" step="1"></label> <label><input type="checkbox" id="kFr"> إطار حول الاسم</label> <span style="color:#64748b">النص واللون والعنوان السفلي يُحفظون بزر «حفظ كإعداد افتراضي».</span></div>
  <div class="grp"><label>حجم الترويسة % <input type="number" id="nScale" min="40" max="130" step="5"></label>
   <label>مسافة فارغة من الأعلى (مم) <input type="number" id="nTop" min="0" max="80" step="1"></label>
@@ -2119,14 +2130,19 @@ function isHid(k){return CFG.hide.indexOf(k)>=0||(k==='logo'&&!hasLogo());}
 function vis(ids){return ids.some(function(k){return !isHid(k);});}
 var LPOS0='{{ logo_position if logo_position in ('left','right','center') else 'right' }}';
 var DOC=['d0','d1','d2','d3','d4','d5'];
-var PRESET={classic:{hide:['ttl']},compact:{hide:['ttl','sub','addr'].concat(DOC)},word:{hide:['ttl','sub','name_en','date','time','ref','reg','sample'].concat(DOC)},logo:{hide:['ttl','lab','sub','addr'].concat(DOC)},patient:{hide:['ttl','logo','lab','sub','addr'].concat(DOC)}};
+var PRESET={classic:{hide:['ttl']},compact:{hide:['ttl','sub','addr'].concat(DOC)},word:{hide:['ttl','sub','name_en','date','time','ref','reg','sample'].concat(DOC)},logo:{hide:['ttl','lab','sub','addr'].concat(DOC)},patient:{hide:['ttl','logo','lab','sub','addr'].concat(DOC)},cbc:{hide:['ttl','sub','name_en','time','ref','reg','sample'].concat(DOC)}};
+var AR={name_ar:'اسم المريض',age:'العمر',sex:'الجنس',date:'التاريخ'},ARV={age:function(v){return v.replace(/\\s*Years?/i,' سنة');},sex:function(v){return /^m/i.test(v)?'ذكر':(/^f/i.test(v)?'أنثى':v);}},EN0={},LASTSTY=null;
 var nm=document.getElementById('nm'),adr=document.getElementById('addr'),ORIGLAB=nm.innerText.trim(),ORIGADR=adr.innerText.trim();
 if(CFG.lt)nm.textContent=CFG.lt;if(CFG.la)adr.textContent=CFG.la;
-function applyCls(){var pg=document.getElementById('pg');pg.className='page st-'+(CFG.style||'classic')+' lp-'+(CFG.lpos||'auto')+' is-'+(CFG.istyle||'lines');if(lgi)lgi.style.width=(CFG.lw>0)?(CFG.lw+'px'):'';
+function applyCls(){var pg=document.getElementById('pg');
+ var sy=CFG.style||'classic';
+ if(sy!==LASTSTY){Object.keys(AR).forEach(function(k){var c=document.querySelector('[data-k='+k+']');if(!c)return;var kk=c.querySelector('.k'),vv=c.querySelector('.v');if(!(k in EN0))EN0[k]=[kk.textContent,vv.textContent];if(sy==='cbc'){kk.textContent=AR[k];if(ARV[k])vv.textContent=ARV[k](EN0[k][1]);}else if(LASTSTY==='cbc'){kk.textContent=EN0[k][0];vv.textContent=EN0[k][1];}});LASTSTY=sy;}
+ pg.style.setProperty('--ps',(CFG.ps>0?CFG.ps:18)+'px');if(CFG.ly>0)pg.style.setProperty('--ly',CFG.ly+'mm');else pg.style.removeProperty('--ly');
+pg.className='page st-'+(CFG.style||'classic')+' lp-'+(CFG.lpos||'auto')+' is-'+(CFG.istyle||'lines');if(lgi)lgi.style.width=(CFG.lw>0)?(CFG.lw+'px'):'';
  var box=document.getElementById('lgbox'),pos=(CFG.lpos&&CFG.lpos!=='auto')?CFG.lpos:LPOS0;
  box.classList.toggle('wm',pos==='water');pg.style.setProperty('--lo',((CFG.lo>0?CFG.lo:12)/100));
  if(pos==='water'){pg.appendChild(box);box.classList.remove('l');}else if(pos==='center'){document.getElementById('lgc').appendChild(box);box.classList.remove('l');}else{document.getElementById('hd').appendChild(box);box.classList.toggle('l',pos==='left');}
- nm.style.setProperty('--lc',CFG.lc||'#26529C');nm.style.setProperty('--ls',(CFG.ls>0?CFG.ls:17)+'px');nm.classList.toggle('nofr',CFG.lf===0);}
+ nm.style.setProperty('--lc',CFG.lc||'#26529C');nm.style.setProperty('--ls',(CFG.ls>0?CFG.ls:(sy==='cbc'?22:17))+'px');nm.classList.toggle('nofr',CFG.lf===0);}
 function apply(){
   applyCls();
   if(lgi)lgi.src=CFG.logo||ORIG;
@@ -2153,14 +2169,15 @@ function build(){
   });
   var ns=document.getElementById('nScale'),nt=document.getElementById('nTop');ns.value=CFG.scale;nt.value=CFG.top;
   var ss=document.getElementById('sSty'),sl=document.getElementById('sLp'),nw=document.getElementById('nLw'),si=document.getElementById('sIs'),cl=document.getElementById('cLab'),nl=document.getElementById('nLs'),kf=document.getElementById('kFr');ss.value=CFG.style||'classic';sl.value=CFG.lpos||'auto';nw.value=CFG.lw||0;si.value=CFG.istyle||'lines';cl.value=CFG.lc||'#26529C';nl.value=CFG.ls||0;kf.checked=CFG.lf!==0;
+  var np=document.getElementById('nPs'),ny=document.getElementById('nLy');np.value=CFG.ps||0;ny.value=CFG.ly||0;np.oninput=function(){CFG.ps=Math.max(0,Math.min(40,parseInt(np.value)||0));apply();};ny.oninput=function(){CFG.ly=Math.max(0,Math.min(200,parseInt(ny.value)||0));apply();};
   var no=document.getElementById('nLo');no.value=CFG.lo||12;no.oninput=function(){CFG.lo=Math.max(3,Math.min(100,parseInt(no.value)||12));apply();};
   si.onchange=function(){CFG.istyle=si.value;apply();};cl.oninput=function(){CFG.lc=cl.value;apply();};nl.oninput=function(){CFG.ls=Math.max(0,Math.min(60,parseInt(nl.value)||0));apply();};kf.onchange=function(){CFG.lf=kf.checked?1:0;apply();};
-  ss.onchange=function(){CFG.style=ss.value;CFG.lpos=(ss.value==='word')?'water':((CFG.lpos==='water')?'auto':CFG.lpos);CFG.hide=(PRESET[ss.value]||PRESET.classic).hide.slice();document.getElementById('gHd').innerHTML='';document.getElementById('gInfo').innerHTML='';build();apply();};
+  ss.onchange=function(){CFG.style=ss.value;CFG.lpos=(ss.value==='word'||ss.value==='cbc')?'water':((CFG.lpos==='water')?'auto':CFG.lpos);CFG.hide=(PRESET[ss.value]||PRESET.classic).hide.slice();document.getElementById('gHd').innerHTML='';document.getElementById('gInfo').innerHTML='';build();apply();};
   sl.onchange=function(){CFG.lpos=sl.value;apply();};
   nw.oninput=function(){CFG.lw=Math.max(0,Math.min(400,parseInt(nw.value)||0));apply();};
   ns.oninput=function(){CFG.scale=Math.max(40,Math.min(130,parseInt(ns.value)||100));apply();};
   nt.oninput=function(){CFG.top=Math.max(0,Math.min(80,parseInt(nt.value)||0));apply();};
-  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
+  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.ps=0;CFG.ly=0;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
   document.getElementById('bSave').onclick=function(){
     var t1=nm.innerText.trim(),t2=adr.innerText.trim();CFG.lt=(t1&&t1!==ORIGLAB)?t1.slice(0,120):'';CFG.la=(t2&&t2!==ORIGADR)?t2.slice(0,300):'';
     fetch('/api/blank-report-cfg',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(CFG)})
@@ -2182,7 +2199,7 @@ build();apply();
 </script></body></html>"""
 
 
-_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "auto", "lw": 0, "istyle": "lines", "lc": "", "ls": 0, "lf": 1, "lt": "", "la": "", "lo": 12}
+_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "auto", "lw": 0, "istyle": "lines", "lc": "", "ls": 0, "lf": 1, "lt": "", "la": "", "lo": 12, "ps": 0, "ly": 0}
 
 
 def _blank_logo(x):
@@ -2203,12 +2220,12 @@ def _blank_clean(d):
     lc = d.get("lc") if isinstance(d.get("lc"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", d.get("lc")) else ""
     return {"hide": hide, "scale": _i("scale", 40, 130, 100), "top": _i("top", 0, 80, 0),
             "logo": _blank_logo(d.get("logo")),
-            "style": d.get("style") if d.get("style") in ("classic", "compact", "word", "logo", "patient") else "classic",
+            "style": d.get("style") if d.get("style") in ("classic", "compact", "word", "logo", "patient", "cbc") else "classic",
             "lpos": d.get("lpos") if d.get("lpos") in ("auto", "left", "right", "center", "water") else "auto",
             "lw": _i("lw", 0, 400, 0),
             "istyle": d.get("istyle") if d.get("istyle") in ("lines", "table") else "lines",
             "lc": lc, "ls": _i("ls", 0, 60, 0), "lf": 0 if str(d.get("lf", 1)) in ("0", "False", "false") else 1,
-            "lo": _i("lo", 3, 100, 12), "lt": str(d.get("lt") or "")[:120].strip(), "la": str(d.get("la") or "")[:300].strip()}
+            "lo": _i("lo", 3, 100, 12), "ps": _i("ps", 0, 40, 0), "ly": _i("ly", 0, 200, 0), "lt": str(d.get("lt") or "")[:120].strip(), "la": str(d.get("la") or "")[:300].strip()}
 
 
 def _blank_cfg(db):
@@ -2241,7 +2258,7 @@ f.addEventListener('input',refresh);f.addEventListener('change',refresh);setInte
 bb.onclick=function(){var m=missing();if(m.length){alert('\u0623\u0643\u0645\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0631\u064A\u0636 \u0623\u0648\u0644\u0627\u064B: '+m.join('\u060C '));return;}
  var p=new URLSearchParams({name:v('patient_name'),name_en:v('patient_name_en'),age:age(),age_unit:v('age_unit')||'Years',sex:v('gender'),ref:v('doctor_name')});
  window.open('/front-desk/print/blank-report?'+p.toString(),'_blank');};
-bi.onclick=function(){window.open('/front-desk/import-image','_blank');};
+bi.onclick=function(){location.href='/front-desk/import-image';};
 bar.appendChild(bb);bar.appendChild(bi);f.parentNode.insertBefore(bar,f);
 }catch(e){}})();</script>"""
 
