@@ -128,11 +128,11 @@
        إعداد عام test_name_font_size / result_value_font_size (Management →
        الإعدادات) ينطبق تلقائيًا على كل التقارير دفعة وحدة. td.field-name
        تحته يكتب فوقه بحجم اسم التحليل لأنه نفس الـ specificity وجاي بعده. */
-    font-size: {{ result_value_font_size|default(16) }}px;
+    font-size: {{ result_value_font_size|default(14) }}px;
   }
   table.data-table td.field-name {
     font-weight: bold; font-style: italic; color: #1F3B7A;
-    font-size: {{ test_name_font_size|default(16) }}px;
+    font-size: {{ test_name_font_size|default(14) }}px;
   }
   table.data-table td.pct-val { width: 85px; text-align: center; direction: ltr; color: #1F3B7A; font-style: italic; }
   table.data-table td.unit-val { width: 34px; text-align: center; direction: ltr; color: #1F3B7A; font-style: italic; background: #F3F6F8; }
@@ -210,8 +210,8 @@
      الخط العامين اللي يتحكم فيهم Management → الإعدادات — اسم التحليل
      test_name_font_size، والنتيجة result_value_font_size. val2-line (النتيجة
      السابقة Previous Result) تبقى أصغر نسبيًا (0.82em) من نفس حجم النتيجة. */
-  .result-name { font-weight: bold; font-size: {{ test_name_font_size|default(16) }}px; color: #14213D; }
-  .result-values { text-align: right; white-space: nowrap; flex: 0 0 auto; font-size: {{ result_value_font_size|default(16) }}px; }
+  .result-name { font-weight: bold; font-size: {{ test_name_font_size|default(14) }}px; color: #14213D; }
+  .result-values { text-align: right; white-space: nowrap; flex: 0 0 auto; font-size: {{ result_value_font_size|default(14) }}px; }
   .result-values .val-line { font-weight: bold; }
   .result-values .val { color: #1F3B7A; }
   .result-values .unit { color: #14213D; font-weight: normal; margin-left: 4px; }
@@ -244,7 +244,7 @@
   .lt-head {
     display: grid; grid-template-columns: var(--lt-cols); gap: 10px;
     border-bottom: 2px solid #26529C; padding-bottom: 6px; margin-bottom: 6px;
-    font-weight: bold; color: #26529C; font-size: 0.92em;
+    font-weight: bold; color: #26529C; font-size: {{ table_head_font_size|default(16) }}px;
   }
   .lt-group { page-break-inside: avoid; break-inside: avoid; }
   .lt-group + .lt-group { border-top: 1px solid #D8DEE6; margin-top: 10px; padding-top: 10px; }
@@ -259,8 +259,8 @@
   .lt-row.lt-flip > .lt-name { order: 3; text-align: right; }
   .lt-row.lt-flip > .lt-val { order: 1; }
   .lt-row.lt-flip > .lt-val2 { order: 2; }
-  .lt-name-row .lt-name { white-space: nowrap; padding-inline-end: 12px; font-weight: bold; font-size: {{ test_name_font_size|default(16) }}px; color: #14213D; }
-  .lt-val, .lt-val2 { color: #1F3B7A; font-weight: bold; white-space: nowrap; font-size: {{ result_value_font_size|default(16) }}px; }
+  .lt-name-row .lt-name { white-space: nowrap; padding-inline-end: 12px; font-weight: bold; font-size: {{ test_name_font_size|default(14) }}px; color: #14213D; }
+  .lt-val, .lt-val2 { color: #1F3B7A; font-weight: bold; white-space: nowrap; font-size: {{ result_value_font_size|default(14) }}px; }
   .lt-val .unit, .lt-val2 .unit { color: #14213D; font-weight: normal; margin-left: 10px; }
   .lt-prev-row .lt-name { font-size: 0.88em; }
   .lt-prev-row .prev-label { font-weight: bold; color: #14213D; }
@@ -279,7 +279,7 @@
      بدل عمود جانبي ضيّق. */
   .lt-row-3col { grid-template-columns: 1fr 110px 90px; }
   .lt-val-center { text-align: center; }
-  .lt-unit { color: #14213D; font-weight: normal; white-space: nowrap; text-align: right; font-size: {{ result_value_font_size|default(16) }}px; }
+  .lt-unit { color: #14213D; font-weight: normal; white-space: nowrap; text-align: right; font-size: {{ result_value_font_size|default(14) }}px; }
 
   .footer-block { margin-top: 14px; page-break-inside: avoid; break-inside: avoid; }
   .other-lab-note { font-style: italic; font-weight: bold; margin: 6px 0; text-align: left; direction: ltr; }
@@ -732,7 +732,7 @@
       document.querySelectorAll('.doctors-group').forEach(function (grp) {
         var cols = grp.querySelectorAll('.doc-col');
         var lines = grp.querySelectorAll('.doc-degree, .doc-eng');
-        lines.forEach(function (el) { el.style.transform = 'none'; el.style.whiteSpace = 'nowrap'; });
+        lines.forEach(function (el) { el.style.transform = 'none'; el.style.whiteSpace = 'nowrap'; el.style.fontSize = ''; });
         grp.style.gridTemplateColumns = '';
         var need = [60, 60, 60];
         cols.forEach(function (col, i) {
@@ -743,6 +743,9 @@
         cols.forEach(function (col) {
           var cw = col.clientWidth;
           col.querySelectorAll('.doc-degree, .doc-eng').forEach(function (el) {
+            /* v165: قبل الضغط الأفقي نصغّر الخط تدريجياً (حتى 10.5px) ليبقى السطر الواحد بدون تراكب */
+            var _fs = parseFloat(getComputedStyle(el).fontSize) || 14;
+            while (cw > 0 && el.offsetWidth > cw && _fs > 10.5) { _fs -= 0.5; el.style.fontSize = _fs + 'px'; }
             var w = el.offsetWidth;
             if (cw > 0 && w > cw) {
               var sc = cw / w;

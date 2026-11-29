@@ -35,7 +35,7 @@
 
   /* ============== ترويسة بيانات المريض/العينة (patient_meta_v2) ============== */
   {% set _col_gap = (patient_info_col_gap|default(36))|int %}
-  {% set _row_gap = (patient_info_row_gap|default(3))|int %}
+  {% set _row_gap = (patient_info_row_gap|default(5))|int %}
   .patient-info-v2 {
     /* المسافة يمين/يسار بين العمودين: margin-inline-end على العمود الأول
        بدل flex "gap" — لأن معيار CSS يرفض قيمة سالبة لـgap فتُتجاهل كاملة
@@ -43,7 +43,7 @@
        يقبلها بلا مشاكل (يقرّب العمودين أكثر من الحد الافتراضي صفر). */
     display: flex; justify-content: space-between;
     margin: {{ patient_info_top_gap|default(4) }}px 0 14px 0; direction: ltr;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 13.5px;
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 14.5px;
   }
   .info-col { flex: 1; }
   .info-col:first-child { margin-inline-end: {{ _col_gap }}px; }
