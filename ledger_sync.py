@@ -2041,13 +2041,14 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .lg{flex:0 0 auto;display:flex;align-items:center;justify-content:center}.lg img{width:{{ logo_width or 100 }}px;height:auto}
  .lg.l{order:-1}
  .doctors-row{display:flex;direction:ltr;align-items:flex-start;justify-content:space-between;border-bottom:2px solid #333;padding-bottom:8px;margin-bottom:10px;gap:4px}
- .docs{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 2px;align-items:start;font-family:{{ letterhead_font_family|default("'Segoe UI', Tahoma, Arial, sans-serif")|safe }}}
+ .docs{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;align-items:start;font-family:{{ letterhead_font_family|default("'Segoe UI', Tahoma, Arial, sans-serif")|safe }}}
  .docs .c{text-align:center;line-height:1.4;font-size:{{ letterhead_font_size or 14 }}px}
+ .docs .d,.docs .e{white-space:nowrap;display:table;margin:0 auto;transform-origin:0 0}
  .docs .t{color:#7A1F1F;font-weight:700}.docs .n{color:#1F3B7A;font-weight:700}.docs .d{color:#1F3B7A}.docs .e{color:#1F3B7A;font-style:italic}
  .fwrap{position:absolute;left:10mm;right:10mm;bottom:8mm;background:#fff}
  .ftr{border-top:1px dashed #333;padding-top:4px;font-size:14px;text-align:center;background:#fff}
  .olab{direction:ltr;text-align:left;font-style:italic;font-weight:700;font-size:15px;margin:0 0 6px}
- .cmt{display:flex;gap:6px;align-items:flex-start;direction:ltr;text-align:left;font-size:15px;line-height:1.6;margin:0 0 8px;min-height:1.6em;position:relative;z-index:1}.cmt .cl{font-weight:700;margin-right:6px}.cmt .ct{flex:1;min-height:1.6em;outline:none;white-space:pre-wrap}
+ .fwrap .cmt{margin:0 0 6px}.cmt{display:flex;gap:6px;align-items:flex-start;direction:ltr;text-align:left;font-size:15px;line-height:1.6;margin:0 0 8px;min-height:1.6em;position:relative;z-index:1}.cmt .cl{font-weight:700;margin-right:6px}.cmt .ct{flex:1;min-height:1.6em;outline:none;white-space:pre-wrap}
  .ftr .addr-label{text-decoration:underline;font-weight:700}.ftr .phone{color:#C0392B;font-weight:700}
  /* أنماط الترويسة */
  .st-compact .lab-title-box{font-size:15px;padding:3px 12px;margin-bottom:6px}
@@ -2088,16 +2089,16 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .ttl{text-align:center;font-size:22px;font-weight:700;text-decoration:underline;margin:14px 0}
  .body{min-height:440px;border:0;padding:8px;outline:none;font-size:15px;line-height:1.8}
  [contenteditable]:focus{background:#fffbe6}
- @page{size:A4;margin:10mm}
- @media print{body{background:#fff}.bar,.pnl{display:none!important}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:0 0 16mm}.fwrap{position:fixed;left:0;right:0;bottom:0}.body{border:0}[contenteditable]:focus{background:none}}
+ @page{size:A4;margin:0}
+ @media print{body{background:#fff}.bar,.pnl{display:none!important}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:10mm 10mm 24mm}.fwrap{position:fixed;left:10mm;right:10mm;bottom:8mm}.body{border:0}[contenteditable]:focus{background:none}}
 </style></head><body>
 <div class="bar no-print"><b>تقرير فارغ — اضغط على أي نص لتعديله، ومن «ترويسة التقرير» احذف أي جزء ثم اطبع</b>
- <button class="o" id="bCm" type="button">＋ Comment / Note</button><button class="o" id="bTog" type="button">⚙ ترويسة التقرير</button><button onclick="window.print()">🖨 طباعة</button></div>
+ <button class="o" id="bCm" type="button">＋ Comment / Note</button><button class="o" id="bCmMv" type="button" title="نقل التعليق للأعلى/للأسفل">⇅ نقل التعليق</button><button class="o" id="bTog" type="button">⚙ ترويسة التقرير</button><button onclick="window.print()">🖨 طباعة</button></div>
 <div class="pnl no-print" id="pnl">
  <div class="grp"><b>أجزاء الترويسة (شيل العلامة لحذف الجزء من الطباعة)</b><span id="gHd"></span></div>
  <div class="grp"><b>بيانات المريض</b><span id="gInfo"></span></div>
  <div class="grp"><b>شكل الترويسة</b><label>النمط <select id="sSty"><option value="classic">مثل التقارير المصممة (لافتة + أطباء + شعار + بيانات)</option><option value="compact">مضغوط (شعار + اسم + بيانات بصف)</option><option value="word">ورقة جهاز CBC (لافتة + اسم/جنس/عمر فقط)</option><option value="cbc">تقرير CBC — جهاز بيكمن (ورقة بيضاء + ترويسة عالية)</option><option value="logo">الشعار + بيانات المريض فقط</option><option value="patient">بيانات المريض فقط (بدون ترويسة)</option></select></label> <label>مكان الشعار <select id="sLp"><option value="auto">كما في التقارير</option><option value="left">يسار</option><option value="right">يمين</option><option value="center">وسط (تحت اسم المختبر)</option><option value="water">خلفية باهتة وسط الصفحة</option></select></label> <label>شفافية الشعار الخلفي % <input type="number" id="nLo" min="3" max="100" step="1"></label> <label><input type="checkbox" id="kEn"> الجنس والعمر والتاريخ بالإنكليزي أيضاً (نمط CBC)</label> <label>حجم خط بيانات المريض (px، 0 = تلقائي) <input type="number" id="nPs" min="0" max="40" step="1"></label> <label>مكان الشعار من الأعلى لنمط CBC (مم، 0 = تلقائي) <input type="number" id="nLy" min="0" max="200" step="1"></label> <label>بيانات المريض <select id="sIs"><option value="lines">سطور (مثل التقارير)</option><option value="table">جدول بحدود</option></select></label> <label>حجم الشعار (px، 0 = الأصلي) <input type="number" id="nLw" min="0" max="400" step="10"></label> <span style="color:#64748b">اختيار النمط يضبط الأجزاء المحذوفة؛ بعدها شيل/ضع العلامات كما تريد.</span></div>
- <div class="grp"><b>تعليق / Note أعلى الصفحة (فوق اسم المختبر، بالإنكليزي، سطر أو أكثر)</b><label><input type="checkbox" id="kCm"> إظهار</label> <label>العنوان <select id="sCml"><option value="Comment:">Comment:</option><option value="Note:">Note:</option><option value="">بدون عنوان</option></select></label> <span style="color:#64748b">اكتب النص بالورقة نفسها (Enter = سطر جديد)؛ النص لهذا التقرير فقط، والإظهار/العنوان يُحفظان.</span></div>
+ <div class="grp"><b>تعليق / Note (بالإنكليزي، سطر أو أكثر) — افتراضياً بأسفل الصفحة فوق عنوان المختبر</b><label><input type="checkbox" id="kCm"> إظهار</label> <label>المكان <select id="sCmp"><option value="bottom">أسفل الصفحة (فوق العنوان)</option><option value="top">أعلى الصفحة</option></select></label> <label>العنوان <select id="sCml"><option value="Comment:">Comment:</option><option value="Note:">Note:</option><option value="">بدون عنوان</option></select></label> <span style="color:#64748b">اكتب النص بالورقة نفسها (Enter = سطر جديد)؛ النص لهذا التقرير فقط، والإظهار/العنوان يُحفظان.</span></div>
  <div class="grp"><b>لافتة اسم المختبر (اضغط على النص بالورقة لتعديله)</b><label>لون الكتابة <input type="color" id="cLab"></label> <label>حجم الخط (px، 0 = تلقائي) <input type="number" id="nLs" min="0" max="60" step="1"></label> <label><input type="checkbox" id="kFr"> إطار حول الاسم</label> <span style="color:#64748b">النص واللون والعنوان السفلي يُحفظون بزر «حفظ كإعداد افتراضي».</span></div>
  <div class="grp"><label>حجم الترويسة % <input type="number" id="nScale" min="40" max="130" step="5"></label>
   <label>مسافة فارغة من الأعلى (مم) <input type="number" id="nTop" min="0" max="80" step="1"></label>
@@ -2109,7 +2110,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  {% if report_header_subtitle %}<div class="sub" data-k="sub" data-l="العنوان الفرعي" contenteditable="true">{{ report_header_subtitle }}</div>{% endif %}
  <div class="logo-center-row" id="lgc"></div>
  <div class="doctors-row" id="hd">
-  <div class="docs" id="docs">{% for d in letterhead_doctors or [] %}<div class="c" data-k="d{{ loop.index0 }}" data-l="د. {{ d['name'] }}" contenteditable="true" style="{% if d['font_size'] %}font-size:{{ d['font_size'] }}px{% endif %}"><div class="t">{{ d['title'] or 'الدكتور' }}</div><div class="n">{{ d['name'] }}</div>
+  <div class="docs" id="docs">{% for d in letterhead_doctors or [] %}<div class="c" data-k="d{{ loop.index0 }}" data-l="{{ d['title'] or 'الدكتور' }}  (d['name']|trim)[2:]|trim if (d['name']|trim).startswith('د.') else d['name'] " contenteditable="true" style="{% if d['font_size'] %}font-size:{{ d['font_size'] }}px{% endif %}"><div class="t">{{ d['title'] or 'الدكتور' }}</div><div class="n">{{ (d['name']|trim)[2:]|trim if (d['name']|trim).startswith('د.') else d['name'] }}</div>
    {% if d['degree_ar'] %}<div class="d">{{ (d['degree_ar'] or '')|e|replace('\\n','<br>'|safe) }}</div>{% endif %}
    {% if d['degree_en'] %}<div class="e">{{ (d['degree_en'] or '')|e|replace('\\n','<br>'|safe) }}</div>{% endif %}</div>{% endfor %}</div>
   <div class="lg" id="lgbox" data-k="logo" data-l="الشعار"><img id="lgi" src="{{ logo_url if (logo_url and logo_position != 'none') else '' }}" alt=""></div>
@@ -2122,7 +2123,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
   <div class="cell" data-k="sex" data-l="الجنس"><div class="k" contenteditable="true">Sex</div><div class="v" contenteditable="true">{{ info.sex }}</div></div>
   <div class="cell" data-k="date" data-l="التاريخ"><div class="k" contenteditable="true">Sample Date</div><div class="v" contenteditable="true">{{ info.date }}</div></div>
   <div class="cell" data-k="time" data-l="الوقت"><div class="k" contenteditable="true">Sample Time</div><div class="v" contenteditable="true">{{ info.time }}</div></div>
-  <div class="cell" data-k="ref" data-l="الدكتور / Consultant"><div class="k" contenteditable="true">Consultant</div><div class="v" contenteditable="true">{{ info.ref }}</div></div>
+  {% if not info.other_lab %}<div class="cell" data-k="ref" data-l="الدكتور / Consultant"><div class="k" contenteditable="true">Consultant</div><div class="v" contenteditable="true">{{ info.ref }}</div></div>{% endif %}
   <div class="cell" data-k="reg" data-l="رقم المريض"><div class="k" contenteditable="true">Patient No.</div><div class="v" contenteditable="true">{{ info.reg }}</div></div>
   <div class="cell" data-k="sample" data-l="رقم العينة"><div class="k" contenteditable="true">Sample No.</div><div class="v" contenteditable="true">{{ info.sample }}</div></div>
  </div>
@@ -2147,6 +2148,12 @@ function fixO(){var i=CFG.hide.indexOf('olab');if(OTHER){if(i>=0)CFG.hide.splice
 var AR={name_ar:'اسم المريض',age:'العمر',sex:'الجنس',date:'التاريخ'},ARV={age:function(v){return v.replace(/\\s*Years?/i,' سنة');},sex:function(v){return /^m/i.test(v)?'ذكر':(/^f/i.test(v)?'أنثى':v);}},EN0={},LASTSTY=null;
 var nm=document.getElementById('nm'),adr=document.getElementById('addr'),ORIGLAB=nm.innerText.trim(),ORIGADR=adr.innerText.trim();
 if(CFG.lt)nm.textContent=CFG.lt;if(CFG.la)adr.textContent=CFG.la;
+function fitDocs(){var g=document.getElementById('docs');if(!g)return;var cs=[].slice.call(g.querySelectorAll('.c')),ls=[].slice.call(g.querySelectorAll('.d,.e'));
+ ls.forEach(function(e){e.style.transform='none';});g.style.gridTemplateColumns='';var need=[60,60,60];
+ cs.forEach(function(c,i){[].forEach.call(c.querySelectorAll('.d,.e'),function(e){need[i%3]=Math.max(need[i%3],e.offsetWidth);});});
+ g.style.gridTemplateColumns=need.map(function(w){return 'minmax(0,'+w+'fr)';}).join(' ');
+ cs.forEach(function(c){var cw=c.clientWidth;[].forEach.call(c.querySelectorAll('.d,.e'),function(e){var w=e.offsetWidth;if(cw>0&&w>cw){var sc=cw/w;e.style.transform='translateX('+((cw-w*sc)/2)+'px) scaleX('+sc+')';}});});}
+window.addEventListener('beforeprint',fitDocs);window.addEventListener('load',fitDocs);
 function applyCls(){var pg=document.getElementById('pg');
  var sy=CFG.style||'classic';
  var key=sy+'|'+(CFG.en?1:0);
@@ -2158,11 +2165,12 @@ pg.className='page st-'+(CFG.style||'classic')+' lp-'+(CFG.lpos||'auto')+' is-'+
  if(pos==='water'){pg.appendChild(box);box.classList.remove('l');}else if(pos==='center'){document.getElementById('lgc').appendChild(box);box.classList.remove('l');}else{document.getElementById('hd').appendChild(box);box.classList.toggle('l',pos==='left');}
  nm.style.setProperty('--lc',CFG.lc||'#26529C');nm.style.setProperty('--ls',(CFG.ls>0?CFG.ls:(sy==='cbc'?22:17))+'px');nm.classList.toggle('nofr',CFG.lf===0);}
 function apply(){
-  applyCls();
+  applyCls();setTimeout(fitDocs,0);
   if(lgi)lgi.src=CFG.logo||ORIG;
   els.forEach(function(e){e.style.display=isHid(e.getAttribute('data-k'))?'none':'';});
-  var cm=document.getElementById('cmt');cm.style.display=CFG.cm?'':'none';document.getElementById('cmtl').textContent=CFG.cml||'';document.getElementById('cmtl').style.display=CFG.cml?'':'none';
-  var fw=document.getElementById('fwrap');fw.style.display=(isHid('olab')&&isHid('addr'))?'none':'';
+  var cm=document.getElementById('cmt');cm.style.display=CFG.cm?'':'none';
+  if(CFG.cmp==='top'){var pg0=document.getElementById('pg');if(cm.parentNode!==pg0||pg0.firstChild!==cm)pg0.insertBefore(cm,pg0.firstChild);}else{var ol=document.querySelector('.olab');if(cm.nextSibling!==ol)ol.parentNode.insertBefore(cm,ol);}document.getElementById('cmtl').textContent=CFG.cml||'';document.getElementById('cmtl').style.display=CFG.cml?'':'none';
+  var fw=document.getElementById('fwrap');fw.style.display=(isHid('olab')&&isHid('addr')&&!(CFG.cm&&CFG.cmp!=='top'))?'none':'';
   var hd=document.getElementById('hd'),docs=document.getElementById('docs'),info=document.getElementById('info');
   var hk=els.filter(function(e){return hd.contains(e);}).map(function(e){return e.getAttribute('data-k');});
   if(hd)hd.style.display=vis(hk)?'':'none';
@@ -2185,7 +2193,7 @@ function build(){
   });
   var ns=document.getElementById('nScale'),nt=document.getElementById('nTop');ns.value=CFG.scale;nt.value=CFG.top;
   var ss=document.getElementById('sSty'),sl=document.getElementById('sLp'),nw=document.getElementById('nLw'),si=document.getElementById('sIs'),cl=document.getElementById('cLab'),nl=document.getElementById('nLs'),kf=document.getElementById('kFr');ss.value=CFG.style||'classic';sl.value=CFG.lpos||'auto';nw.value=CFG.lw||0;si.value=CFG.istyle||'lines';cl.value=CFG.lc||'#26529C';nl.value=CFG.ls||0;kf.checked=CFG.lf!==0;
-  var kc=document.getElementById('kCm'),sc=document.getElementById('sCml');kc.checked=!!CFG.cm;sc.value=(CFG.cml===undefined)?'Comment:':CFG.cml;kc.onchange=function(){CFG.cm=kc.checked?1:0;apply();if(CFG.cm)document.getElementById('cmtt').focus();};sc.onchange=function(){CFG.cml=sc.value;apply();};
+  var kc=document.getElementById('kCm'),sc=document.getElementById('sCml');kc.checked=!!CFG.cm;sc.value=(CFG.cml===undefined)?'Comment:':CFG.cml;kc.onchange=function(){CFG.cm=kc.checked?1:0;apply();if(CFG.cm)document.getElementById('cmtt').focus();};sc.onchange=function(){CFG.cml=sc.value;apply();};var sp=document.getElementById('sCmp');sp.value=CFG.cmp==='top'?'top':'bottom';sp.onchange=function(){CFG.cmp=sp.value;apply();};
   var ke=document.getElementById('kEn');ke.checked=!!CFG.en;ke.onchange=function(){CFG.en=ke.checked?1:0;apply();};var np=document.getElementById('nPs'),ny=document.getElementById('nLy');np.value=CFG.ps||0;ny.value=CFG.ly||0;np.oninput=function(){CFG.ps=Math.max(0,Math.min(40,parseInt(np.value)||0));apply();};ny.oninput=function(){CFG.ly=Math.max(0,Math.min(200,parseInt(ny.value)||0));apply();};
   var no=document.getElementById('nLo');no.value=CFG.lo||12;no.oninput=function(){CFG.lo=Math.max(3,Math.min(100,parseInt(no.value)||12));apply();};
   si.onchange=function(){CFG.istyle=si.value;apply();};cl.oninput=function(){CFG.lc=cl.value;apply();};nl.oninput=function(){CFG.ls=Math.max(0,Math.min(60,parseInt(nl.value)||0));apply();};kf.onchange=function(){CFG.lf=kf.checked?1:0;apply();};
@@ -2194,7 +2202,7 @@ function build(){
   nw.oninput=function(){CFG.lw=Math.max(0,Math.min(400,parseInt(nw.value)||0));apply();};
   ns.oninput=function(){CFG.scale=Math.max(40,Math.min(130,parseInt(ns.value)||100));apply();};
   nt.oninput=function(){CFG.top=Math.max(0,Math.min(80,parseInt(nt.value)||0));apply();};
-  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];fixO();CFG.cm=0;CFG.cml='Comment:';CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.ps=0;CFG.ly=0;CFG.en=0;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
+  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];fixO();CFG.cm=0;CFG.cml='Comment:';CFG.cmp='bottom';CFG.scale=100;CFG.top=0;CFG.style='classic';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.ps=0;CFG.ly=0;CFG.en=0;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
   document.getElementById('bSave').onclick=function(){
     var t1=nm.innerText.trim(),t2=adr.innerText.trim();CFG.lt=(t1&&t1!==ORIGLAB)?t1.slice(0,120):'';CFG.la=(t2&&t2!==ORIGADR)?t2.slice(0,300):'';
     fetch('/api/blank-report-cfg',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(CFG)})
@@ -2211,6 +2219,7 @@ document.getElementById('fLogo').onchange=function(){
   rd.readAsDataURL(f);};
 document.getElementById('bLogoX').onclick=function(){CFG.logo='';apply();};
 document.getElementById('bCm').onclick=function(){CFG.cm=CFG.cm?0:1;document.getElementById('kCm').checked=!!CFG.cm;apply();if(CFG.cm)document.getElementById('cmtt').focus();};
+document.getElementById('bCmMv').onclick=function(){CFG.cmp=(CFG.cmp==='top')?'bottom':'top';if(!CFG.cm){CFG.cm=1;document.getElementById('kCm').checked=true;}document.getElementById('sCmp').value=CFG.cmp;apply();};
 document.getElementById('bTog').onclick=function(){document.getElementById('pnl').classList.toggle('on');};
 build();apply();
 if({{ 'true' if autoprint else 'false' }})setTimeout(function(){try{window.focus();window.print();}catch(e){}},900);
@@ -2218,7 +2227,7 @@ if({{ 'true' if autoprint else 'false' }})setTimeout(function(){try{window.focus
 </script></body></html>"""
 
 
-_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "auto", "lw": 0, "istyle": "lines", "lc": "", "ls": 0, "lf": 1, "lt": "", "la": "", "lo": 12, "ps": 0, "ly": 0, "en": 0, "cm": 0, "cml": "Comment:"}
+_BLANK_DEFAULT = {"hide": ["ttl"], "scale": 100, "top": 0, "style": "classic", "lpos": "auto", "lw": 0, "istyle": "lines", "lc": "", "ls": 0, "lf": 1, "lt": "", "la": "", "lo": 12, "ps": 0, "ly": 0, "en": 0, "cm": 0, "cml": "Comment:", "cmp": "bottom"}
 
 
 _BLANK_CBC_HIDE = ["ttl", "sub", "name_en", "time", "ref", "reg", "sample", "d0", "d1", "d2", "d3", "d4", "d5"]
@@ -2247,7 +2256,7 @@ def _blank_clean(d):
             "lw": _i("lw", 0, 400, 0),
             "istyle": d.get("istyle") if d.get("istyle") in ("lines", "table") else "lines",
             "lc": lc, "ls": _i("ls", 0, 60, 0), "lf": 0 if str(d.get("lf", 1)) in ("0", "False", "false") else 1,
-            "lo": _i("lo", 3, 100, 12), "en": 1 if str(d.get("en", 0)) in ("1", "True", "true") else 0, "ps": _i("ps", 0, 40, 0), "ly": _i("ly", 0, 200, 0), "cm": 1 if str(d.get("cm", 0)) in ("1", "True", "true") else 0, "cml": d["cml"] if d.get("cml") in ("Comment:", "Note:", "") else "Comment:", "lt": str(d.get("lt") or "")[:120].strip(), "la": str(d.get("la") or "")[:300].strip()}
+            "lo": _i("lo", 3, 100, 12), "en": 1 if str(d.get("en", 0)) in ("1", "True", "true") else 0, "ps": _i("ps", 0, 40, 0), "ly": _i("ly", 0, 200, 0), "cm": 1 if str(d.get("cm", 0)) in ("1", "True", "true") else 0, "cml": d["cml"] if d.get("cml") in ("Comment:", "Note:", "") else "Comment:", "cmp": "top" if d.get("cmp") == "top" else "bottom", "lt": str(d.get("lt") or "")[:120].strip(), "la": str(d.get("la") or "")[:300].strip()}
 
 
 def _blank_cfg(db):
@@ -2322,10 +2331,10 @@ function missing(){var m=[];if(!v('patient_name'))m.push('\u0627\u0633\u0645 \u0
 function refresh(){var ok=missing().length===0;bb.style.opacity=ok?'1':'.45';bb.style.background=ok?'#f0fdf4':'#fff';}
 f.addEventListener('input',refresh);f.addEventListener('change',refresh);setInterval(refresh,1500);refresh();
 bb.onclick=function(){var m=missing();if(m.length){alert('\u0623\u0643\u0645\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0631\u064A\u0636 \u0623\u0648\u0644\u0627\u064B: '+m.join('\u060C '));return;}
- var p=new URLSearchParams({name:v('patient_name'),name_en:v('patient_name_en'),age:age(),age_unit:v('age_unit')||'Years',sex:v('gender'),ref:v('doctor_name')});
+ var p=new URLSearchParams({name:v('patient_name'),name_en:v('patient_name_en'),age:age(),age_unit:v('age_unit')||'Years',sex:v('gender'),ref:v('doctor_name'),lab:v('referral_lab_name')});
  window.open('/front-desk/print/blank-report?'+p.toString(),'_blank');};
 bc.onclick=function(){var m=missing();if(m.length){alert('\u0623\u0643\u0645\u0644 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0644\u0645\u0631\u064A\u0636 \u0623\u0648\u0644\u0627\u064B: '+m.join('\u060C '));return;}
- var p=new URLSearchParams({preset:'cbc',name:v('patient_name'),name_en:v('patient_name_en'),age:age(),age_unit:v('age_unit')||'Years',sex:v('gender'),ref:v('doctor_name')});
+ var p=new URLSearchParams({preset:'cbc',name:v('patient_name'),name_en:v('patient_name_en'),age:age(),age_unit:v('age_unit')||'Years',sex:v('gender'),ref:v('doctor_name'),lab:v('referral_lab_name')});
  lisPrintCbc('/front-desk/print/blank-report?'+p.toString());};
 bi.onclick=function(){location.href='/front-desk/import-image';};
 bar.appendChild(bb);bar.appendChild(bc);bar.appendChild(bi);f.parentNode.insertBefore(bar,f);
@@ -2576,6 +2585,22 @@ def install(app, helpers=None):
         from flask import render_template_string
         db = _db()
         try:
+            # v154: الاستشاري: «د.» أمام اسم الطبيب افتراضياً، وبدون استشاري إذا التحليل محال من مختبر آخر
+            if info.get("other_lab"):
+                info["ref"] = ""
+            elif (info.get("ref") or "").strip():
+                _r = info["ref"].strip()
+                if not re.match(r"^(د\s*\.|د\s+|دكتور|الدكتور|dr\b)", _r, re.I):
+                    info["ref"] = "د. " + _r
+            # v153: الاسم الإنكليزي يُملأ تلقائياً (نفس تحويل البرنامج) إذا كان فارغاً؛ يُخفى بإلغاء علامته من اللوحة
+            if not (info.get("name_en") or "").strip() and (info.get("name") or "").strip():
+                try:
+                    import sys as _sys
+                    _tr = _H.get("translit") or getattr(_sys.modules.get("__main__"), "transliterate_arabic_name", None)
+                    if _tr:
+                        info["name_en"] = _tr(info["name"], db) or ""
+                except Exception:
+                    pass
             if (request.args.get("preset") or "") == "cbc":
                 try:
                     raw = _get(db, "blank_report_cfg_cbc", "")
@@ -2611,7 +2636,7 @@ def install(app, helpers=None):
             info = {"name": v["full_name"] or "", "name_en": v["full_name_en"] or "", "age": age, "sex": v["gender"] or "",
                     "reg": v["registration_number"] or "", "sample": v["sample_no"] or "",
                     "date": ("%s/%s/%s" % (dt[8:10], dt[5:7], dt[0:4])) if len(dt) >= 10 else "",
-                    "time": dt[11:16], "ref": (v["doctor"] or v["center"] or ""),
+                    "time": dt[11:16], "ref": (v["doctor"] or ""),
                     "other_lab": bool(v["center"]) and str(v["center"]).strip() not in ("", "Walk-in")}
             try:
                 _on = db.execute("SELECT other_lab_note FROM visits WHERE id=?", (visit_id,)).fetchone()
@@ -2633,7 +2658,8 @@ def install(app, helpers=None):
         age = ("%s %s" % (a_, au.get(g("age_unit", 10).lower(), "Years"))).strip() if a_ else ""
         now = _dt.now()
         info = {"name": g("name"), "name_en": g("name_en"), "age": age, "sex": g("sex", 10), "reg": "", "sample": "",
-                "date": now.strftime("%d/%m/%Y"), "time": now.strftime("%H:%M"), "ref": g("ref")}
+                "date": now.strftime("%d/%m/%Y"), "time": now.strftime("%H:%M"), "ref": g("ref"),
+                "other_lab": bool(g("lab")) and g("lab").lower() not in ("walk-in", "walk in")}
         return _blank_render(info)
 
     # ---- v149: تقرير فارغ / CBC فارغ / تقرير كامل لمريض موجود (من البحث بأي صفحة) بنفس ترويسة المصمم
