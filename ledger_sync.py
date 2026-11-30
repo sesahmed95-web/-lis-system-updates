@@ -2381,6 +2381,10 @@ def _blank_cfg(db):
 _BFAB = r"""<script id="lis-bfab">(function(){try{
 if(window.top!==window.self||document.getElementById('lisBfabBtn'))return;
 if(/\/print\//.test(location.pathname))return;
+/* v169: الزر يظهر فقط داخل نافذة البرنامج (وليس بالمتصفح) وليس بصفحات المصمم */
+if(/^\/designer/.test(location.pathname))return;
+var _app=!!window.pywebview||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||(window.locationbar&&window.locationbar.visible===false)||(window.menubar&&window.menubar.visible===false);
+if(!_app)return;
 var st=document.createElement('style');st.textContent='#lisBfabBtn{background:#b91c1c;color:#fff;border:0;border-radius:999px;padding:7px 14px;font:700 13px Tahoma,Arial;cursor:pointer;white-space:nowrap}'
 +'#lisBfabBtn.fl{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9000;box-shadow:0 2px 10px rgba(0,0,0,.25)}'
 +'#lisBfVeil{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99990;display:flex;align-items:flex-start;justify-content:center;padding-top:8vh;direction:rtl}'

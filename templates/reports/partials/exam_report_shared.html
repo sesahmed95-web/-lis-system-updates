@@ -42,7 +42,8 @@
        (والإعدادات تسمح بقيمة سالبة، راجع settings.html)، بينما margin
        يقبلها بلا مشاكل (يقرّب العمودين أكثر من الحد الافتراضي صفر). */
     display: flex; justify-content: space-between;
-    margin: {{ patient_info_top_gap|default(4) }}px 0 14px 0; direction: ltr;
+    margin: {{ patient_info_top_gap|default(4) }}px 0 {{ patient_info_bottom_gap|default(18) }}px 0; direction: ltr;
+    padding: 0 {{ patient_info_side_gap|default(18) }}px; box-sizing: border-box;
     font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 14.5px;
   }
   .info-col { flex: 1; }

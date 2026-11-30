@@ -2692,4 +2692,7 @@ window.lisRs = (function () {
   });
 })();
 </script>
+<script>/* ?img=1 من نافذة المريض: يفتح قسم رفع الصورة بأول تحليل يدعمه (CBC/الهيموغلوبين) */
+(function(){ if(!/[?&]img=1/.test(location.search)) return;
+ window.addEventListener('load', function(){ setTimeout(function(){ var b=document.querySelector('.lm-open'); if(b){ try{ b.click(); }catch(e){} } }, 1500); }); })();</script>
 {% endblock %}

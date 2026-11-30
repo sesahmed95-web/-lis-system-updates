@@ -22418,11 +22418,17 @@ code{background:#eef2f6;padding:2px 6px;border-radius:5px;direction:ltr;display:
 <label>مجلد lab-ledger-cloud على هذا الجهاز (يُحفظ)</label><input id="pvDir" value="{{pv_dir}}" placeholder="C:\\Users\\...\\lab-ledger-cloud">
 <button type="button" onclick="pvGo()" id="pvBtn">⚡ جهّز العميل الآن</button>
 <pre id="pvLog" class="m" style="direction:ltr;white-space:pre-wrap;background:#0f172a;color:#e2e8f0;border-radius:9px;padding:10px;display:none;max-height:260px;overflow:auto"></pre>
+<button type="button" class="g" onclick="pvRe()" id="pvReBtn" style="margin-top:10px">🔄 تحديث Workers كل العملاء المجهَّزين (نفس الكود، لا يمس بياناتهم)</button>
 <div id="pvRes" style="margin-top:8px;font-weight:700"></div></div>
 <script>var _pvT=null;function pvGo(){var b=document.getElementById('pvBtn');b.disabled=true;var L=document.getElementById('pvLog');L.style.display='block';L.textContent='بدأ…';
 fetch('/designer/client-link/provision',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:pvName.value,hw:pvHw.value,dir:pvDir.value})}).then(function(r){return r.json()}).then(function(j){
 if(!j.ok){L.textContent=j.error||'فشل';b.disabled=false;return}_pvT=setInterval(function(){fetch('/designer/client-link/provision/status?id='+j.id,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(s){
-L.textContent=(s.log||[]).join('\\n');L.scrollTop=L.scrollHeight;if(s.done){clearInterval(_pvT);b.disabled=false;document.getElementById('pvRes').innerHTML=s.html||''}})},2500)})}</script>
+L.textContent=(s.log||[]).join('\\n');L.scrollTop=L.scrollHeight;if(s.done){clearInterval(_pvT);b.disabled=false;document.getElementById('pvRes').innerHTML=s.html||''}})},2500)})}
+function pvRe(){if(!confirm('سيُعاد نشر كود الـWorker لكل عميل مجهَّز (واحداً بعد الآخر). البيانات والمفاتيح لا تتغير. متابعة؟'))return;var b=document.getElementById('pvReBtn');b.disabled=true;var L=document.getElementById('pvLog');L.style.display='block';L.textContent='بدأ…';
+fetch('/designer/client-link/redeploy',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json()}).then(function(j){
+if(!j.ok){L.textContent=j.error||'فشل';b.disabled=false;return}var T=setInterval(function(){fetch('/designer/client-link/provision/status?id='+j.id,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(s){
+L.textContent=(s.log||[]).join('\\n');L.scrollTop=L.scrollHeight;if(s.done){clearInterval(T);b.disabled=false;document.getElementById('pvRes').innerHTML=s.html||''}})},2500)})}
+</script>
 </div>
 <form method="post">
 <label>معرّف جهاز العميل (HWID)</label><input name="hw" required value="{{hw}}" id="hwIn" autocomplete="off"><div id="lkst" class="m" style="min-height:22px"></div>
@@ -22610,15 +22616,59 @@ def v166_provision_start():
         return jsonify(ok=False, error="مجلد lab-ledger-cloud غير موجود: " + tdir)
     set_setting(db, "cloud_template_dir", tdir)
     db.commit()
+    _keys, _used = _v133_clink_pool(db)
+    _free = [k for k in _keys if k not in _used]
+    _ak = _free[0] if _free else ""
     jid = secrets.token_hex(6)
-    job = {"log": [], "done": False, "res": None, "err": None, "hw": hw, "name": name, "html": "", "final": False}
+    job = {"log": [], "done": False, "res": None, "err": None, "hw": hw, "name": name, "html": "", "final": False, "ak": _ak}
     _pv_jobs[jid] = job
 
     def _go():
         try:
-            job["res"] = _cp.provision(name, hw, tdir, lambda m: job["log"].append(m))
+            job["res"] = _cp.provision(name, hw, tdir, lambda m: job["log"].append(m), job["ak"])
         except Exception as e:  # noqa: BLE001
             job["err"] = str(e)
+        job["done"] = True
+    threading.Thread(target=_go, daemon=True).start()
+    return jsonify(ok=True, id=jid)
+
+
+@app.route("/designer/client-link/redeploy", methods=["POST"])
+def v169_redeploy_all():
+    if not session.get("designer_id"):
+        return jsonify(ok=False, error="designer only"), 403
+    import client_provision as _cp
+    db = get_db()
+    tdir = get_setting(db, "cloud_template_dir", "") or ""
+    if not tdir or not os.path.isdir(tdir):
+        return jsonify(ok=False, error="مجلد lab-ledger-cloud غير محفوظ — جهّز عميلاً مرة أو اكتب المسار أولاً")
+    try:
+        idx = json.loads(get_setting(db, "clink_index", "") or "[]")
+    except Exception:
+        idx = []
+    todo = []
+    for h in idx:
+        rec = _v133_clink_get(db, h) or {}
+        if rec.get("worker") and rec.get("db_name"):
+            todo.append((h, rec.get("client_name") or h, rec["worker"], rec["db_name"]))
+    if not todo:
+        return jsonify(ok=False, error="لا يوجد عملاء مجهَّزون بالزر (فقط من جُهّزوا بزر «تجهيز عميل جديد» يُحدَّثون هنا)")
+    jid = secrets.token_hex(6)
+    job = {"log": [], "done": False, "res": None, "err": None, "hw": "", "name": "", "html": "", "final": True}
+    _pv_jobs[jid] = job
+
+    def _go():
+        okn, bad = 0, []
+        for h, nm, wk, dn in todo:
+            job["log"].append("— %s (%s)" % (nm, wk))
+            try:
+                _cp.redeploy(wk, dn, tdir, lambda m: job["log"].append(m))
+                okn += 1
+                job["log"].append("   ✓ تم")
+            except Exception as e:  # noqa: BLE001
+                bad.append(nm)
+                job["log"].append("   ❌ %s — بقيت نسخته القديمة شغّالة" % str(e)[:300])
+        job["html"] = "تم تحديث %d من %d%s" % (okn, len(todo), (" — فشل: " + "، ".join(bad)) if bad else " ✅")
         job["done"] = True
     threading.Thread(target=_go, daemon=True).start()
     return jsonify(ok=True, id=jid)
@@ -22640,9 +22690,7 @@ def v166_provision_status():
             try:
                 db = get_db()
                 r, hw = job["res"], job["hw"]
-                keys, used = _v133_clink_pool(db)
-                free = [k for k in keys if k not in used]
-                ak = free[0] if free else ""
+                ak = job.get("ak") or ""
                 data = dict(ledger_url=r["url"], ledger_key=r["ledger_key"], portal_url=r["url"], portal_key=r["portal_key"])
                 if ak:
                     data.update(ai_key=ak, ai_provider="gemini")

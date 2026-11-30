@@ -33,7 +33,7 @@ def _http(method, url, body=None, headers=None, timeout=30):
         return e.code, e.read().decode("utf-8", "replace")
 
 
-def provision(name, hw, template_dir, log):
+def provision(name, hw, template_dir, log, ai_key=""):
     """يرجّع dict: url, ledger_key, portal_key, admin_user, admin_pass, reset_code, worker, db."""
     if not os.path.isfile(os.path.join(template_dir, "wrangler.toml")) or not os.path.isfile(os.path.join(template_dir, "src", "worker.js")):
         raise RuntimeError("مجلد القالب لازم فيه wrangler.toml و src\\worker.js (هو مجلد lab-ledger-cloud)")
@@ -70,6 +70,8 @@ def provision(name, hw, template_dir, log):
     log("4/7 نُشر الـWorker: " + url)
     sec = dict(AUTH_SECRET=secrets.token_hex(32), LIS_KEY="lis-" + secrets.token_urlsafe(30),
                PORTAL_KEY="portal-" + secrets.token_urlsafe(30), RESET_CODE="".join(secrets.choice("0123456789") for _ in range(8)))
+    if ai_key:
+        sec["GEMINI_KEY"] = ai_key   # يُرفع كسرّ بنفس الـWorker لقراءة النتائج من الصور (v168)
     for k, v in sec.items():
         _run(["secret", "put", k], log, work, inp=v + "\n", timeout=120)
     log("5/7 رفعت المفاتيح الخاصة بهذا العميل (AUTH/LIS/PORTAL/RESET)")
@@ -113,3 +115,29 @@ def github_put(token, update_base, filename, content_bytes, log):
     st, body = _http("PUT", api, d, headers=dict(h, **{"Content-Type": "application/json"}))
     log("   GitHub: HTTP %s" % st)
     return st in (200, 201)
+
+
+def redeploy(worker, dbname, template_dir, log):
+    """يعيد نشر كود الـWorker فقط لعميل مجهَّز سابقاً. لا يمس البيانات (D1) ولا الأسرار؛ فشل النشر يُبقي النسخة القديمة شغّالة."""
+    if not os.path.isfile(os.path.join(template_dir, "wrangler.toml")):
+        raise RuntimeError("مجلد القالب غير صالح")
+    work = os.path.join(tempfile.gettempdir(), "lab_redeploy", worker)
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(template_dir, work, ignore=shutil.ignore_patterns("node_modules", ".wrangler", ".git", "_backups*"))
+    out = _run(["d1", "list", "--json"], log, work)
+    dbid = ""
+    for d in json.loads(out[out.index("["):]):
+        if d.get("name") == dbname:
+            dbid = d.get("uuid", "")
+    if not dbid:
+        raise RuntimeError("ما لقيت قاعدة البيانات %s بحسابك" % dbname)
+    tp = os.path.join(work, "wrangler.toml")
+    t = open(tp, encoding="utf-8").read()
+    for key, val in (("name", worker), ("database_name", dbname), ("database_id", dbid)):
+        t, n = re.subn(r'(?m)^(\s*%s\s*=\s*)"[^"]*"' % key, lambda mm: mm.group(1) + '"%s"' % val, t, count=1)
+        if n != 1:
+            raise RuntimeError("wrangler.toml ينقصه السطر: " + key)
+    open(tp, "w", encoding="utf-8").write(t)
+    out = _run(["deploy"], log, work, timeout=600)
+    m = re.search(r"https://[A-Za-z0-9.-]+\.workers\.dev", out)
+    return m.group(0) if m else ""

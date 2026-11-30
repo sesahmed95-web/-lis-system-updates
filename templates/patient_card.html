@@ -185,6 +185,7 @@ td input{padding:3px 5px}
     <h3>🔗 روابط سريعة</h3>
     <div class="bars">
       <a class="b s" target="_top" href="{{ url_for('visit_results_entry', visit_id=v['id']) }}">📝 إدخال النتائج</a>
+      <a class="b s" target="_top" href="{{ url_for('visit_results_entry', visit_id=v['id']) }}?img=1">📷 رفع صورة نتيجة</a>
       <a class="b s" onclick="op('{{ url_for('report_pdf_visit', visit_id=v['id']) }}');return false" href="#">📄 النتائج PDF</a>
       <a class="b s" onclick="op('{{ url_for('print_invoice', visit_id=v['id']) }}');return false" href="#">🧾 الفاتورة</a>
       <a class="b s" target="_top" href="{{ url_for('visit_edit', visit_id=v['id']) }}">✏️ التعديل الكامل</a>
