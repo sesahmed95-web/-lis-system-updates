@@ -39,8 +39,8 @@
        منفصلة بالكود. القيمة بالبكسل، تُقرأ من view.colors.unit_gap. */
     --rs-unit-gap: {{ view.unit_gap or '6' }}px;
     /* v119: حجم خط اسم التحليل والنتيجة من إعدادات الأدمن (test_name_font_size / result_value_font_size) */
-    --rs-name-size: {{ ((rs_name_style or {}).get('size') or test_name_font_size or 16)|int }}px;
-    --rs-res-size: {{ ((rs_res_style or {}).get('size') or result_value_font_size or 16)|int }}px;
+    --rs-name-size: {{ ((rs_name_style or {}).get('size') or test_name_font_size or 14)|int }}px;
+    --rs-res-size: {{ ((rs_res_style or {}).get('size') or result_value_font_size or 14)|int }}px;
     /* v61: تحكم بالمسافات — بين الصفوف/التحاليل (row_gap) وبين أسطر المدى الطبيعي (line_gap) */
     --rs-row-gap: {{ view.row_gap if view.row_gap is not none else 8 }}px;
     --rs-line-gap: {{ view.line_gap if view.line_gap is not none else 2 }}px;
@@ -97,6 +97,9 @@
   .rs-bg-extra { text-align: center; font-size: .92em; color: #334155; }
   .rs-bg-rng { color: #334155; text-align: center; }
   .rs-bg-row + .rs-bg-row { margin-top: var(--rs-line-gap); }
+  /* v170: تناسق الأحجام (مثل المعاينة المعتمدة): سطر Normal Range والمدى بنفس حجم اسم التحليل، وعناوين الأعمدة أكبر بدرجتين */
+  .rs-bg-lab, .rs-bg-rng, .rs-bg-tier { font-size: var(--rs-name-size); }
+  .rs-bg-head { font-size: calc(var(--rs-name-size) + 2px); }
   .rs-bg-tier { padding-inline-start: 14px; color: #475569; }
   .rs-bg-prevrow .rs-prevlab, .rs-bg-prevrow .rs-prevdate { color: var(--rs-prev); font-family: Arial, Helvetica, sans-serif; }
   .rs-bg-prevrow .rs-prevlab { font-weight: 700; margin-inline-end: 14px; }

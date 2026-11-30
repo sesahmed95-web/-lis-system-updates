@@ -1728,6 +1728,14 @@ def _note_add(db, vid, ok, msg=""):
 _DR = {"t": 0.0, "ok": 0, "fail": 0, "err": ""}
 
 
+def _draft_style_salt(db):
+    """v172: يدخل حجم الخط/نسخة التصميم ببصمة المسودة، حتى المسودات القديمة (بالحجم القديم) تُعاد وتُرسل للسجل."""
+    try:
+        return "-s%s.%s.d172" % (_get(db, "test_name_font_size", "16"), _get(db, "result_value_font_size", "16"))
+    except Exception:
+        return "-d172"
+
+
 def drafts_push(db, force=False):
     """v118: مسودة PDF بتصميم الـLIS للمرضى غير المكتملين (فارغة أو جزئية) لتظهر بسجل المرضى للطباعة/الحفظ."""
     c = cfg(db)
@@ -1746,7 +1754,7 @@ def drafts_push(db, force=False):
     coll = _H.get("portal_collect")
     if not maker or not coll:
         return "مولّد PDF غير متاح."
-    cut = (date.today() - timedelta(days=max(2, min(14, c["back"])))).isoformat()
+    cut = (date.today() - timedelta(days=max(10, min(14, c["back"])))).isoformat()   # v173: كانت 3 أيام فقط → مسودات المرضى الأقدم ما تتجدد
     vids = [r["id"] for r in db.execute(
         "SELECT v.id FROM visits v WHERE substr(v.created_at,1,10)>=? AND COALESCE(v.status,'') NOT IN ('Cancelled','Canceled') "
         "AND EXISTS (SELECT 1 FROM orders o JOIN order_tests ot ON ot.order_id=o.id WHERE o.visit_id=v.id) ORDER BY v.id DESC LIMIT 150", (cut,)).fetchall()]
@@ -1758,7 +1766,7 @@ def drafts_push(db, force=False):
                 continue
             if not [t for t in data.get("tests", []) if t.get("status") not in ("Cancelled", "Canceled", "Rejected")]:
                 continue
-            cand["v%d" % vid] = portal_state_hash(data)
+            cand["v%d" % vid] = portal_state_hash(data) + _draft_style_salt(db)   # v172: تغيّر الخط/التصميم ← تُعاد المسودة
         except Exception:
             continue
     if not cand:

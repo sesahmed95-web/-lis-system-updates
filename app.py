@@ -22753,6 +22753,13 @@ def _catalog_sync_once():
     try:
         import catalog_sync
         _db = get_db()
+        # v170: مرة واحدة — حجم خط اسم التحليل/النتيجة الافتراضي 16 ← 14 (مثل المعاينة المعتمدة). قيمة اخترتها غير 16 ما تُمس.
+        if get_setting(_db, "font_defaults_v170", "") != "1":
+            for _k in ("test_name_font_size", "result_value_font_size"):
+                if str(get_setting(_db, _k, "16") or "16").strip() in ("16", ""):
+                    set_setting(_db, _k, "14")
+            set_setting(_db, "font_defaults_v170", "1")
+            _db.commit()
         _r = catalog_sync.auto_apply(_db, get_setting, set_setting)
         if _r:
             log_action("CatalogSync", "test_definitions", 0, json.dumps(_r)[:200])
