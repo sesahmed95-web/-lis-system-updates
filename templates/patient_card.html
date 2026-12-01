@@ -53,6 +53,7 @@ td input{padding:3px 5px}
 .st{font-size:11px;background:#F1F5F9;border-radius:99px;padding:1px 8px;white-space:nowrap}
 .st.done{background:#DCFCE7;color:#166534}
 .tn{font-weight:700;line-height:1.25}
+.shb{border:0;background:transparent;color:#B45309;cursor:pointer;font-size:11px;padding:0 3px}.fwdb{display:block;font-size:11px;font-weight:700;color:#7C3AED}.fwdb:empty{display:none}
 .tn small{display:block;font-weight:400;color:var(--mut);font-size:10.5px}
 .fwd{background:#FEF3C7;border-radius:6px;padding:0 5px;font-size:10.5px;color:#92400E}
 .rowx{background:none;border:0;color:var(--bad);font-size:15px;padding:2px 6px;cursor:pointer}
@@ -131,9 +132,9 @@ td input{padding:3px 5px}
   <div class="tw"><table id="tt">
     <tr><th style="width:26px"><input type="checkbox" id="chkAll" title="تحديد الكل" onchange="selAll(this.checked)"></th><th>التحليل</th><th style="width:88px">السعر</th><th style="width:140px">مرسل إلى</th><th style="width:72px">الكلفة</th><th style="width:28px"></th></tr>
     {% for t in tests %}
-    <tr id="r_{{ t.id }}" data-def="{{ t.test_definition_id }}">
+    <tr id="r_{{ t.id }}" data-def="{{ t.test_definition_id }}" data-short="{{ t.short_name or '' }}" data-full="{{ t.name }}" data-code="{{ t.tcode or '' }}">
       <td><input type="checkbox" class="chk" value="{{ t.id }}" onchange="rowSel(this)"></td>
-      <td><div class="tn">{{ t.name }}<small>{{ t.department or '' }} · <span class="st {{ 'done' if t.status in ('Completed','Verified') }}">{{ t.status }}</span></small></div></td>
+      <td><div class="tn" title="{{ t.name }}"><span id="sn_{{ t.id }}">{{ t.short_name or t.name }}</span> <button type="button" class="shb" title="{{ 'تعديل المختصر' if t.short_name else 'ما له مختصر — اضغط لكتابته' }}" onclick="setShort({{ t.test_definition_id }},{{ t.id }},{{ (t.short_name or '')|tojson }},{{ t.name|tojson }})">{{ '✎' if t.short_name else '⚠ مختصر؟' }}</button><span id="fb_{{ t.id }}" class="fwdb">{% if t.fwd_lab %}📤 {{ t.fwd_lab }}{% if t.fwd_cost %} — {{ '%g'|format(t.fwd_cost) }}{% endif %}{% endif %}</span><small>{{ t.department or '' }} · <span class="st {{ 'done' if t.status in ('Completed','Verified') }}">{{ t.status }}</span></small></div></td>
       <td><input id="p_{{ t.id }}" type="number" step="any" value="{{ '%g'|format(t.price) }}" onchange="saveRow({{ t.id }})"></td>
       <td><input id="fl_{{ t.id }}" list="dl_fwd" value="{{ t.fwd_lab }}" placeholder="— بمختبرنا —" onchange="labPicked({{ t.id }})"></td>
       <td><input id="fc_{{ t.id }}" type="number" step="any" value="{{ '%g'|format(t.fwd_cost) if t.fwd_cost else '' }}" onchange="saveRow({{ t.id }})"></td>
@@ -233,11 +234,14 @@ function saveInfo(){
  }).catch(function(){say('infoMsg','تعذّر الاتصال',false);});}
 /* صف تحليل: سعر + مختبر + كلفة */
 function labPicked(id){var lab=$('fl_'+id).value.trim(),def=$('r_'+id).dataset.def;
+ if(lab&&!knownLab(lab)){var m=matchVisitTests(lab);if(m.length){$('fl_'+id).value=(PREVLAB[id]||'');m.forEach(function(x){var c=document.querySelector('#r_'+x+' .chk');if(c){c.checked=true;rowSel(c);}});say('bulkMsg','حدّدت '+m.length+' تحليل بالاختصار «'+lab+'» — الآن اكتب اسم المختبر بحقل «إرسال المحدد» أدناه',true);try{$('bulkLab').focus();}catch(e){}return;}}
+ PREVLAB[id]=lab;
  if(lab&&PR[lab]&&PR[lab][def]!==undefined&&!$('fc_'+id).value){$('fc_'+id).value=PR[lab][def];}
+ if(lab&&!$('fc_'+id).value){var cs=prompt('كم كلفة هذا التحليل التي يأخذها مختبر «'+lab+'» منكم؟ (رقم)','');if(cs!==null&&String(cs).trim()!==''&&Number(cs)>=0){$('fc_'+id).value=Number(cs);}else{say('bulkMsg','لازم تذكر الكلفة عند الإرسال لمختبر آخر',false);}}
  if(!lab){$('fc_'+id).value='';} saveRow(id);}
 function saveRow(id){var e=$('tm_'+id);
  post(API+'/test/'+id,{price:$('p_'+id).value,fwd_lab:$('fl_'+id).value,fwd_cost:$('fc_'+id).value}).then(function(d){
-  e.textContent=d.ok?'✔':'⚠';e.style.color=d.ok?'#15803D':'#B91C1C';if(!d.ok)alert(d.error||'خطأ');else{setTimeout(function(){e.textContent='';},1500);refreshState();}});}
+  e.textContent=d.ok?'✔':'⚠';if(d.ok){var fbx=$('fb_'+id),fl=$('fl_'+id).value.trim(),fc=$('fc_'+id).value;if(fbx)fbx.textContent=fl?('📤 '+fl+(Number(fc)?' — '+Number(fc):'')):'';}e.style.color=d.ok?'#15803D':'#B91C1C';if(!d.ok)alert(d.error||'خطأ');else{setTimeout(function(){e.textContent='';},1500);refreshState();}});}
 function refreshState(){fetch(API+'/state').then(function(r){return r.json();}).then(function(d){if(d.ok){setState(d);$('fwdLbl').style.display=fwdIds()?'':'none';}});}
 function fwdIds(){var a=[];document.querySelectorAll('tr[data-def]').forEach(function(tr){var id=tr.id.slice(2);if($('fl_'+id).value.trim())a.push(id);});return a.join(',');}
 /* تحديد + إرسال جماعي */
@@ -245,7 +249,8 @@ function rowSel(c){c.closest('tr').classList.toggle('sel',c.checked);}
 function selAll(on){document.querySelectorAll('.chk').forEach(function(c){c.checked=on;rowSel(c);});}
 function bulkSend(clear){var ids=[];document.querySelectorAll('.chk:checked').forEach(function(c){ids.push(c.value);});
  var lab=$('bulkLab').value.trim();
- if(!ids.length){say('bulkMsg','حدّد تحليلًا واحدًا على الأقل (المربعات يمين الجدول)',false);return;}
+ if(!ids.length&&lab&&!knownLab(lab)){var mm=matchVisitTests(lab);if(mm.length){mm.forEach(function(x){var c=document.querySelector('#r_'+x+' .chk');if(c){c.checked=true;rowSel(c);}});$('bulkLab').value='';say('bulkMsg','حدّدت '+mm.length+' تحليل — اكتب الآن اسم المختبر ثم اضغط إرسال',true);$('bulkLab').focus();return;}}
+ if(!ids.length){say('bulkMsg','حدّد تحليلًا (المربعات) أو اكتب اختصاره هنا ثم اسم المختبر',false);return;}
  if(!clear&&!lab){say('bulkMsg','اكتب أو اختر اسم المختبر',false);return;}
  post(API+'/forward',{ot_ids:ids,lab:clear?'':lab}).then(function(d){ if(!d.ok){say('bulkMsg',d.error||'تعذّر',false);return;}
   ids.forEach(function(id){var def=$('r_'+id).dataset.def;$('fl_'+id).value=clear?'':lab;$('fc_'+id).value=clear?'':((PR[lab]&&PR[lab][def]!==undefined)?PR[lab][def]:'');});
@@ -255,22 +260,45 @@ function rmTest(id){var _tr=$('r_'+id),_nm=_tr?(_tr.querySelector('.tn').childNo
  if(!confirm('حذف «'+_nm+'» من هذا المريض؟\nسعره '+_pr.toLocaleString('en-US')+' سيُخصم من الحساب.'))return;
  post(API+'/remove/'+id).then(function(d){if(!d.ok){alert(d.error||'تعذّر الحذف');return;}reloadSafe();});}
 var CAT={{ catalog|tojson }};
+var PREVLAB={};
+function setShort(defId,rowId,cur,full){var a=prompt('ما مختصر «'+full+'»؟ (يظهر بالجداول والحسابات اليومية والشهرية)',cur||'');if(a===null)return;a=a.trim();if(!a)return;
+ post('/api/test-defs/'+defId+'/short',{short:a}).then(function(d){if(!d.ok){alert(d.error||'تعذّر');return;}location.reload();});}
+/* v177: فصل التحاليل الملتصقة بلا فواصل (T3T4TSHCBCbf...) — أقل مجهول ثم أطول مطابقات */
+var TT_ALIAS={urea:'blood urea',bun:'blood urea',creat:'creatinine',rbs:'random blood sugar',fbs:'fasting blood sugar',hbs:'hbsag',prog:'progesterone',prl:'prolactin',ua:'uric acid',plt:'platelets',tsh:'tsh',bs:'random blood sugar'};
+function segGeneric(str,vocab){var s=normQ(str),n=s.length,best=[{u:0,c:0}],i,j;
+ for(i=1;i<=n;i++){var b={u:best[i-1].u+1,c:best[i-1].c,p:i-1,tok:null};
+  for(j=Math.max(0,i-40);j<i;j++){var key=s.slice(j,i);if(Object.prototype.hasOwnProperty.call(vocab,key)){var cd={u:best[j].u,c:best[j].c+1,p:j,tok:vocab[key]};if(cd.u<b.u||(cd.u===b.u&&cd.c<b.c))b=cd;}}
+  best[i]=b;}
+ var seq=[],k=n;while(k>0){var bb=best[k];seq.unshift({tok:bb.tok,ch:s.slice(bb.p,k)});k=bb.p;}
+ var toks=[],unk=[],cur='';seq.forEach(function(x){if(x.tok!==null){if(cur){unk.push(cur);cur='';}toks.push(x.tok);}else cur+=x.ch;});if(cur)unk.push(cur);
+ return {toks:toks,unknown:unk};}
+function catVocab(){var v={},byKey={};CAT.forEach(function(c){[c.short,c.code,c.name].forEach(function(x){var k=normQ(x);if(k.length>=2){v[k]=String(c.id);byKey[k]=String(c.id);}});});
+ Object.keys(TT_ALIAS).forEach(function(a){var tg=normQ(TT_ALIAS[a]);if(byKey[tg]){v[a]=byKey[tg];return;}
+  var hit=CAT.filter(function(c){return normQ(c.name).indexOf(tg)===0;})[0];if(hit)v[a]=String(hit.id);});
+ return v;}
+function visitVocab(){var v={};document.querySelectorAll('tr[data-def]').forEach(function(tr){[tr.dataset.short,tr.dataset.full,tr.dataset.code].forEach(function(x){var k=normQ(x);if(k.length>=2)v[k]=tr.id.slice(2);});});return v;}
+function knownLab(n){var k=normQ(n);return Object.keys(PR).some(function(x){return normQ(x)===k;})||Array.prototype.some.call(document.querySelectorAll('#dl_fwd option'),function(o){return normQ(o.value)===k;});}
+/* v176: اختصار/اسم تحليل المريض ← معرّفات صفوفه (يقبل عدة أسماء بفاصلة) */
+function matchVisitTests(txt){var out=[],toks=String(txt||'').split(/[,،;\n]+/).map(normQ).filter(Boolean);if(!toks.length)return out;
+ document.querySelectorAll('tr[data-def]').forEach(function(tr){var ks=[tr.dataset.short,tr.dataset.full,tr.dataset.code].map(normQ).filter(Boolean);
+  if(toks.some(function(k){return ks.indexOf(k)!==-1;}))out.push(tr.id.slice(2));});if(!out.length){var sg=segGeneric(txt,visitVocab());if(sg.toks.length&&!sg.unknown.length)sg.toks.forEach(function(x){if(out.indexOf(x)===-1)out.push(x);});}
+ return out;}
 var PC_VID={{ v['id'] }};
 function normQ(x){return String(x||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,'');}
 (function(){var inp=$('addIn'),dd=$('addDd'),hid=$('addSel');
  function show(q){var k=normQ(q);hid.value='';if(!k){dd.style.display='none';return;}
-  var m=CAT.filter(function(c){return normQ(c.name).indexOf(k)!==-1;}).sort(function(a,b){return (normQ(a.name).indexOf(k)===0?0:1)-(normQ(b.name).indexOf(k)===0?0:1);}).slice(0,10);
+  var hk=function(c){return normQ(c.short)===k||normQ(c.code)===k?0:(normQ(c.short).indexOf(k)===0||normQ(c.name).indexOf(k)===0?1:2);};var m=CAT.filter(function(c){return normQ(c.name).indexOf(k)!==-1||normQ(c.short).indexOf(k)!==-1||normQ(c.code)===k;}).sort(function(a,b){return hk(a)-hk(b);}).slice(0,10);
   dd.innerHTML='';
   var exact=CAT.some(function(c){return normQ(c.name)===k;});
   m.forEach(function(c){var d=document.createElement('div');d.style.cssText='padding:7px 10px;cursor:pointer;border-bottom:1px solid #EEF2F6;display:flex;justify-content:space-between;gap:8px';
-   d.innerHTML='<b></b><span style="color:#15803D;font-weight:700"></span>';d.children[0].textContent=c.name;d.children[1].textContent=(c.price||0)>0?Number(c.price).toLocaleString('en-US'):'—';
+   d.innerHTML='<b></b><span style="color:#15803D;font-weight:700"></span>';d.children[0].textContent=(c.short&&c.short!==c.name?c.short+' — ':'')+c.name;d.children[1].textContent=(c.price||0)>0?Number(c.price).toLocaleString('en-US'):'—';
    d.onmousedown=function(e){e.preventDefault();hid.value=c.id;inp.value=c.name;dd.style.display='none';};dd.appendChild(d);});
   if(!exact){var nw=document.createElement('div');nw.style.cssText='padding:8px 10px;cursor:pointer;background:#F0FDF4;color:#166534;font-weight:700';
    nw.textContent='➕ «'+q.trim()+'» غير موجود — يُضاف للبرنامج كتحليل جديد';nw.onmousedown=function(e){e.preventDefault();dd.style.display='none';addTest();};dd.appendChild(nw);}
   dd.style.display='block';}
  inp.addEventListener('input',function(){show(inp.value);});
  inp.addEventListener('blur',function(){setTimeout(function(){dd.style.display='none';},120);});
- inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();var k=normQ(inp.value);if(!hid.value&&dd.firstChild&&dd.firstChild.onmousedown&&k&&CAT.some(function(c){return normQ(c.name).indexOf(k)===0;}))dd.firstChild.onmousedown({preventDefault:function(){}});addTest();}});
+ inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();var k=normQ(inp.value);if(!hid.value&&dd.firstChild&&dd.firstChild.onmousedown&&k&&CAT.some(function(c){return normQ(c.name).indexOf(k)===0||normQ(c.short).indexOf(k)===0;}))dd.firstChild.onmousedown({preventDefault:function(){}});addTest();}});
 })();
 function addDone(d,name){
   var pr=Number(d.price||0);
@@ -288,15 +316,25 @@ function showAddPay(){
 document.addEventListener('DOMContentLoaded',showAddPay);
 function addTest(){var v=$('addSel').value,nm=$('addIn').value.trim();
  if(!v&&!nm){say('addMsg','اكتب اسم التحليل',false);return;}
- if(!v){var k=normQ(nm),ex=CAT.filter(function(c){return normQ(c.name)===k;})[0];if(ex){v=ex.id;nm=ex.name;}}
+ if(!v){var k=normQ(nm),ex=CAT.filter(function(c){return normQ(c.name)===k||normQ(c.short)===k||normQ(c.code)===k;})[0];if(ex){v=ex.id;nm=ex.name;}}
+ if(!v){var sg=segGeneric(nm,catVocab());
+  if(sg.toks.length&&(!sg.unknown.length||(sg.toks.length>=2&&!/\s/.test(nm)&&/^[a-z0-9]+$/i.test(nm)))){
+   var ids=[];sg.toks.forEach(function(x){if(ids.indexOf(x)===-1)ids.push(x);});
+   var names=ids.map(function(id){var c=CAT.filter(function(z){return String(z.id)===id;})[0];return c?(c.short||c.name):id;});
+   if(sg.unknown.length&&!confirm('سأضيف: '+names.join(' + ')+'\nولم أتعرّف على: '+sg.unknown.join('، ')+' (تُترك). متابعة؟'))return;
+   if(!sg.unknown.length&&ids.length>1&&!confirm('سأضيف '+ids.length+' تحاليل: '+names.join(' + ')+'\nمتابعة؟'))return;
+   return addMulti(ids,names);}}
  var body;
  if(v){body={test_id:v};}
  else{var pr=prompt('«'+nm+'» غير موجود بالبرنامج.\nسيُضاف كتحليل جديد. اكتب سعره (بالأرقام):','0');if(pr===null)return;
-  pr=Number(String(pr).replace(/[^0-9.]/g,''));if(!isFinite(pr))pr=0;body={new_name:nm,price:pr};}
+  pr=Number(String(pr).replace(/[^0-9.]/g,''));if(!isFinite(pr))pr=0;var sh=prompt('ما مختصر «'+nm+'»؟ (يظهر بالجداول والحسابات؛ اتركه فارغاً إن لا يوجد)','')||'';body={new_name:nm,price:pr,short:sh.trim()};}
  post(API+'/add-test',body).then(function(d){
   if(!d.ok&&d.dup&&confirm('هذا التحليل موجود بالزيارة. تريد إضافته مرة ثانية (تكرار/إعادة)؟')){
    return post(API+'/add-test',{test_id:v,repeat:true}).then(function(d2){say('addMsg',d2.ok?'✔ أُضيف (تكرار)':(d2.error||'تعذّر'),d2.ok);if(d2.ok)addDone(d2,nm);});}
   say('addMsg',d.ok?('✔ أُضيف'+(d.created?' (تحليل جديد أُضيف للبرنامج)':'')):(d.error||'تعذّر'),d.ok);if(d.ok)addDone(d,nm);});}
+function addMulti(ids,names){var tot=0,ok=0,skipped=[],p=Promise.resolve(),last=null;
+ ids.forEach(function(id,i){p=p.then(function(){return post(API+'/add-test',{test_id:id}).then(function(d){if(d.ok){ok++;tot+=Number(d.price||0);last=d;}else skipped.push(names[i]+(d.dup?' (موجود)':''));});});});
+ return p.then(function(){say('addMsg',ok?('✔ أُضيف '+ok+' تحليل'+(skipped.length?' — تُرك: '+skipped.join('، '):'')):('تعذّر: '+skipped.join('، ')),!!ok);if(ok){last.price=tot;addDone(last,names.join(' + '));}});}
 /* دفع */
 function pay(){var a=$('payAmt').value;post(API+'/pay',{amount:a}).then(function(d){if(!d.ok){say('payMsg',d.error||'تعذّر',false);return;}setState(d);say('payMsg','✔ سُجّلت الدفعة',true);});}
 </script></body></html>

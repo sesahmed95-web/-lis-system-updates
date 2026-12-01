@@ -17170,7 +17170,7 @@ def patient_card(visit_id):
         return "Not found", 404
     tests = [dict(r) for r in db.execute(
         "SELECT ot.id, ot.test_definition_id, ot.status, COALESCE(ot.price,0) AS price, COALESCE(ot.forwarded_lab_name,'') AS fwd_lab, "
-        "COALESCE(ot.forwarded_cost,0) AS fwd_cost, td.name, td.department, td.sample_type "
+        "COALESCE(ot.forwarded_cost,0) AS fwd_cost, td.name, COALESCE(td.short_name,'') AS short_name, td.code AS tcode, td.department, td.sample_type "
         "FROM order_tests ot JOIN orders o ON o.id = ot.order_id JOIN test_definitions td ON td.id = ot.test_definition_id "
         "WHERE o.visit_id=? ORDER BY ot.id", (visit_id,)).fetchall()]
     groups = {}
@@ -17182,7 +17182,7 @@ def patient_card(visit_id):
     tube_groups = [{"label": g["label"], "ids": ",".join(g["ids"]), "n": g["n"]} for g in groups.values()]
     fwd_ids = ",".join(str(t["id"]) for t in tests if t["fwd_lab"])
     try:
-        catalog = [dict(r) for r in db.execute("SELECT id, name, department, COALESCE(price,0) AS price FROM test_definitions WHERE COALESCE(is_active,1)=1 ORDER BY name").fetchall()]
+        catalog = [dict(r) for r in db.execute("SELECT id, name, COALESCE(short_name,'') AS short, COALESCE(code,'') AS code, department, COALESCE(price,0) AS price FROM test_definitions WHERE COALESCE(is_active,1)=1 ORDER BY name").fetchall()]
     except Exception:
         catalog = []
     exam = [r[0] for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order, name").fetchall()]
@@ -17291,6 +17291,22 @@ def _ensure_test_def(db, name, price=0.0):
     return str(cur.lastrowid), True
 
 
+@app.route("/api/test-defs/<int:tid>/short", methods=["POST"])
+@login_required
+def api_test_def_short(tid):
+    """v178: اكتب/عدّل مختصر التحليل (يظهر بالجداول والحسابات اليومية والشهرية)."""
+    db = get_db()
+    sh = re.sub(r"\s+", " ", str((request.get_json(silent=True) or {}).get("short") or "")).strip()[:30]
+    if not sh:
+        return jsonify(ok=False, error="اكتب المختصر"), 400
+    if not db.execute("SELECT id FROM test_definitions WHERE id=?", (tid,)).fetchone():
+        return jsonify(ok=False, error="التحليل غير موجود"), 404
+    db.execute("UPDATE test_definitions SET short_name=? WHERE id=?", (sh, tid))
+    db.commit()
+    log_action("SetTestShort", "test_definition", tid, sh)
+    return jsonify(ok=True, short=sh)
+
+
 @app.route("/api/patient-card/<int:visit_id>/add-test", methods=["POST"])
 @login_required
 @_json_errors
@@ -17309,6 +17325,10 @@ def api_pc_add_test(visit_id):
     if not tid and str(_pj.get("new_name") or "").strip():
         tid, _created = _ensure_test_def(db, _pj.get("new_name"), _pj.get("price"))
         tid = str(tid or "")
+        _sh = re.sub(r"\s+", " ", str(_pj.get("short") or "")).strip()[:30]
+        if _created and _sh and tid:
+            db.execute("UPDATE test_definitions SET short_name=? WHERE id=?", (_sh, tid))
+            db.commit()
     if not tid.isdigit() or not db.execute("SELECT id FROM test_definitions WHERE id=?", (tid,)).fetchone():
         return jsonify(ok=False, error="تحليل غير صحيح"), 400
     have = {str(r["test_definition_id"]) for r in db.execute("SELECT test_definition_id FROM order_tests WHERE order_id=?", (order["id"],)).fetchall()}
