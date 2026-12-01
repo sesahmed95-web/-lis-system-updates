@@ -26,7 +26,7 @@
 </div>
 <div class="card">
   <form method="get" class="ce-bar">
-    <input type="text" name="q" value="{{ q }}" placeholder="بحث بالاسم / رقم التسجيل / الباركود (يبحث بكل الأيام)" autofocus>
+    <input type="text" name="q" value="{{ q }}" placeholder="اكتب اسم المريض… (النتائج تظهر فوراً حسب اليوم / كل الأيام)" autofocus>
     <label style="display:inline-flex; align-items:center; gap:6px;">التاريخ: <input type="date" name="date" value="{{ day }}"></label>
     <label style="display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" name="all" value="1" {{ 'checked' if all_days }}> كل الأيام</label>
     <button class="btn small" type="submit">بحث</button>
@@ -66,7 +66,7 @@
         </td>
       </tr>
     {% else %}
-      <tr><td colspan="5" class="muted" style="text-align:center; padding:30px;">لا توجد نتائج مكتملة {{ 'مطابقة للبحث' if q else ('بهذا اليوم' if not all_days else '') }}.</td></tr>
+      <tr><td colspan="5" class="muted" style="text-align:center; padding:30px;">لا توجد نتائج مكتملة {{ 'مطابقة للبحث' if q else ('بهذا اليوم' if not all_days else '') }}. (المريض يظهر هنا بعد اكتمال نتيجة تحليل واحد على الأقل)</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -109,6 +109,26 @@
   ceNames();
 </script>
 
+<script>
+  // v174: بحث فوري — اكتب الاسم أو غيّر اليوم/كل الأيام فتظهر التحاليل المكتملة مباشرة بروابط PDF جاهزة
+  (function () {
+    var f = document.querySelector('form.ce-bar'); if (!f) return;
+    var t = null, seq = 0;
+    function run() {
+      var qs = new URLSearchParams(new FormData(f)).toString(), my = ++seq;
+      fetch(location.pathname + '?' + qs, { credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (h) {
+        if (my !== seq) return;
+        var d = new DOMParser().parseFromString(h, 'text/html');
+        var nb = d.querySelector('.card table tbody'), ob = document.querySelector('.card table tbody');
+        if (nb && ob) { ob.innerHTML = nb.innerHTML; try { ceNames(); } catch (e) {} }
+        try { history.replaceState(null, '', location.pathname + '?' + qs); } catch (e) {}
+      }).catch(function () {});
+    }
+    f.addEventListener('submit', function (e) { e.preventDefault(); run(); });
+    var qi = f.querySelector('input[name=q]'); if (qi) qi.addEventListener('input', function () { clearTimeout(t); t = setTimeout(run, 220); });
+    f.querySelectorAll('input[name=date],input[name=all]').forEach(function (x) { x.addEventListener('change', run); });
+  })();
+</script>
 <style>
   thead.lis-skyhead th { background: linear-gradient(180deg, #C8F0FF 0%, #6FD0FF 55%, #4CC2FA 100%) !important;
     color: #000 !important; font-weight: 800 !important; text-shadow: 0 1px 0 rgba(255,255,255,.75);

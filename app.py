@@ -4810,6 +4810,13 @@ def results_list():
 # صفحة "النتائج المكتملة": مرضى عندهم نتائج مكتملة (اليوم افتراضيًا، أو بحث بالاسم/الرقم/الباركود على كل الأيام).
 # اسم المريض -> PDF مجمّع لكل تحاليله المكتملة، اسم التحليل -> PDF لهذا التحليل. المسار بلا بادئة (يفتح من كل الواجهات).
 # ------------------------------------------------------------------------
+_SQL_AR_NORM = ("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER({col}),'أ','ا'),'إ','ا'),'آ','ا'),'ى','ي'),'ة','ه'),'ـ','')")
+
+
+def _ar_norm_q(q):
+    return (q or "").lower().replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ى", "ي").replace("ة", "ه").replace("ـ", "")
+
+
 @app.route("/completed-results")
 @login_required
 def completed_results():
@@ -4822,10 +4829,12 @@ def completed_results():
     where = ["ot.status IN ('Completed', 'Verified')"]
     params = []
     if q:
-        where.append("(p.full_name LIKE ? OR CAST(v.registration_number AS TEXT) LIKE ? OR v.id IN ("
+        # v174: بحث يتجاوز اختلاف (ي/ى، أ/إ/ا، ة/ه) + يحترم اختيار اليوم / كل الأيام
+        _nq = _ar_norm_q(q)
+        where.append("(" + _SQL_AR_NORM.format(col="p.full_name") + " LIKE ? OR p.full_name LIKE ? OR CAST(v.registration_number AS TEXT) LIKE ? OR v.id IN ("
                      "SELECT o2.visit_id FROM order_tests ot2 JOIN orders o2 ON o2.id = ot2.order_id WHERE ot2.barcode LIKE ?))")
-        params += [f"%{q}%", _scan_like(q), f"%{q}%"]
-    elif not all_days:
+        params += [f"%{_nq}%", f"%{q}%", _scan_like(q), f"%{q}%"]
+    if not all_days and not (q and q.replace("-", "").isdigit()):   # رقم/باركود يُبحث بكل الأيام
         where.append("substr(v.created_at,1,10) = ?")
         params.append(day)
     rows = db.execute(
@@ -5595,7 +5604,10 @@ def visit_edit(visit_id):
              is_home_visit, home_visit_address, home_visit_fee, visit_id))
 
         new_test_id = request.form.get("add_test")
+        if not new_test_id and (request.form.get("new_test_name") or "").strip():
+            new_test_id, _ = _ensure_test_def(db, request.form.get("new_test_name"), request.form.get("new_test_price"))
         if new_test_id:
+            new_test_id = str(new_test_id)
             test = db.execute("SELECT * FROM test_definitions WHERE id=?", (new_test_id,)).fetchone()
             if test:
                 reg = visit["registration_number"]
@@ -10424,6 +10436,7 @@ def _auto_merged_title(cfg_title, dept_names):
     t = " ".join(str(cfg_title or "").replace("&amp;", "&").split())
     if t and t.lower() != _MERGED_TITLE_FACTORY:
         return cfg_title
+    return ""   # v175: لا عنوان تلقائي («Laboratory Report»/«Hematology Report»…)؛ يظهر فقط إذا كتبتَ عنواناً خاصاً بمصمم التقارير
     names, seen = [], set()
     for d in dept_names or []:
         n = " ".join(str(d or "").split())
@@ -10624,7 +10637,7 @@ def _print_combined_panel_core(visit_id):
     elif layout_cfg["dept_headings"] in ("show", "hide"):
         show_dept_headings = layout_cfg["dept_headings"] == "show"
     else:
-        show_dept_headings = _view["style"] in ("a1", "a2", "r3")
+        show_dept_headings = False   # v175: بلا عناوين أقسام (Chemistry/Hormones…) افتراضياً؛ اختر «إظهار» بمصمم التقارير إن أردتها
     all_rows = [r for g in panel_groups for r in g["rows"]]
     # فاصل الصفحة (page_break_before) على أول صف بأول لوحة يطلّع صفحة أولى فاضية (ترويسة فقط) والنتائج تنزل
     # للصفحة 2 — ما له معنى قبل أول صف أصلاً، فنتجاهله هنا (الفواصل بين باقي الصفوف تبقى كما هي).
@@ -16731,7 +16744,7 @@ def result_style_preview():
                     r["extras"][c["id"]] = "—" if c.get("show") else ""
         # في المعاينة نفعّل تلوين الـHigh/Low حتى يظهر مثل الصور المرجعية
         flag_red = "#DC2626" if view["theme"] == "green" else "#B91C1C"
-        show_headings = cfg["dept_headings"] == "show" or (cfg["dept_headings"] == "auto" and view["style"] in ("a1", "a2", "r3"))
+        show_headings = cfg["dept_headings"] == "show"   # v175
         _, show_result_flag, _ = get_report_flag_settings(db)
         logo_path = get_setting(db, "logo_path", "")
         logo_url = url_for("static", filename=logo_path) if logo_path else None
@@ -17253,6 +17266,31 @@ def api_pc_test(visit_id, ot_id):
     return jsonify(ok=True)
 
 
+def _ensure_test_def(db, name, price=0.0):
+    """v174: يرجّع (id, created). إن لم يوجد تحليل بهذا الاسم يُنشأ بالكتالوج الدائم بسعره."""
+    name = (name or "").strip()[:120]
+    if not name:
+        return None, False
+    ex = db.execute("SELECT id FROM test_definitions WHERE LOWER(TRIM(name))=LOWER(?) OR LOWER(TRIM(COALESCE(short_name,'')))=LOWER(?) "
+                    "ORDER BY COALESCE(is_active,1) DESC LIMIT 1", (name, name)).fetchone()
+    if ex:
+        return str(ex["id"]), False
+    try:
+        price = max(0.0, float(price or 0))
+    except (TypeError, ValueError):
+        price = 0.0
+    code = unique_test_code(db, name)
+    cur = db.execute("INSERT INTO test_definitions (code, name, department, sample_type, price, is_active, is_examining_test) "
+                     "VALUES (?, ?, '', '', ?, 1, 0)", (code, name, price))
+    db.commit()
+    try:
+        sync_test_sections(db)
+    except Exception:
+        pass
+    log_action("QuickAddTestWithPrice", "test_definition", cur.lastrowid, "%s (%s) via v174 typed-add" % (name, price))
+    return str(cur.lastrowid), True
+
+
 @app.route("/api/patient-card/<int:visit_id>/add-test", methods=["POST"])
 @login_required
 @_json_errors
@@ -17265,7 +17303,12 @@ def api_pc_add_test(visit_id):
         return jsonify(ok=False, error="الزيارة غير موجودة"), 404
     if inv and inv["is_locked"]:
         return jsonify(ok=False, error="الفاتورة مقفلة — لا يمكن إضافة تحاليل."), 400
-    tid = str((request.get_json(silent=True) or {}).get("test_id") or "")
+    _pj = request.get_json(silent=True) or {}
+    tid = str(_pj.get("test_id") or "")
+    _created = False
+    if not tid and str(_pj.get("new_name") or "").strip():
+        tid, _created = _ensure_test_def(db, _pj.get("new_name"), _pj.get("price"))
+        tid = str(tid or "")
     if not tid.isdigit() or not db.execute("SELECT id FROM test_definitions WHERE id=?", (tid,)).fetchone():
         return jsonify(ok=False, error="تحليل غير صحيح"), 400
     have = {str(r["test_definition_id"]) for r in db.execute("SELECT test_definition_id FROM order_tests WHERE order_id=?", (order["id"],)).fetchall()}
@@ -17293,7 +17336,7 @@ def api_pc_add_test(visit_id):
     _pc_recalc_invoice(db, visit_id)
     db.commit()
     log_action("AddTest", "visit", visit_id, "patient-card test=%s" % tid)
-    return jsonify(ok=True, price=_added_total, **_pc_state(db, visit_id))
+    return jsonify(ok=True, price=_added_total, created=_created, test_id=tid, **_pc_state(db, visit_id))
 
 
 
@@ -19313,6 +19356,70 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         if not values:
             return jsonify(ok=False, error="ما قدرت أقرأ قيم واضحة من هذه الصورة. جرّب صورة أوضح أو أدخلها يدوياً.")
         return jsonify(ok=True, values=values, count=len(values), device_name=device_name, expected_name=expected, name_match=name_match)
+
+    @bp.route("/ai/api/extract-culture", methods=["POST"])
+    def ai_extract_culture():
+        """v175: يقرأ تقرير الزرع (Vitek/Microbiology Chart) من صورة ويرجّعه كاقتراح للمراجعة — ما يحفظ شي."""
+        if not _allowed() and not session.get("user_id"):
+            return jsonify(ok=False, error="سجّل الدخول أولاً."), 401
+        cfg = _cfg()
+        if not cfg["enabled"]:
+            return jsonify(ok=False, error="المساعد متوقف من الإعدادات."), 403
+        if not cfg["key"]:
+            return jsonify(ok=False, error="أدخل مفتاح الذكاء الصناعي أولاً من إعدادات الذكاء."), 200
+        d = request.get_json(silent=True) or {}
+        try:
+            ot_id, img_id = int(d.get("order_test_id")), int(d.get("image_id"))
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="طلب غير صالح."), 400
+        db = get_db()
+        row = db.execute("SELECT filename FROM lis_result_images WHERE id=? AND order_test_id=?", (img_id, ot_id)).fetchone()
+        if not row:
+            return jsonify(ok=False, error="الصورة غير موجودة."), 404
+        try:
+            from PIL import Image, ImageOps
+            import io, base64
+            im = ImageOps.exif_transpose(Image.open(os.path.join(UPLOAD_DIR, "result_images", row["filename"]))).convert("RGB")
+            im.thumbnail((2000, 2000))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=90)
+            b64 = base64.b64encode(buf.getvalue()).decode()
+        except Exception as exc:
+            return jsonify(ok=False, error="تعذّر قراءة ملف الصورة: %s" % exc), 500
+        prompt = ("This is a photo or screenshot of a microbiology culture & sensitivity report (e.g. bioMerieux Vitek 'Microbiology Chart Report'). "
+                  "The photo may be rotated; read it in its correct orientation. Return JSON only, no explanation: "
+                  '{"__patient_name": string or null, "specimen": string or null, "source": string or null, "collected": string or null, '
+                  '"growth": "growth" or "no_growth", "organisms": [{"name": string, "count": string or null, '
+                  '"results": [{"name": antimicrobial name exactly as printed, "r": "S" or "I" or "R", "mic": string or ""}]}]}. '
+                  "r must be the printed Interpretation letter; strip any '*' mark. If the interpretation is not S, I or R (e.g. '+'), leave that row out. "
+                  "Read both side-by-side columns of the susceptibility table. Never guess or invent values; omit anything not clearly visible. "
+                  "specimen = the type of specimen if a ticked/highlighted one is visible (e.g. Urine). __patient_name = patient name exactly as printed.")
+        try:
+            txt = _call_ai_vision(cfg, prompt, b64)
+        except _AIErr as e:
+            return jsonify(ok=False, error=str(e))
+        m = re.search(r"\{.*\}", txt, re.S)
+        try:
+            data = json.loads(m.group(0)) if m else {}
+        except Exception:
+            data = {}
+        device_name = str(data.pop("__patient_name", "") or "").strip()[:80]
+        clean = _culture_clean(data)
+        if not clean["organisms"] and clean["growth"] != "no_growth":
+            return jsonify(ok=False, error="ما قدرت أقرأ بكتيريا ومضادات واضحة من هذه الصورة. جرّب صورة أوضح أو أدخلها يدوياً.")
+        expected, name_match = "", None
+        try:
+            pr = db.execute("SELECT p.full_name, p.full_name_en FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+                            "JOIN visits v ON v.id=o.visit_id JOIN patients p ON p.id=v.patient_id WHERE ot.id=?", (ot_id,)).fetchone()
+            if pr:
+                expected = (pr["full_name_en"] or "").strip() or ((pr["full_name"] or "").strip() if re.search(r"[A-Za-z]", pr["full_name"] or "") else "")
+            toks = lambda x: {t for t in re.findall(r"[a-z]+", str(x).lower()) if len(t) > 1}
+            a, b = toks(device_name), toks(expected)
+            if a and b:
+                name_match = len(a & b) >= min(2, len(a), len(b))
+        except Exception:
+            pass
+        return jsonify(ok=True, data=clean, device_name=device_name, expected_name=expected, name_match=name_match)
 
     @bp.route("/api/order-tests/<int:ot_id>/device-info")
     def ot_device_info(ot_id):
@@ -22759,6 +22866,30 @@ def _catalog_sync_once():
                 if str(get_setting(_db, _k, "16") or "16").strip() in ("16", ""):
                     set_setting(_db, _k, "14")
             set_setting(_db, "font_defaults_v170", "1")
+            _db.commit()
+        # v174: مرة واحدة فقط — أي حجم خط محفوظ أكبر من 15 لاسم التحليل/النتيجة يُرجَع إلى 14 (كان يطلع ضخماً بالطباعة). بعدها غيّره متى شئت من «تصميم التقارير» ولن يُمس.
+        if get_setting(_db, "font_defaults_v174", "") != "1":
+            for _k in ("test_name_font_size", "result_value_font_size"):
+                try:
+                    if int(float(get_setting(_db, _k, "14") or 14)) > 15:
+                        set_setting(_db, _k, "14")
+                except Exception:
+                    pass
+            for _k in ("rs_name_style", "rs_res_style"):
+                try:
+                    _st = json.loads(get_setting(_db, _k, "") or "{}")
+                    if isinstance(_st, dict) and int(float(_st.get("size") or 0)) > 15:
+                        _st["size"] = 14
+                        set_setting(_db, _k, json.dumps(_st, ensure_ascii=False))
+                except Exception:
+                    pass
+            set_setting(_db, "font_defaults_v174", "1")
+            _db.commit()
+        # v175: مرة واحدة — GUE/GSE/SFA بتصميم 5 (عنوان القسم بخط تحته · الاسم : النتيجة · المدى يمين) إذا كان التصميم الافتراضي 1
+        if get_setting(_db, "exam_design_v175", "") != "1":
+            if str(get_setting(_db, "report_design_exam", "1") or "1") in ("1", ""):
+                set_setting(_db, "report_design_exam", "5")
+            set_setting(_db, "exam_design_v175", "1")
             _db.commit()
         _r = catalog_sync.auto_apply(_db, get_setting, set_setting)
         if _r:

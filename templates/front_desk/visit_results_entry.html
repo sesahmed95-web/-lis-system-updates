@@ -2442,7 +2442,9 @@ window.lisRs = (function () {
       }
       h += '<label style="font-size:13px;display:block;margin-top:10px;">ملاحظة (تُطبع بآخر التقرير)<br><textarea class="cs-note" rows="2" style="width:100%;" dir="ltr">' + esc(state.note) + '</textarea></label>' +
         '<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button type="button" class="btn small cs-save">💾 حفظ الزرع</button>' +
-        '<button type="button" class="btn small secondary cs-abx">✏️ تعديل قائمة المضادات</button><span class="cs-msg" style="font-size:12px;"></span></div>';
+        '<button type="button" class="btn small secondary cs-abx">✏️ تعديل قائمة المضادات</button>' +
+        '<label class="btn small secondary" style="cursor:pointer;margin:0;">🤖 قراءة من صورة<input type="file" class="cs-img" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>' +
+        '<span class="cs-msg" style="font-size:12px;"></span></div>';
       box.innerHTML = '<b>🧫 الزرع والحساسية</b>' + h;
     }
     function sync() {   // اقرأ الحقول للحالة قبل أي إعادة رسم
@@ -2482,6 +2484,43 @@ window.lisRs = (function () {
         fetch('/api/culture/antibiotics', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({list: w.querySelector('textarea').value}) })
           .then(function (r) { return r.json(); }).then(function (d) { if (d.ok) { sync(); abx = d.antibiotics; w.remove(); render(); } });
       };
+    });
+
+    /* v175: رفع صورة تقرير الزرع (ورقة/شاشة Vitek) ← قراءة بالذكاء ← تعبئة للمراجعة (لا يحفظ) */
+    box.addEventListener('change', function (e) {
+      if (!e.target.classList.contains('cs-img')) return;
+      var f = e.target.files && e.target.files[0]; if (!f) return;
+      var m = function (t, bad) { var x = box.querySelector('.cs-msg'); if (x) { x.textContent = t; x.style.color = bad ? '#b00020' : '#0a7a3b'; } };
+      if (!confirm('ستُرسل الصورة لخدمة الذكاء الاصطناعي لقراءة الزرع (قد يظهر فيها اسم المريض). متابعة؟')) { e.target.value = ''; return; }
+      m('جاري رفع الصورة…');
+      var fd = new FormData(); fd.append('file', f); fd.append('mode', 'screen');
+      fetch('/api/order-tests/' + id + '/media', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (u) {
+        if (!u.ok) { m(u.error || 'فشل رفع الصورة', true); return null; }
+        return fetch('/api/order-tests/' + id + '/media').then(function (r) { return r.json(); });
+      }).then(function (md) {
+        if (!md) return null;
+        var im = (md.images || [])[md.images.length - 1]; if (!im) { m('لم أجد الصورة بعد الرفع', true); return null; }
+        m('جاري قراءة الصورة…');
+        return fetch('/ai/api/extract-culture', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_test_id: +id, image_id: im.id }) }).then(function (r) { return r.json(); });
+      }).then(function (d) {
+        if (!d) return;
+        if (!d.ok) { m(d.error || 'فشلت القراءة', true); return; }
+        if (d.name_match === false && !confirm('⚠️ الاسم على الورقة (' + d.device_name + ') لا يطابق اسم المريض (' + d.expected_name + ').\nقد تكون الصورة لمريض آخر. هل تريد التعبئة رغم ذلك؟')) { m('أُلغيت التعبئة بسبب اختلاف الاسم', true); return; }
+        sync();
+        var c = d.data || {};
+        if (c.specimen) state.specimen = c.specimen;
+        if (c.source) state.source = c.source;
+        if (c.collected) state.collected = c.collected;
+        state.growth = c.growth === 'no_growth' ? 'no_growth' : 'growth';
+        if (c.no_growth_text && state.growth === 'no_growth') state.no_growth_text = c.no_growth_text;
+        state.organisms = (c.organisms || []).map(function (o) { return { name: o.name, count: o.count, results: o.results || [] }; });
+        var low = abx.map(function (a) { return a.toLowerCase(); });
+        state.organisms.forEach(function (o) { o.results.forEach(function (x) { if (low.indexOf(x.name.toLowerCase()) < 0) { abx.push(x.name); low.push(x.name.toLowerCase()); } }); });
+        render();
+        var mm = box.querySelector('.cs-msg');
+        if (mm) { mm.style.color = '#0a7a3b'; mm.textContent = 'عُبّئ الزرع من الصورة (' + state.organisms.length + ' بكتيريا) — راجعه ثم اضغط «حفظ الزرع». ' + (d.name_match === true ? '✓ الاسم مطابق (' + d.device_name + ')' : (d.device_name ? 'الاسم على الورقة: ' + d.device_name : '')); }
+      }).catch(function () { m('تعذر الاتصال بالبرنامج', true); });
+      e.target.value = '';
     });
     fetch('/api/order-tests/' + id + '/culture').then(function (r) { return r.json(); }).then(function (d) {
       if (!d.ok) return;

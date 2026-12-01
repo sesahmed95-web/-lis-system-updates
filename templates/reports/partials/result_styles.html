@@ -54,6 +54,9 @@
   {% if rs_res_css %}.rs-scope .rs-bg-val.rs-cur, .rs-scope .rs-bg-val.rs-cur .rs-num, .rs-scope .rs-a-table .rs-a-res, .rs-scope .rs-a-table .rs-a-res .rs-num,
   .rs-scope .rs-r2-table .rs-r2-res, .rs-scope .rs-r2-table .rs-r2-res .rs-num, .rs-scope .rs-r3-table .rs-r3-res, .rs-scope .rs-r3-table .rs-r3-res .rs-num,
   .rs-scope .rs-bc-vals .rs-num { {{ rs_res_css }} }{% endif %}
+  /* v174: الحجم المعتمد دائماً هو إعدادك بـ«تصميم التقارير» (يغلب أي تنسيق قديم) */
+  .rs-scope .rs-bg-val.rs-cur, .rs-scope .rs-bg-val.rs-cur .rs-num, .rs-scope .rs-a-table .rs-a-res, .rs-scope .rs-a-table .rs-a-res .rs-num { font-size: var(--rs-res-size) !important; }
+  .rs-scope .rs-a-table td.rs-a-first, .rs-scope .rs-r3-table .rs-r3-name { font-size: var(--rs-name-size) !important; }
   .rs-num { font-family: Arial, Helvetica, sans-serif; font-weight: 700; }
   .rs-flag { font-size: 0.7em; font-weight: bold; margin-inline-start: 5px; }
   .rs-unit { color: #475569; padding-inline-start: var(--rs-unit-gap); }

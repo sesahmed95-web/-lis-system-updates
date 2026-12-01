@@ -16,7 +16,7 @@
       {% for r in rows %}
       <tr>
         <td class="mono">{{ r['registration_number'] }}</td>
-        <td>{{ r['patient_name'] }}</td>
+        <td><a href="/patient-card/{{ r['visit_id'] }}" title="فتح معلومات المريض" style="color:inherit;font-weight:700;text-decoration:underline;text-decoration-style:dotted;" onclick="if(window.lisOpenPatientCard){window.lisOpenPatientCard({{ r['visit_id'] }});return false;}">{{ r['patient_name'] }}</a></td>
         <td>{{ r['tests_count'] }}</td>
         <td>
           {% if r['verified_count'] == r['tests_count'] %}

@@ -35,14 +35,16 @@
 
   /* ============== ترويسة بيانات المريض/العينة (patient_meta_v2) ============== */
   {% set _col_gap = (patient_info_col_gap|default(36))|int %}
-  {% set _row_gap = (patient_info_row_gap|default(5))|int %}
+  {% set _row_gap = [ (patient_info_row_gap|default(5))|int, 3 ]|max %}{# v174: لا يقل عن 3 حتى لا تلتصق الأسطر #}
+  {% set _top_gap = [ (patient_info_top_gap|default(4))|int, 8 ]|max %}
+  {% set _bot_gap = [ (patient_info_bottom_gap|default(18))|int, 18 ]|max %}
   .patient-info-v2 {
     /* المسافة يمين/يسار بين العمودين: margin-inline-end على العمود الأول
        بدل flex "gap" — لأن معيار CSS يرفض قيمة سالبة لـgap فتُتجاهل كاملة
        (والإعدادات تسمح بقيمة سالبة، راجع settings.html)، بينما margin
        يقبلها بلا مشاكل (يقرّب العمودين أكثر من الحد الافتراضي صفر). */
     display: flex; justify-content: space-between;
-    margin: {{ patient_info_top_gap|default(4) }}px 0 {{ patient_info_bottom_gap|default(18) }}px 0; direction: ltr;
+    margin: {{ _top_gap }}px 0 {{ _bot_gap }}px 0; direction: ltr; line-height: 1.35;
     padding: 0 {{ patient_info_side_gap|default(18) }}px; box-sizing: border-box;
     font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 14.5px;
   }
@@ -57,7 +59,7 @@
     display: grid; grid-template-columns: {{ patient_info_label_width|default(108) }}px 12px 1fr;
     padding: {{ _row_gap if _row_gap > 0 else 0 }}px 0;
     margin-top: {{ _row_gap if _row_gap < 0 else 0 }}px;
-    align-items: baseline;
+    align-items: baseline; line-height: 1.35;
   }
   .info-label { font-weight: 700; color: #111; }
   .info-colon { color: #111; }
@@ -423,7 +425,6 @@
     {{ meta_field('patient_no', 'Patient No.', patient_id|default(''), pmo) }}
     {{ meta_field('sample_date', 'Sample Date', visit_date|default(''), pmo) }}
     {{ meta_field('sample_time', 'Sample Time', sample_time|default(''), pmo) }}
-    {{ meta_field('number_of', 'Number Of', number_of|default(''), pmo) }}
   </div>
 </div>
 {% endmacro %}

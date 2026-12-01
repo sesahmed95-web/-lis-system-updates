@@ -103,4 +103,8 @@
 {% endif %}
 {% if cu.note %}<div class="cs-note" style="display:flex; gap:6px; white-space:normal;"><b>Comment:</b>{{ rich_note(ot['id'] or 0, 'cs-note', cu.note, style='flex:1') }}</div>{% endif %}
 {% endif %}
+{# v175-media #}
+{% set _m175 = ot_media(ot['id'] or 0) %}
+{% if _m175.images %}<div style="text-align:center;margin:12px 0;">{% for im in _m175.images %}<img src="{{ im.url }}" alt="" style="max-width:100%;max-height:200mm;height:auto;display:block;margin:0 auto 8px;">{% endfor %}</div>{% endif %}
+{% if _m175.comment %}<div class="cs-note" style="direction:ltr;text-align:left;margin-top:10px;font-size:15px;white-space:pre-wrap;">{{ _m175.comment }}</div>{% endif %}
 {% endblock %}

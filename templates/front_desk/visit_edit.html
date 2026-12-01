@@ -238,15 +238,18 @@
       </tbody>
     </table>
 
-    {% if not locked %}
+    {% set _cat74 = [] %}{% for _t in all_tests %}{% set _x = _cat74.append({'id': _t['id'], 'name': _t['name'], 'price': _t['price']}) %}{% endfor %}
+{% if not locked %}
     <div class="form-field" style="max-width:360px; margin-top:14px;">
       <label>{{ t('select_item_to_add') }}</label>
-      <select name="add_test" id="add_test">
-        <option value="">-</option>
-        {% for test in all_tests %}
-        <option value="{{ test['id'] }}">{{ test['name'] }} ({{ t('default_lab_price') }}: {{ "%.0f"|format(test['price']) }})</option>
-        {% endfor %}
-      </select>
+      <div style="position:relative">
+        <input type="text" id="addTestTyped" autocomplete="off" placeholder="اكتب اسم التحليل… (إن لم يوجد يُضاف للبرنامج)" style="width:100%">
+        <div id="addTestDd" style="display:none;position:absolute;inset-inline:0;top:100%;z-index:60;max-height:260px;overflow:auto;background:#fff;border:1px solid #94A3B8;border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.25)"></div>
+        <input type="hidden" name="add_test" id="add_test" value="">
+        <input type="hidden" name="new_test_name" id="new_test_name" value="">
+        <input type="hidden" name="new_test_price" id="new_test_price" value="">
+      </div>
+      <div id="addTestInfo" style="display:none;margin-top:8px;padding:8px 10px;border-radius:8px;background:#FEF3C7;border:1px solid #F59E0B;color:#92400E;font-weight:700"></div>
       <small class="muted">{{ t('doctor_price') }}: <span id="addTestPrice">-</span></small>
     </div>
     {% endif %}
@@ -415,7 +418,8 @@
   // لباقي التحاليل غير المكتملة (يبقى حذفها حر متل ما كان).
   // ------------------------------------------------------------------
   function removeOrderTest(visitId, orderTestId, testName, status) {
-    if (!confirm('حذف «' + testName + '» من الزيارة؟ (يمكن التراجع بعدها من هذه الصفحة)')) return;
+    var _pi = document.querySelector('[name="price_' + orderTestId + '"]'); var _pr = _pi ? Number(_pi.value || 0) : 0;
+    if (!confirm('حذف «' + testName + '» من هذا المريض؟\nسعره ' + _pr.toLocaleString('en-US') + ' سيُخصم من الحساب.')) return;
     var gatePassword = '';
     if (status === 'Completed' || status === 'Verified') {
       gatePassword = prompt('هذا الفحص مكتمل -- أدخل كلمة مرور حماية تعديل النتائج المكتملة لحذفه:');
@@ -443,6 +447,60 @@
       homeVisitFields.style.display = this.value === '1' ? '' : 'none';
     });
   }
+
+  // ===== v174: إضافة تحليل بالكتابة بدل القائمة الكبيرة =====
+  (function () {
+    const CAT = {{ _cat74|tojson }};
+    const inp = document.getElementById('addTestTyped'), dd = document.getElementById('addTestDd');
+    const hid = document.getElementById('add_test'), nn = document.getElementById('new_test_name'), np = document.getElementById('new_test_price');
+    const info = document.getElementById('addTestInfo');
+    if (!inp || !hid) return;
+    const nq = function (x) { return String(x || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ''); };
+    function say(t) { info.style.display = t ? 'block' : 'none'; info.textContent = t || ''; }
+    function chosen(id, name, price) {
+      hid.value = id; nn.value = ''; np.value = ''; inp.value = name; dd.style.display = 'none';
+      hid.dispatchEvent(new Event('change'));
+      const p = (typeof priceFor === 'function') ? Math.round(priceFor(String(id), (typeof currentDoctorId === 'function' ? currentDoctorId() : null))) : price;
+      say('✔ «' + name + '» — سعر التحليل: ' + Number(p || 0).toLocaleString('en-US') + ' . اضغط Save لإضافته للمريض.');
+    }
+    function newTest(name) {
+      let pr = prompt('«' + name + '» غير موجود بالبرنامج.\nسيُضاف كتحليل جديد. اكتب سعره (بالأرقام):', '0');
+      if (pr === null) return;
+      pr = Number(String(pr).replace(/[^0-9.]/g, '')); if (!isFinite(pr)) pr = 0;
+      hid.value = ''; nn.value = name; np.value = String(pr); dd.style.display = 'none';
+      say('➕ «' + name + '» تحليل جديد سيُضاف للبرنامج — السعر: ' + pr.toLocaleString('en-US') + ' . اضغط Save لإضافته للمريض.');
+    }
+    function show() {
+      const q = inp.value.trim(), k = nq(q); hid.value = ''; nn.value = ''; np.value = '';
+      hid.dispatchEvent(new Event('change')); say('');
+      if (!k) { dd.style.display = 'none'; return; }
+      const m = CAT.filter(function (c) { return nq(c.name).indexOf(k) !== -1; })
+        .sort(function (a, b) { return (nq(a.name).indexOf(k) === 0 ? 0 : 1) - (nq(b.name).indexOf(k) === 0 ? 0 : 1); }).slice(0, 10);
+      dd.innerHTML = '';
+      m.forEach(function (c) {
+        const d = document.createElement('div'); d.style.cssText = 'padding:7px 10px;cursor:pointer;border-bottom:1px solid #EEF2F6;display:flex;justify-content:space-between;gap:8px';
+        d.innerHTML = '<b></b><span style="color:#15803D;font-weight:700"></span>'; d.children[0].textContent = c.name;
+        d.children[1].textContent = (c.price || 0) > 0 ? Number(c.price).toLocaleString('en-US') : '—';
+        d.onmousedown = function (e) { e.preventDefault(); chosen(c.id, c.name, c.price); };
+        dd.appendChild(d);
+      });
+      if (!m.some(function (c) { return nq(c.name) === k; })) {
+        const w = document.createElement('div'); w.style.cssText = 'padding:8px 10px;cursor:pointer;background:#F0FDF4;color:#166534;font-weight:700';
+        w.textContent = '➕ «' + q + '» غير موجود — يُضاف للبرنامج كتحليل جديد';
+        w.onmousedown = function (e) { e.preventDefault(); newTest(q); };
+        dd.appendChild(w);
+      }
+      dd.style.display = 'block';
+    }
+    inp.addEventListener('input', show);
+    inp.addEventListener('blur', function () { setTimeout(function () { dd.style.display = 'none'; }, 130); });
+    inp.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault(); const q = inp.value.trim(), k = nq(q); if (!k) return;
+      const ex = CAT.filter(function (c) { return nq(c.name) === k; })[0] || CAT.filter(function (c) { return nq(c.name).indexOf(k) === 0; })[0];
+      if (ex) chosen(ex.id, ex.name, ex.price); else newTest(q);
+    });
+  })();
 </script>
 {% endif %}
 {% endblock %}

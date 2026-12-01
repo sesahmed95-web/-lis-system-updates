@@ -251,7 +251,8 @@ function bulkSend(clear){var ids=[];document.querySelectorAll('.chk:checked').fo
   ids.forEach(function(id){var def=$('r_'+id).dataset.def;$('fl_'+id).value=clear?'':lab;$('fc_'+id).value=clear?'':((PR[lab]&&PR[lab][def]!==undefined)?PR[lab][def]:'');});
   say('bulkMsg',clear?'✔ رجعت بمختبرنا':'✔ أُرسل '+d.n+' تحليل إلى '+lab,true);selAll(false);$('chkAll').checked=false;refreshState();});}
 /* حذف / إضافة */
-function rmTest(id){if(!confirm('حذف هذا التحليل من الزيارة؟'))return;
+function rmTest(id){var _tr=$('r_'+id),_nm=_tr?(_tr.querySelector('.tn').childNodes[0].textContent||'').trim():'',_pe=$('p_'+id),_pr=_pe?Number(_pe.value||0):0;
+ if(!confirm('حذف «'+_nm+'» من هذا المريض؟\nسعره '+_pr.toLocaleString('en-US')+' سيُخصم من الحساب.'))return;
  post(API+'/remove/'+id).then(function(d){if(!d.ok){alert(d.error||'تعذّر الحذف');return;}reloadSafe();});}
 var CAT={{ catalog|tojson }};
 var PC_VID={{ v['id'] }};
@@ -259,14 +260,17 @@ function normQ(x){return String(x||'').toLowerCase().replace(/[^a-z0-9\u0600-\u0
 (function(){var inp=$('addIn'),dd=$('addDd'),hid=$('addSel');
  function show(q){var k=normQ(q);hid.value='';if(!k){dd.style.display='none';return;}
   var m=CAT.filter(function(c){return normQ(c.name).indexOf(k)!==-1;}).sort(function(a,b){return (normQ(a.name).indexOf(k)===0?0:1)-(normQ(b.name).indexOf(k)===0?0:1);}).slice(0,10);
-  if(!m.length){dd.innerHTML='<div style="padding:9px;color:#64748B">ما لكيت تحليل بهذا الاسم</div>';dd.style.display='block';return;}
-  dd.innerHTML='';m.forEach(function(c){var d=document.createElement('div');d.style.cssText='padding:7px 10px;cursor:pointer;border-bottom:1px solid #EEF2F6;display:flex;justify-content:space-between;gap:8px';
+  dd.innerHTML='';
+  var exact=CAT.some(function(c){return normQ(c.name)===k;});
+  m.forEach(function(c){var d=document.createElement('div');d.style.cssText='padding:7px 10px;cursor:pointer;border-bottom:1px solid #EEF2F6;display:flex;justify-content:space-between;gap:8px';
    d.innerHTML='<b></b><span style="color:#15803D;font-weight:700"></span>';d.children[0].textContent=c.name;d.children[1].textContent=(c.price||0)>0?Number(c.price).toLocaleString('en-US'):'—';
    d.onmousedown=function(e){e.preventDefault();hid.value=c.id;inp.value=c.name;dd.style.display='none';};dd.appendChild(d);});
+  if(!exact){var nw=document.createElement('div');nw.style.cssText='padding:8px 10px;cursor:pointer;background:#F0FDF4;color:#166534;font-weight:700';
+   nw.textContent='➕ «'+q.trim()+'» غير موجود — يُضاف للبرنامج كتحليل جديد';nw.onmousedown=function(e){e.preventDefault();dd.style.display='none';addTest();};dd.appendChild(nw);}
   dd.style.display='block';}
  inp.addEventListener('input',function(){show(inp.value);});
  inp.addEventListener('blur',function(){setTimeout(function(){dd.style.display='none';},120);});
- inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();if(!hid.value&&dd.firstChild&&dd.firstChild.onmousedown)dd.firstChild.onmousedown({preventDefault:function(){}});addTest();}});
+ inp.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();var k=normQ(inp.value);if(!hid.value&&dd.firstChild&&dd.firstChild.onmousedown&&k&&CAT.some(function(c){return normQ(c.name).indexOf(k)===0;}))dd.firstChild.onmousedown({preventDefault:function(){}});addTest();}});
 })();
 function addDone(d,name){
   var pr=Number(d.price||0);
@@ -282,11 +286,17 @@ function showAddPay(){
   var l=document.createElement('button');l.textContent='لاحقاً';l.style.marginInlineStart='6px';l.onclick=function(){box.style.display='none';};box.appendChild(l);
 }
 document.addEventListener('DOMContentLoaded',showAddPay);
-function addTest(){var v=$('addSel').value,nm=$('addIn').value;if(!v){say('addMsg','اكتب اسم التحليل واختره من القائمة',false);return;}
- post(API+'/add-test',{test_id:v}).then(function(d){
+function addTest(){var v=$('addSel').value,nm=$('addIn').value.trim();
+ if(!v&&!nm){say('addMsg','اكتب اسم التحليل',false);return;}
+ if(!v){var k=normQ(nm),ex=CAT.filter(function(c){return normQ(c.name)===k;})[0];if(ex){v=ex.id;nm=ex.name;}}
+ var body;
+ if(v){body={test_id:v};}
+ else{var pr=prompt('«'+nm+'» غير موجود بالبرنامج.\nسيُضاف كتحليل جديد. اكتب سعره (بالأرقام):','0');if(pr===null)return;
+  pr=Number(String(pr).replace(/[^0-9.]/g,''));if(!isFinite(pr))pr=0;body={new_name:nm,price:pr};}
+ post(API+'/add-test',body).then(function(d){
   if(!d.ok&&d.dup&&confirm('هذا التحليل موجود بالزيارة. تريد إضافته مرة ثانية (تكرار/إعادة)؟')){
    return post(API+'/add-test',{test_id:v,repeat:true}).then(function(d2){say('addMsg',d2.ok?'✔ أُضيف (تكرار)':(d2.error||'تعذّر'),d2.ok);if(d2.ok)addDone(d2,nm);});}
-  say('addMsg',d.ok?'✔ أُضيف':(d.error||'تعذّر'),d.ok);if(d.ok)addDone(d,nm);});}
+  say('addMsg',d.ok?('✔ أُضيف'+(d.created?' (تحليل جديد أُضيف للبرنامج)':'')):(d.error||'تعذّر'),d.ok);if(d.ok)addDone(d,nm);});}
 /* دفع */
 function pay(){var a=$('payAmt').value;post(API+'/pay',{amount:a}).then(function(d){if(!d.ok){say('payMsg',d.error||'تعذّر',false);return;}setState(d);say('payMsg','✔ سُجّلت الدفعة',true);});}
 </script></body></html>

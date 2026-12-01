@@ -40,7 +40,7 @@
       {% set remaining = owed - v['paid_amount'] %}
       <tr>
         <td class="mono">{{ v['registration_number'] }}</td>
-        <td>{{ v['full_name'] }}</td>
+        <td><a href="/patient-card/{{ v['id'] }}" title="فتح معلومات المريض" style="color:inherit;font-weight:700;text-decoration:underline;text-decoration-style:dotted;" onclick="if(window.lisOpenPatientCard){window.lisOpenPatientCard({{ v['id'] }});return false;}">{{ v['full_name'] }}</a></td>
         <td>{{ v['gender'] }}</td>
         <td>{{ v['age'] }}</td>
         <td class="mono">{{ v['phone'] }}</td>
