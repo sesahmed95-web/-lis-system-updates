@@ -3116,3 +3116,5 @@
 [2026-12-01T14:58:14] SLOW 4.1s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
 [2026-12-01T14:58:45] SLOW 4.9s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
 [2026-12-01T15:00:09] SLOW 5.5s GET /designer/client-link/provision/status?id=7cfee4611284 (v166_provision_status)
+[2026-12-02T09:16:24] SLOW 2.3s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-02T09:51:58] SLOW 5.2s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)

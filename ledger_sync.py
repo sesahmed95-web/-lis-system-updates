@@ -1791,9 +1791,9 @@ _DR = {"t": 0.0, "ok": 0, "fail": 0, "err": ""}
 def _draft_style_salt(db):
     """v172: يدخل حجم الخط/نسخة التصميم ببصمة المسودة، حتى المسودات القديمة (بالحجم القديم) تُعاد وتُرسل للسجل."""
     try:
-        return "-s%s.%s.d172" % (_get(db, "test_name_font_size", "16"), _get(db, "result_value_font_size", "16"))
+        return "-s%s.%s.d172u188" % (_get(db, "pdf_font_name", "14"), _get(db, "pdf_font_result", "15"))
     except Exception:
-        return "-d172"
+        return "-d172u188"
 
 
 def drafts_push(db, force=False):
@@ -1838,7 +1838,7 @@ def drafts_push(db, force=False):
     if code != 200 or not j.get("ok"):
         return ""
     have = j.get("have") or {}
-    todo = [k for k, h in cand.items() if have.get(k) != h][:(12 if force else 3)]
+    todo = [k for k, h in cand.items() if have.get(k) != h][:(25 if force else 8)]
     done = 0
     for k in todo:
         try:

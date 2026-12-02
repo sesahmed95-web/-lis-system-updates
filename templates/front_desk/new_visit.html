@@ -832,38 +832,105 @@
     });
   })();
 
-  // v180: مختصرات شائعة تُربط برموز/أسماء موجودة بقائمة التحاليل (hbs → HBsAg ...)
+  // v180/v188: مختصرات شائعة تُربط برموز/أسماء موجودة بقائمة التحاليل (القيمة = مرشّح واحد أو قائمة مرشّحين بالأولوية)
   (function () {
     const AL = { hbs:'HBsAg', hbsag:'HBsAg', hcv:'HCV', hiv:'HIV', prog:'Progesterone', urea:'Urea', bun:'Urea', creat:'Creatinine', rbs:'Random', fbs:'Fasting',
       e2:'Estradiol', prl:'Prolactin', ua:'Uric', tibc:'TotalIronBinding', t3:'T3', t4:'T4', ft3:'FT3', ft4:'FT4', fsh:'FSH', lh:'LH', sfa:'Semen', retic:'Retic', bf:'BF', gue:'GUE', gse:'GSE',
-      crp:'CRP', esr:'ESR', hba1c:'HbA1c', ferritin:'Ferritin', vitd:'VitaminD', b12:'B12', ldh:'LDH', alt:'SGPT', ast:'SGOT' };
+      crp:'CRP', esr:'ESR', hba1c:'HbA1c', ferritin:'Ferritin', vitd:'VitaminD', b12:'B12', ldh:'LDH',
+      alt:['SGPT','ALT','Alanine'], ast:['SGOT','AST','Aspartate'], gpt:['SGPT','ALT','Alanine','GPT'], got:['SGOT','AST','Aspartate','GOT'], sgpt:['SGPT','ALT','Alanine'], sgot:['SGOT','AST','Aspartate'],
+      tsb:['TSB','TotalBilirubin','TotalSerumBilirubin','SerumBilirubin','BilirubinTotal','Bilirubin'], tbil:['TSB','TotalBilirubin','Bilirubin'], bil:['Bilirubin','TotalBilirubin','TSB'], dbil:['DirectBilirubin','BilirubinDirect'],
+      alp:['ALP','Alk','Alkaline'], ggt:'GGT', hb:['Hemoglobin','Hb'], hct:'PCV', plt:'Platelet', tg:'Triglyceride', chol:'Cholesterol', hdl:'HDL', ldl:'LDL', vldl:'VLDL' };
     const keys = Object.keys(NV_TOKENS);
+    const real = function (k) { return NV_TOKENS[k] && String(NV_TOKENS[k]).indexOf('P:') !== 0; };
     Object.keys(AL).forEach(function (a) {
       const ka = nvNorm(a); if (NV_TOKENS[ka]) return;
-      const t = nvNorm(AL[a]); let id = NV_TOKENS[t];
-      if (!id) { const hit = keys.filter(function (k) { return k.indexOf(t) === 0; })[0]; if (hit) id = NV_TOKENS[hit]; }
+      const cands = [].concat(AL[a]).map(nvNorm).filter(Boolean);
+      let id = null;
+      for (let i = 0; i < cands.length && !id; i++) {            // 1) تطابق تام ثم بداية الرمز
+        const t = cands[i]; if (real(t)) { id = NV_TOKENS[t]; break; }
+        const hit = keys.filter(function (k) { return k.indexOf(t) === 0 && real(k); }).sort(function (x, y) { return x.length - y.length; })[0];
+        if (hit) id = NV_TOKENS[hit];
+      }
+      for (let i = 0; i < cands.length && !id; i++) {            // 2) احتواء الاسم (مثلاً «SGOT(AST)» أو «S.GOT»)
+        const t = cands[i]; if (t.length < 3) continue;
+        const hit = keys.filter(function (k) { return k.indexOf(t) >= 0 && real(k); }).sort(function (x, y) { return x.length - y.length; })[0];
+        if (hit) id = NV_TOKENS[hit];
+      }
       if (id) NV_TOKENS[ka] = id;
     });
   })();
 
-  // v180: فصل مرن — يلتقط الرموز المعروفة ويُرجع الباقي كمجهول بدل ما يفشل كل النص
+  // v187: حزم التحاليل (TFT/LFT/TORCH/...): تُسجَّل كرموز خاصة 'P:<id>' إن لم يكن لها تحليل بنفس الاسم بالقائمة
+  const NV_PANELS = {{ (panel_defs|default({}))|tojson }};
+  (function () {
+    Object.keys(NV_PANELS).forEach(function (pid) {
+      const p = NV_PANELS[pid] || {};
+      [pid].concat(p.names || []).forEach(function (n) { const k = nvNorm(n); if (k && !NV_TOKENS[k]) NV_TOKENS[k] = 'P:' + pid; });
+    });
+  })();
+  function nvLabel(k) { const v = NV_TOKENS[k]; const code = (v && String(v).indexOf('P:') !== 0 && (TEST_META[v] || {}).code) || ''; const kk = k.toUpperCase(); return code && nvNorm(code) !== k ? kk + ' (' + code + ')' : (code || kk); }
+  function nvResolveMember(alts) {
+    const keys = Object.keys(NV_TOKENS);
+    for (let i = 0; i < alts.length; i++) { const id = NV_TOKENS[nvNorm(alts[i])]; if (id && String(id).indexOf('P:') !== 0) return id; }
+    for (let i = 0; i < alts.length; i++) {
+      const k = nvNorm(alts[i]); if (k.length < 3) continue;
+      const hit = keys.filter(function (x) { return x.indexOf(k) === 0 && String(NV_TOKENS[x]).indexOf('P:') !== 0; }).sort(function (a, b) { return a.length - b.length; })[0];
+      if (hit) return NV_TOKENS[hit];
+    }
+    return null;
+  }
+  function nvExpandPanel(pid, found, via) {
+    const p = NV_PANELS[pid]; if (!p) return;
+    const ok = [], miss = [];
+    (p.members || []).forEach(function (alts) {
+      const id = nvResolveMember(alts);
+      if (id) { found[id] = true; ok.push((TEST_META[id] || {}).code || alts[0]); } else miss.push(alts[0]);
+    });
+    nvNotes.push('«' + via + '» يضم ' + (p.members || []).length + ' تحاليل: ' + ok.concat(miss).join(' + '));
+    if (miss.length) nvNotes.push('⚠ غير موجود بقائمة التحاليل (أضفه أو غيّر الاسم): ' + miss.join('، '));
+  }
+
+  // v187: فصل الرموز الملصوقة بلا فواصل (cbcbfreticrbse2t3tshhba1cgottsb).
+  // أولوية الاختيار: أقل حروف مجهولة ← أقل تداخل بحرف مشترك (tsh+hba1c مكتوبة tshba1c) ← تجنّب الرمز المركّب (BFRETIC = BF+RETIC) ← أقل عدد رموز.
   function nvSegmentLoose(str) {
     const keys = Object.keys(NV_TOKENS).filter(function (k) { return k.length >= 2; });
-    const n = str.length, best = [{ u: 0, c: 0 }];
+    const keySet = {}; keys.forEach(function (k) { keySet[k] = 1; });
+    const compound = {};
+    keys.forEach(function (k) { for (let c = 2; c <= k.length - 2; c++) { if (keySet[k.slice(0, c)] && keySet[k.slice(c)]) { compound[k] = 1; break; } } });
+    const n = str.length;
+    function less(a, b) { for (let i = 0; i < 4; i++) { if (a.s[i] !== b.s[i]) return a.s[i] < b.s[i]; } return false; }
+    const A = [{ s: [0, 0, 0, 0], p: -1, k: null, ov: 0 }], T = [null];
     for (let i = 1; i <= n; i++) {
-      let b = { u: best[i - 1].u + 1, c: best[i - 1].c, p: i - 1, k: null };
+      let b = { s: [A[i - 1].s[0] + 1, A[i - 1].s[1], A[i - 1].s[2], A[i - 1].s[3]], p: i - 1, k: null, ov: 0 }, bt = null;
       for (let q = 0; q < keys.length; q++) {
         const k = keys[q], j = i - k.length;
-        if (j >= 0 && str.startsWith(k, j)) { const cd = { u: best[j].u, c: best[j].c + 1, p: j, k: k }; if (cd.u < b.u || (cd.u === b.u && cd.c < b.c)) b = cd; }
+        if (j < 0 || !str.startsWith(k, j)) continue;
+        const cm = compound[k] ? 1 : 0;
+        const c1 = { s: [A[j].s[0], A[j].s[1], A[j].s[2] + cm, A[j].s[3] + 1], p: j, k: k, ov: 0 };
+        if (less(c1, b)) b = c1; if (!bt || less(c1, bt)) bt = c1;
+        if (T[j + 1]) {
+          const pv = T[j + 1], c2 = { s: [pv.s[0], pv.s[1] + 1, pv.s[2] + cm, pv.s[3] + 1], p: j + 1, k: k, ov: 1 };
+          if (less(c2, b)) b = c2; if (!bt || less(c2, bt)) bt = c2;
+        }
       }
-      best[i] = b;
+      A[i] = b; T[i] = bt;
     }
-    const seq = []; let i2 = n;
-    while (i2 > 0) { const bb = best[i2]; seq.unshift({ k: bb.k, ch: str.slice(bb.p, i2) }); i2 = bb.p; }
+    const seq = []; let i2 = n, useT = false;
+    while (i2 > 0) {
+      const nd = useT ? T[i2] : A[i2];
+      seq.unshift({ k: nd.k, ch: nd.k ? '' : str.charAt(i2 - 1) });
+      useT = !!(nd.k && nd.ov); i2 = nd.p;
+    }
     const toks = [], unk = []; let cur = '';
     seq.forEach(function (x) { if (x.k) { if (cur) { unk.push(cur); cur = ''; } toks.push(x.k); } else cur += x.ch; });
     if (cur) unk.push(cur);
     return { toks: toks, unknown: unk };
+  }
+  function nvUnkLabel(u) {
+    const k = nvNorm(u); if (k.length < 2) return u;
+    const hits = Object.keys(NV_TOKENS).filter(function (x) { return x.length > k.length && x.indexOf(k) === 0 && String(NV_TOKENS[x]).indexOf('P:') !== 0; })
+      .sort(function (a, b) { return a.length - b.length; }).slice(0, 3).map(nvLabel);
+    return hits.length ? (u + ' (تقصد: ' + hits.join(' / ') + '؟)') : u;
   }
 
   // "ESRPT" بدون فاصلة => ESR + PT (تقسيم لرموز معروفة فقط، وإلا يبقى غير معروف)
@@ -892,22 +959,23 @@
     if (!inp) return;
     const toks = inp.value.split(/[,\n\u060C;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
     const found = {}; const unknown = []; nvNotes = [];
+    function addId(id, via) { if (String(id).indexOf('P:') === 0) nvExpandPanel(String(id).slice(2), found, via); else found[id] = true; }
     toks.forEach(function (tk) {
       const id = NV_TOKENS[nvNorm(tk)];
-      if (id) { found[id] = true; return; }
+      if (id) { addId(id, tk); return; }
       const parts = tk.split(/\s+/);
       if (parts.length > 1) {
         const ids = parts.map(function (p) { return NV_TOKENS[nvNorm(p)]; });
-        if (ids.every(Boolean)) { ids.forEach(function (x) { found[x] = true; }); return; }
+        if (ids.every(Boolean)) { ids.forEach(function (x, i) { addId(x, parts[i]); }); return; }
       }
       const sg = nvSegmentLoose(nvNorm(tk));
       if (sg.toks.length >= 2 || (sg.toks.length === 1 && !sg.unknown.length)) {
-        sg.toks.forEach(function (k) { found[NV_TOKENS[k]] = true; });
-        nvNotes.push('«' + tk + '» فُهمت كـ ' + sg.toks.map(function (k) { return (TEST_META[NV_TOKENS[k]] || {}).code || k; }).join(' + '));
-        sg.unknown.forEach(function (u) { unknown.push(u); });
+        sg.toks.forEach(function (k) { addId(NV_TOKENS[k], k.toUpperCase()); });
+        nvNotes.unshift('«' + tk + '» فُهمت كـ ' + sg.toks.map(nvLabel).join(' + '));
+        sg.unknown.forEach(function (u) { unknown.push(nvUnkLabel(u)); });
         return;
       }
-      unknown.push(tk);
+      unknown.push(nvUnkLabel(tk));
     });
     Object.keys(nvTypedIds).forEach(function (id) {
       if (!found[id]) { const cb = document.getElementById('test_' + id); if (cb) { cb.checked = false; nvClearPartial(id); } }
@@ -2711,6 +2779,96 @@ document.addEventListener('DOMContentLoaded', function () {
   })();
 </script>
 <script>
+/* v187: كاميرا حقيقية (getUserMedia) بدل <input capture> الذي يفتح نافذة الملفات على الحاسبة */
+(function () {
+  if (window.labCamera) return;
+  var ov = null, stream = null;
+  function stop() { try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} stream = null; }
+  function closeCam() { stop(); document.removeEventListener('keydown', onKey, true); if (ov && ov.parentNode) ov.parentNode.removeChild(ov); ov = null; }
+  function onKey(e) { if (e.key === 'Escape' && ov) { e.stopPropagation(); closeCam(); } }
+  var B = 'border:0;border-radius:9px;padding:10px 18px;cursor:pointer;font:700 14px Tahoma,Arial,sans-serif;margin:4px;';
+  window.labCamera = function (opts) {
+    opts = opts || {};
+    var mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    var noApi = !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia;
+    if (mobile) { if (opts.fallback) opts.fallback(); return; }   // الموبايل: كاميرا الجهاز الأصلية
+    closeCam();
+    ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,.82);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:12px;direction:rtl;font-family:Tahoma,Arial,sans-serif';
+    ov.innerHTML = '<div style="background:#0f172a;color:#fff;border-radius:14px;width:min(900px,96vw);max-height:96vh;overflow:auto;padding:14px;box-shadow:0 24px 70px rgba(0,0,0,.6)">' +
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1;font-size:16px">📷 التقاط صورة بالكاميرا</b>' +
+      '<select id="lcSel" style="display:none;max-width:260px;padding:5px;border-radius:7px"></select>' +
+      '<button type="button" id="lcX" style="' + B + 'background:#334155;color:#fff;padding:5px 12px">✕</button></div>' +
+      '<div id="lcMsg" style="min-height:20px;font-size:13px;color:#fde68a;margin-bottom:6px"></div>' +
+      '<div style="background:#000;border-radius:10px;overflow:hidden;text-align:center"><video id="lcVid" autoplay playsinline muted style="max-width:100%;max-height:62vh"></video>' +
+      '<img id="lcImg" alt="" style="display:none;max-width:100%;max-height:62vh"></div>' +
+      '<div id="lcBtns" style="text-align:center;margin-top:10px"></div></div>';
+    document.body.appendChild(ov);
+    document.addEventListener('keydown', onKey, true);
+    var vid = ov.querySelector('#lcVid'), img = ov.querySelector('#lcImg'), sel = ov.querySelector('#lcSel'),
+        msg = ov.querySelector('#lcMsg'), btns = ov.querySelector('#lcBtns'), shot = null;
+    function pickFile() { closeCam(); if (opts.fallback) opts.fallback(); }
+    ov.querySelector('#lcX').onclick = closeCam;
+    ov.addEventListener('mousedown', function (e) { if (e.target === ov) closeCam(); });
+    function live() {
+      img.style.display = 'none'; vid.style.display = ''; shot = null; msg.textContent = '';
+      btns.innerHTML = '<button type="button" id="lcShot" style="' + B + 'background:#22c55e;color:#052e16">📸 التقاط</button>' +
+        '<button type="button" id="lcFile" style="' + B + 'background:#475569;color:#fff">🖼 اختيار صورة من ملف</button>';
+      ov.querySelector('#lcShot').onclick = shoot; ov.querySelector('#lcFile').onclick = pickFile;
+    }
+    function shoot() {
+      var w = vid.videoWidth, h = vid.videoHeight;
+      if (!w || !h) { msg.textContent = 'الكاميرا لم تجهز بعد، انتظر لحظة ثم أعد المحاولة.'; return; }
+      var c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(vid, 0, 0, w, h);
+      c.toBlob(function (b) {
+        if (!b) { msg.textContent = 'تعذّر الالتقاط، أعد المحاولة.'; return; }
+        shot = b; img.src = URL.createObjectURL(b); vid.style.display = 'none'; img.style.display = '';
+        btns.innerHTML = '<button type="button" id="lcUse" style="' + B + 'background:#22c55e;color:#052e16">✔ استخدام الصورة</button>' +
+          '<button type="button" id="lcRe" style="' + B + 'background:#475569;color:#fff">↺ إعادة التصوير</button>';
+        ov.querySelector('#lcRe').onclick = live;
+        ov.querySelector('#lcUse').onclick = function () {
+          var f; try { f = new File([shot], 'camera.jpg', { type: 'image/jpeg' }); } catch (e) { f = shot; f.name = 'camera.jpg'; }
+          closeCam(); if (opts.onFile) opts.onFile(f);
+        };
+      }, 'image/jpeg', 0.92);
+    }
+    function fail(e) {
+      var n = (e && e.name) || '', t;
+      if (n === 'NotAllowedError' || n === 'SecurityError') t = 'الكاميرا غير مسموحة لهذا البرنامج. فعّلها من إعدادات ويندوز ← الخصوصية والأمان ← الكاميرا، ثم أعد المحاولة.';
+      else if (n === 'NotFoundError' || n === 'OverconstrainedError') t = 'لا توجد كاميرا متصلة بهذه الحاسبة.';
+      else if (n === 'NotReadableError') t = 'الكاميرا مشغولة ببرنامج آخر. أغلقه ثم أعد المحاولة.';
+      else if (n === 'NoApi') t = 'هذه النافذة لا تسمح بتشغيل الكاميرا (العنوان الحالي: ' + location.host + ' — الكاميرا تعمل فقط مع https أو localhost / 127.0.0.1). افتح البرنامج من العنوان 127.0.0.1 أو اختر صورة من ملف.';
+      else t = 'تعذّر تشغيل الكاميرا (' + (n || 'خطأ غير معروف') + ').';
+      msg.textContent = t; vid.style.display = 'none';
+      btns.innerHTML = '<button type="button" id="lcRetry" style="' + B + 'background:#2563eb;color:#fff">↻ إعادة المحاولة</button>' +
+        '<button type="button" id="lcFile" style="' + B + 'background:#475569;color:#fff">🖼 اختيار صورة من ملف</button>';
+      ov.querySelector('#lcRetry').onclick = function () { vid.style.display = ''; msg.textContent = ''; start(null); };
+      ov.querySelector('#lcFile').onclick = pickFile;
+    }
+    function start(deviceId) {
+      stop();
+      var v = deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+                       : { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } };
+      navigator.mediaDevices.getUserMedia({ video: v, audio: false }).then(function (s) {
+        if (!ov) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+        stream = s; vid.srcObject = s; live();
+        var p = vid.play(); if (p && p.catch) p.catch(function () {});
+        return navigator.mediaDevices.enumerateDevices().then(function (ds) {
+          var cams = ds.filter(function (d) { return d.kind === 'videoinput'; });
+          sel.innerHTML = cams.map(function (d, i) { return '<option value="' + d.deviceId + '">' + (d.label || ('كاميرا ' + (i + 1))).replace(/</g, '') + '</option>'; }).join('');
+          try { var st = s.getVideoTracks()[0].getSettings(); if (st.deviceId) sel.value = st.deviceId; } catch (e) {}
+          sel.style.display = cams.length > 1 ? '' : 'none';
+        });
+      }).catch(fail);
+    }
+    sel.onchange = function () { start(sel.value); };
+    if (noApi) { fail({ name: 'NoApi' }); return; }
+    msg.textContent = '⏳ جارٍ تشغيل الكاميرا… إن ظهر طلب إذن اضغط «سماح».';
+    start(null);
+  };
+})();
+</script>
+<script>
 /* v185: قراءة ورقة الطبيب (الريكويست) — في صفحة «زيارة جديدة» فقط */
 (function(){
   if (window.__nvReq) return; window.__nvReq = 1;
@@ -2761,7 +2919,7 @@ document.addEventListener('DOMContentLoaded', function () {
       '<button type="button" id="nvrB1" style="'+BTN+'background:#205072;color:#fff">📷 التقاط بالكاميرا</button>' +
       '<button type="button" id="nvrB2" style="'+BTN+'background:#E0F2FE;color:#0C4A6E">🖼 رفع صورة</button>' +
       (pend.length ? '<div style="margin-top:8px;font-size:12px;color:#64748B">أوراق مقروءة لهذا المريض: '+pend.length+'</div>' : '');
-    $('nvrB1').onclick = function(){ $('nvrCam').click(); };
+    $('nvrB1').onclick = function(){ window.labCamera({ onFile: function(f){ pick([f]); }, fallback: function(){ $('nvrCam').click(); } }); };
     $('nvrB2').onclick = function(){ $('nvrFile').click(); };
   }
   function open(){ build(); home(); ov.style.display = 'flex'; }

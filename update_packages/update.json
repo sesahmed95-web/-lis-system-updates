@@ -1,7 +1,7 @@
 {
- "version": "304",
- "file": "update_304.zip",
- "sha256": "4bb4fc8b8ae6813ec561617a120a47ba8c8e7fd9eb3b37e0190cfeb0bd3add8f",
- "sig": "hqpVPwDF1x09QQxMC2g82+9hIv/kP3rBhUZSI/pud4RbYkhB885E2GwFUcxH7YLcY7JkDP1oL8tQn7OoNPmSCQ==",
+ "version": "305",
+ "file": "update_305.zip",
+ "sha256": "38a83a32edbbfbec6d3da959dbfebad1e49416adc04c8da74f9a814ecfbb0d45",
+ "sig": "FH8KYT4DaCI1Wrlfzn2KDDSGLAAPCzvsnculd3Pa51cczr/fs+vBABPYuL03qpq4//j8riqYhIhuHmVSVOFGDg==",
  "notes": ""
 }

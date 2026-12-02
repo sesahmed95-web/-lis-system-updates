@@ -2849,31 +2849,47 @@ def recent_visits_page():
     return render_template("front_desk/recent_visits.html", recent_visits=recent_visits)
 
 
+@app.route("/lis-version")
+def lis_version_probe():
+    """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
+    return jsonify(version="v188", app_file=os.path.abspath(__file__), has_camera_js=True)
+
+
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
 @login_required
 def print_visit_full_report(visit_id):
-    """يعرض نفس التقرير الكامل الحقيقي (نفس التصميم بالضبط المستخدم أصلاً
-    للأرشفة الآلية، لإرسال واتساب، وللنسخة الاحتياطية القابلة للبحث بدون
-    تنصيب) لكل التحاليل المكتملة/الموثّقة بزيارة وحدة -- بصفحة متصفح
-    عادية جاهزة للطباعة مباشرة (Ctrl+P أو زر الطباعة بالمتصفح). يُستخدم
-    من صفحة سجل زيارات المريض (front_desk/patient_history.html)."""
-    html_content = _build_combined_designed_reports_html(visit_id)
+    """v187: تقرير واحد موحّد لكل نتائج الزيارة (نفس تصميم PDF سجل المرضى بالضبط). افتراضياً يُولَّد PDF ويُفتح مباشرة ببرنامج الـPDF
+    (بدون صفحة متصفح). fmt=html يرجّع صفحة الطباعة القديمة، inline=1 يعرض الـPDF بنفس النافذة."""
+    html_content = _v187_unified_html(visit_id)
     if not html_content:
         return (
             "<div dir='rtl' style='padding:40px;text-align:center;"
             "font-family:Tahoma,Arial,sans-serif;color:#64748B;'>"
             "لا توجد نتائج مكتملة بهذي الزيارة بعد لعرضها أو طباعتها.</div>"
         )
-    # autoprint=1: طباعة تلقائية مرة وحدة للصفحة المدمجة كلها. نستخدم اسم وسيط مختلف
-    # عن auto حتى لا تنفّذ تقارير التحاليل المضمّنة طباعتها الذاتية كل وحدة لحالها
-    # (طلبات طباعة متعددة متزامنة = نافذة طباعة تتجمّد).
+    if request.args.get("fmt") != "html":
+        try:
+            import pdf_export
+            pdf_path = pdf_export.make_temp_pdf_path("visit%d" % visit_id)
+            _v86_html_to_pdf(html_content, request.url_root, pdf_path)
+            if os.path.exists(pdf_path):
+                if request.args.get("inline") != "1" and _v88_is_local_request():
+                    _v88_launch_pdf(pdf_path)
+                    return ("<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>PDF</title>"
+                            "<body style='font:16px Tahoma,Arial,sans-serif;text-align:center;padding:40px;color:#0f766e'>"
+                            "✅ فُتح التقرير ببرنامج الـPDF…<script>setTimeout(function(){try{window.close();}catch(e){}},500);</script></body></html>")
+                return send_file(pdf_path, mimetype="application/pdf", as_attachment=False, download_name=os.path.basename(pdf_path))
+        except Exception as _e188:
+            _v74_log_exc("v187 full-report pdf failed (fallback to html)")
+            _pdf_err = "%s: %s" % (type(_e188).__name__, str(_e188)[:240])
+            _bn = ("<div dir='rtl' style='position:sticky;top:0;z-index:99999;background:#FEF2F2;border:2px solid #DC2626;color:#991B1B;"
+                   "padding:10px 14px;font:14px Tahoma,Arial,sans-serif'>⚠ تعذّر توليد ملف PDF فعُرضت صفحة الطباعة العادية بدلاً منه.<br>"
+                   "<small>السبب: %s</small></div>" % escape(_pdf_err))
+            html_content = html_content.replace("<body>", "<body>" + _bn, 1) if "<body>" in html_content else _bn + html_content
     if request.args.get("autoprint") == "1":
         _ap = ("<script>window.addEventListener('load',function(){setTimeout(function(){"
                "if(window.__lisPrinted)return;window.__lisPrinted=true;window.print();},700);});</script>")
-        if "</body>" in html_content:
-            html_content = html_content.replace("</body>", _ap + "</body>", 1)
-        else:
-            html_content += _ap
+        html_content = html_content.replace("</body>", _ap + "</body>", 1) if "</body>" in html_content else html_content + _ap
     return html_content
 
 
@@ -3216,7 +3232,7 @@ def new_visit():
             "SELECT DISTINCT test_definition_id FROM test_parameters WHERE price IS NOT NULL AND price > 0").fetchall()]
     except Exception:
         _partial_ids = []
-    return render_template("front_desk/new_visit.html", partial_test_ids=_partial_ids, partner_labs=partner_labs, partner_prices=partner_prices, tests=tests, quick_items=quick_items,
+    return render_template("front_desk/new_visit.html", panel_defs=_v187_panel_defs(), partial_test_ids=_partial_ids, partner_labs=partner_labs, partner_prices=partner_prices, tests=tests, quick_items=quick_items,
                             section_tree=picker["section_tree"], test_meta=picker["test_meta"],
                             lab_prices=picker["lab_prices"], lab_name_to_id=picker["lab_name_to_id"],
                             examining_doctors=get_examining_doctors(db), doctors=doctors,
@@ -4957,6 +4973,7 @@ def report_pdf_visit(visit_id):
     if not html_content:
         html_content = _build_combined_designed_reports_html(visit_id)
     _restore_printed_at(db, snap)
+    html_content = _v187_enhance_html(html_content) if html_content else html_content
     if not html_content:
         return ("<div dir='rtl' style='padding:40px;text-align:center;font-family:Tahoma,Arial,sans-serif;color:#64748B;'>"
                 "لا توجد نتائج مكتملة لهذا المريض بعد.</div>")
@@ -16897,7 +16914,7 @@ def _portal_make_pdf(visit_id):
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id))
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u188"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit
@@ -16925,6 +16942,7 @@ def _portal_make_pdf(visit_id):
             _db2.commit()
         if not html_content:
             return None
+        html_content = _v187_enhance_html(html_content)   # v187: نفس شكل تقرير الـLIS (خط موحّد + عنوان المختبر)
         pdf_path = pdf_export.make_temp_pdf_path(f"portal{visit_id}")
         try:
             _v86_html_to_pdf(html_content, request.url_root, pdf_path)
@@ -18049,6 +18067,109 @@ def _v86_html_to_pdf(html_content, url_root, pdf_path):
         return box.get("res")
     finally:
         _V86_PDF_GATE.release()
+
+
+# ============================== v187 ==============================
+# حزم التحاليل (مختصر ← التحاليل التي يضمها). كل عضو = قائمة بدائل بالأسماء/الرموز؛ يُؤخذ أول بديل موجود بقائمة التحاليل.
+# للتعديل بلا تغيير الكود: إعداد panel_defs_json بصيغة {"TFT": {"names": ["TFT"], "members": [["TSH"],["T3"],["T4"]]}}
+_V187_PANELS = {
+    "TFT": {"names": ["TFT", "Thyroid Function", "Thyroid Function Test", "Thyroid Profile"],
+            "members": [["TSH"], ["T3", "Total T3"], ["T4", "Total T4"]]},
+    "TORCH": {"names": ["TORCH", "TORCH Screen", "TORCH Profile"],
+              "members": [["Toxoplasma IgM", "Toxo IgM"], ["Toxoplasma IgG", "Toxo IgG"], ["Rubella IgM"], ["Rubella IgG"],
+                          ["CMV IgM"], ["CMV IgG"], ["HSV IgM", "HSV-1/2 IgM", "HSV II IgM"]]},
+    "VIRALSCREEN": {"names": ["Viral Screen", "Viral Screening", "Viral Markers"],
+                    "members": [["HBsAg"], ["HCV", "HCV Ab"], ["HIV", "HIV Ag/Ab"]]},
+    "COAGSTUDY": {"names": ["Coagulation Study", "Coag Study", "Coagulation Profile", "Coag Profile"],
+                  "members": [["PT"], ["PTT", "APTT"], ["INR"]]},
+    "IRONSTUDY": {"names": ["S.Iron Study", "Iron Study", "Iron Profile", "S.Iron Profile"],
+                  "members": [["Serum Iron", "S.Iron", "Iron"], ["TIBC"], ["Transferrin Saturation", "TSAT"], ["Ferritin"]]},
+    "LIPID": {"names": ["Lipid Profile", "Lipid Panel", "Lipid"],
+              "members": [["Cholesterol", "S.Cholesterol"], ["Triglyceride", "TG", "S.Triglyceride"], ["HDL", "S.HDL"], ["LDL", "S.LDL"], ["VLDL", "S.VLDL"]]},
+    "RFT": {"names": ["RFT", "Renal Function", "Renal Function Test", "KFT", "Kidney Function"],
+            "members": [["Urea", "Blood Urea"], ["Creatinine", "S.Creatinine", "Creat"], ["Uric Acid", "S.Uric Acid", "Uric"]]},
+    "LFT": {"names": ["LFT", "Liver Function", "Liver Function Test"],
+            "members": [["Total Bilirubin", "Bilirubin Total", "TSB", "Bilirubin"], ["Direct Bilirubin", "Bilirubin Direct"],
+                        ["SGOT", "AST", "GOT"], ["SGPT", "ALT", "GPT"], ["ALP", "Alkaline Phosphatase"], ["GGT"],
+                        ["Total Protein"], ["Albumin"]]},
+}
+
+
+def _v187_panel_defs():
+    out = {k: {"names": list(v["names"]), "members": [list(m) for m in v["members"]]} for k, v in _V187_PANELS.items()}
+    try:
+        raw = get_setting(get_db(), "panel_defs_json", "")
+        o = json.loads(raw) if raw else {}
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if isinstance(v, dict) and isinstance(v.get("members"), list) and v["members"]:
+                    out[str(k).upper()] = {"names": [str(x) for x in (v.get("names") or [k])],
+                                           "members": [[str(y) for y in (m if isinstance(m, list) else [m])] for m in v["members"]]}
+    except Exception:
+        pass
+    return out
+
+
+def _v187_enhance_html(html_content):
+    """توحيد شكل التقرير بين الـLIS وسجل المرضى: خط موحّد لاسم التحليل/النتيجة + عنوان/هاتف المختبر بالأسفل إن لم يكن موجوداً.
+    تعطيل: إعداد pdf_unify = 0 . الأحجام: pdf_font_name (14) و pdf_font_result (15)."""
+    if not isinstance(html_content, str) or not html_content:
+        return html_content
+    try:
+        db = get_db()
+        if str(get_setting(db, "pdf_unify", "1")) == "0":
+            return html_content
+
+        def _n(key, dflt, lo, hi):
+            try:
+                return max(lo, min(hi, int(float(get_setting(db, key, str(dflt)) or dflt))))
+            except (TypeError, ValueError):
+                return dflt
+        fn, fr = _n("pdf_font_name", 14, 9, 30), _n("pdf_font_result", 15, 9, 30)
+        css = ('<style id="v187-unify">.rs-scope{--rs-name-size:%dpx !important;--rs-res-size:%dpx !important}'
+               '.v187-foot{margin:16px 18px 0;padding-top:7px;border-top:1px dashed #94A3B8;font:12.5px Tahoma,Arial,sans-serif;'
+               'text-align:center;color:#111;page-break-inside:avoid;direction:rtl}</style>' % (fn, fr))
+        addr = (get_setting(db, "lab_address", "") or "").strip()
+        phone = (get_setting(db, "lab_phone", "") or "").strip()
+        email = (get_setting(db, "lab_email", "") or "").strip()
+        has_foot = (phone and phone in html_content) or (email and email in html_content) or (addr and addr[:14] in html_content)
+        foot = ""
+        if not has_foot and (addr or phone or email):
+            foot = '<div class="v187-foot">'
+            if addr:
+                foot += "<div><b>العنوان:</b> %s</div>" % escape(addr)
+            contact = " &nbsp;|&nbsp; ".join(x for x in (("للاستفسار: " + escape(phone)) if phone else "", escape(email) if email else "") if x)
+            if contact:
+                foot += "<div>%s</div>" % contact
+            foot += "</div>"
+        if "</head>" in html_content:
+            html_content = html_content.replace("</head>", css + "</head>", 1)
+        else:
+            html_content = css + html_content
+        if foot:
+            html_content = html_content.replace("</body>", foot + "</body>", 1) if "</body>" in html_content else html_content + foot
+        # v188: سبب «التلاصق بين شهادات الأطباء» بالـPDF: سكربت ضبط الترويسة (lis-docfit) كان يُحقن فقط بصفحات المتصفح (after_request)
+        # ولا يصل لمولّد الـPDF، فتبقى الشهادات ملتصقة ببرنامج سجل المرضى. نحقنه هنا فيظهر الـPDF مطابقاً لمعاينة الـLIS.
+        if ('class="doctors-row"' in html_content or 'class="lh ' in html_content) and "lis-docfit" not in html_content:
+            html_content = html_content.replace("</body>", _V93_DOCFIT + "</body>", 1) if "</body>" in html_content else html_content + _V93_DOCFIT
+    except Exception:
+        _v74_log_exc("v187 enhance html failed")
+    return html_content
+
+
+def _v187_unified_html(visit_id):
+    """تقرير واحد لكل نتائج الزيارة (اللوحة المجمّعة + التقارير المستقلة) — المصدر الوحيد لكل PDF/طباعة بالـLIS وسجل المرضى."""
+    html = None
+    try:
+        session.setdefault("interface", "both")
+        h = print_combined_panel(visit_id)
+        if isinstance(h, str) and len(h) > 500:
+            html = h
+    except Exception:
+        _v74_log_exc("v187 unified: print_combined_panel failed")
+    if not html:
+        html = _build_combined_designed_reports_html(visit_id)
+    return _v187_enhance_html(html) if html else None
 
 
 # ---------------------------------------------------------------- ESR layout
@@ -19587,6 +19708,7 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
                   'patient_name = the patient name exactly as written (keep Arabic as Arabic). age = the number written next to age, age_unit Y for years, M for months, D for days; if only a number is written assume Y. gender from the male/female tick or words; null if unclear. '
                   'tests = ONLY the laboratory tests requested, one string per test, as written (e.g. "CBC", "Retic", "TSH", "Hb electrophoresis", "B.film"). Split lists written on one line into separate items. Do NOT put diagnoses or symptoms in tests; put those in clinical_notes. '
                   'referring_doctor = the requesting doctor shown by a handwritten name, stamp or signature; IGNORE the printed letterhead/logo of the laboratory itself. '
+                  'Do NOT expand, translate or rename abbreviations: write every test exactly as it appears on the paper (for example "TFT", "LFT", "RFT", "S.iron", "Viral screen", "TORCH", "Lipid profile", "Coag study", "GOT", "TSB"). Keep a panel name as ONE item (do not list its members). If several abbreviations are written run together without spaces or commas, split them into separate items. '
                   'Never guess: use null / empty list when something is not legible. A paper with only tests and no name still counts as one request with patient_name null. '
                   'Known test names/abbreviations in this laboratory (only to help read handwriting, do not add tests that are not written): ' + json.dumps(known))
         try:
