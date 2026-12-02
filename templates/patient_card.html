@@ -73,6 +73,9 @@ td input{padding:3px 5px}
   <h1>{{ v['full_name'] }}</h1><span class="pill">#{{ v['registration_number'] }}</span>
   <span class="meta">{{ (v['created_at'] or '')[:16]|replace('T',' ') }}{% if v['gender'] %} · {{ v['gender'] }}{% endif %}{% if v['age'] %} · {{ v['age'] }} {{ v['age_unit'] or '' }}{% endif %}{% if v['phone'] %} · {{ v['phone'] }}{% endif %}</span>
   <span class="sp"></span>
+  <button type="button" id="pcReqPrint" title="طباعة صورة ورقة الطبيب المحفوظة" style="border:1px solid #205072;background:#fff;color:#205072;border-radius:8px;padding:4px 9px;cursor:pointer;font-size:12px;font-weight:700">🖨 طباعة الريكويست</button>
+  <button type="button" id="pcReqAdd" title="إضافة صورة ورقة الطبيب" style="border:1px solid #CBD5E1;background:#fff;border-radius:8px;padding:4px 8px;cursor:pointer;font-size:12px">➕ صورة</button>
+  <input type="file" id="pcReqFile" accept="image/*" multiple style="display:none">
   <span class="pill">الإجمالي <b id="pTot">{{ '%g'|format(bal.total) }}</b></span>
   <span class="pill">الواصل <b id="pPaid">{{ '%g'|format(bal.paid) }}</b></span>
   <span class="pill {{ 'due' if bal.remaining > 0 }}" id="pDueWrap">الباقي <b id="pDue">{{ '%g'|format(bal.remaining) }}</b></span>
@@ -337,4 +340,23 @@ function addMulti(ids,names){var tot=0,ok=0,skipped=[],p=Promise.resolve(),last=
  return p.then(function(){say('addMsg',ok?('✔ أُضيف '+ok+' تحليل'+(skipped.length?' — تُرك: '+skipped.join('، '):'')):('تعذّر: '+skipped.join('، ')),!!ok);if(ok){last.price=tot;addDone(last,names.join(' + '));}});}
 /* دفع */
 function pay(){var a=$('payAmt').value;post(API+'/pay',{amount:a}).then(function(d){if(!d.ok){say('payMsg',d.error||'تعذّر',false);return;}setState(d);say('payMsg','✔ سُجّلت الدفعة',true);});}
-</script></body></html>
+</script><script>
+(function(){
+  var vid={{ v['id'] }};
+  function shrink(f){return new Promise(function(res,rej){var fr=new FileReader();fr.onerror=rej;fr.onload=function(){var im=new Image();im.onerror=rej;im.onload=function(){var k=Math.min(1,2000/Math.max(im.width,im.height));var c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.88).split(',')[1]);};im.src=fr.result;};fr.readAsDataURL(f);});}
+  document.getElementById('pcReqPrint').onclick=function(){
+    fetch('/api/visit-req-img/'+vid,{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
+      if(!d.ids||!d.ids.length){alert('لا توجد صورة ريكويست محفوظة لهذا المريض. استخدم «➕ صورة» لإضافتها.');return;}
+      window.open('/front-desk/visits/'+vid+'/print/request','_blank');
+    });
+  };
+  document.getElementById('pcReqAdd').onclick=function(){document.getElementById('pcReqFile').click();};
+  document.getElementById('pcReqFile').onchange=function(){
+    var fs=Array.prototype.slice.call(this.files||[]); this.value=''; if(!fs.length)return;
+    Promise.all(fs.map(shrink)).then(function(imgs){
+      return fetch('/api/visit-req-img/'+vid,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({images:imgs})});
+    }).then(function(r){return r.json();}).then(function(d){alert(d.ok?'تم حفظ '+d.saved+' صورة.':(d.error||'تعذّر الحفظ'));}).catch(function(){alert('تعذّر الحفظ');});
+  };
+})();
+</script>
+</body></html>

@@ -2232,6 +2232,51 @@ window.lisRs = (function () {
 </script>
 
 <script>
+/* ===== v181: 🧾 قصاصة الطبيب ← قراءة بالذكاء ← توزيع النصوص على التحاليل المناسبة (Retic, BF, BMA, BMB, سوائل...) — للمراجعة فقط، لا يحفظ ===== */
+(function () {
+  var form = document.getElementById('visitResultsForm'); if (!form) return;
+  var ids = Array.prototype.map.call(document.querySelectorAll('.lis-tc[data-ot]'), function (e) { return +e.dataset.ot; });
+  if (!ids.length) return;
+  var bar = document.createElement('div');
+  bar.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;border:1.5px dashed #0f766e;border-radius:10px;background:rgba(15,118,110,.06);';
+  bar.innerHTML = '<label class="btn small" style="cursor:pointer;margin:0;">🧾 رفع قصاصة الطبيب (Retic / Blood Film / BMA / BMB / سوائل)<input type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>' +
+    '<span class="sl-msg" style="font-size:12.5px;font-weight:700;flex:1;min-width:200px;"></span>';
+  form.insertBefore(bar, form.firstChild);
+  var msg = function (t, bad) { var x = bar.querySelector('.sl-msg'); x.textContent = t; x.style.color = bad ? '#b00020' : '#0a7a3b'; };
+  function prep(file) {
+    return new Promise(function (res, rej) {
+      var im = new Image(), u = URL.createObjectURL(file);
+      im.onload = function () { var M = 2000, k = Math.min(1, M / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.9).split(',')[1]); };
+      im.onerror = function () { URL.revokeObjectURL(u); rej(new Error('تعذّر قراءة الصورة')); };
+      im.src = u;
+    });
+  }
+  bar.querySelector('input').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    if (!confirm('ستُرسل الصورة لخدمة الذكاء الاصطناعي لقراءة القصاصة وتوزيعها (قد يظهر فيها اسم المريض). متابعة؟')) { e.target.value = ''; return; }
+    msg('⏳ جاري قراءة القصاصة…');
+    prep(f).then(function (b64) {
+      return fetch('/ai/api/extract-slip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_test_ids: ids, image: b64 }) }).then(function (r) { return r.json(); });
+    }).then(function (d) {
+      if (!d.ok) { msg(d.error || 'فشلت القراءة', true); return; }
+      var n = 0, skipped = [], per = {};
+      d.items.forEach(function (it) {
+        var el = document.querySelector('[name="ot' + it.ot + '_param_' + it.pid + '"]');
+        if (!el) return;
+        if (el.value && el.value.trim() !== it.value) { skipped.push(it.field); return; }
+        if (!el.value) { el.value = it.value; el.dispatchEvent(new Event('input', { bubbles: true })); n++; per[it.ot] = 1; }
+      });
+      msg('عُبّئت ' + n + ' حقل بـ ' + Object.keys(per).length + ' تحليل — راجعها بعينك مقابل القصاصة ثم اضغط Save.' +
+          (d.device_name ? ' | الاسم بالقصاصة: ' + d.device_name : '') +
+          (skipped.length ? ' | لم تُستبدل (فيها قيمة مختلفة): ' + skipped.join('، ') : '') +
+          ((d.unplaced || []).length ? ' | نصوص بلا مكان: ' + d.unplaced.join(' | ') : ''));
+    }).catch(function () { msg('تعذر الاتصال بالبرنامج', true); });
+    e.target.value = '';
+  });
+})();
+</script>
+
+<script>
 /* ===== 📎 صورة/لقطة نتيجة الجهاز + ملاحظة التقرير (Hb Electrophoresis، CBC...) ===== */
 (function () {
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -2375,11 +2420,11 @@ window.lisRs = (function () {
         Object.keys(d.values).forEach(function (pid) {
           var el = document.querySelector('[name="ot' + id + '_param_' + pid + '"]');
           if (el && !el.value) {
-            el.value = d.values[pid]; el.style.background = '#fff8c5'; el.title = 'قيمة مقترحة من الصورة — راجعها قبل الحفظ';
+            el.value = d.values[pid];
             el.dispatchEvent(new Event('input', { bubbles: true })); n++;
           }
         });
-        msg('عُبّئت ' + n + ' قيمة (مظلّلة بالأصفر). ' + (d.name_match === true ? '✓ اسم المريض على الصورة مطابق (' + d.device_name + '). ' : (d.device_name ? 'الاسم على الصورة: ' + d.device_name + '. ' : '')) + 'راجعها ثم اضغط Save.');
+        msg('عُبّئت ' + n + ' قيمة. ' + (d.name_match === true ? '✓ اسم المريض على الصورة مطابق (' + d.device_name + '). ' : (d.device_name ? 'الاسم على الصورة: ' + d.device_name + '. ' : '')) + 'راجعها ثم اضغط Save.');
       }).catch(function () { msg('تعذر الاتصال بالبرنامج', true); });
     };
     load();

@@ -719,8 +719,66 @@ def _nt(x):
     return re.sub(r"[^a-z0-9؀-ۿ]+", "", (x or "").lower())
 
 
+_SEG_KEYS = set()          # v182: مفاتيح التحاليل المعروفة (يحدّثها _test_index) لتفكيك الكتابة المدمجة مثل «CbcBfReticUreaCreatTsh»
+_SEG_SHORT_OK = {"t3", "t4", "e2", "lh", "pt", "bf", "hb", "ca", "fs", "ft"}
+
+
+def _seg_keys():
+    if _SEG_KEYS:
+        return _SEG_KEYS
+    ks = set()
+    try:
+        import lab_catalog
+        for e in lab_catalog.CATALOG:
+            for k in [e["name"], e["short"]] + list(e["aliases"]):
+                if _nt(k):
+                    ks.add(_nt(k))
+    except Exception:
+        pass
+    for a in list(_EXTRA_ALIAS.keys()) + ["cbc", "esr", "urea", "creat", "creatinine", "tsh", "t3", "t4", "ft3", "ft4", "retic", "bf", "ferritin"]:
+        ks.add(_nt(a))
+    return ks
+
+
+def _segment_merged(tok):
+    """«cbcbfreticureacreattsh» ← [cbc, bf, retic, urea, creat, tsh] إذا تغطّيها رموز معروفة بالكامل (≥2 قطعة، كل قطعة ≥3 حروف أو رمز قصير معروف)؛ وإلا None."""
+    s = _nt(tok)
+    if len(s) < 5 or " " in (tok or "").strip():
+        return None
+    ks = _seg_keys()
+    if s in ks:
+        return None
+    keys = [k for k in ks if (len(k) >= 3 or k in _SEG_SHORT_OK) and not re.search(r"[؀-ۿ]", k)]
+    memo = {}
+
+    def go(i):
+        if i == len(s):
+            return []
+        if i in memo:
+            return memo[i]
+        best = None
+        for k in keys:
+            if s.startswith(k, i):
+                rest = go(i + len(k))
+                if rest is not None:
+                    cand = [k] + rest
+                    if best is None or len(cand) < len(best):
+                        best = cand
+        memo[i] = best
+        return best
+    r = go(0)
+    return r if r and len(r) >= 2 else None
+
+
 def _split_tests(txt):
-    return [t.strip() for t in re.split(r"[,،;\n+]+", txt or "") if t.strip()]
+    out = []
+    for t in re.split(r"[,،;\n+]+", txt or ""):
+        t = t.strip()
+        if not t:
+            continue
+        seg = _segment_merged(t) if re.fullmatch(r"[A-Za-z0-9.\-_/]+", t) else None
+        out.extend(seg if seg else [t])
+    return out
 
 
 def _test_index(db):
@@ -743,6 +801,8 @@ def _test_index(db):
         tid = idx.get(_nt(target))
         if tid:
             idx.setdefault(_nt(a), tid)
+    _SEG_KEYS.clear()
+    _SEG_KEYS.update(k for k in idx if k)
     return idx
 
 
@@ -1839,11 +1899,150 @@ def _loop():
                             flags_pull(db)                 # v111: بلاغات النتائج الخاطئة من سجل المرضى
                         except Exception:
                             pass
+                        try:
+                            reqimg_sync(db)                # v186: صور الريكويست ↔ السحابة
+                        except Exception:
+                            pass
             finally:
                 db.close()
         except Exception:
             pass
         time.sleep(INTERVAL)
+
+
+# ------------------------------------------------------------------ v186: مزامنة صور الريكويست (الـLIS ↔ السحابة ↔ سجل المرضى بالحاسبات والموبايل)
+# المفتاح بالسحابة: رقم صف السجل (يُربط بالزيارة عبر lisId). البصمة = طول النص + 40 حرفاً من منتصفه (نفس حساب الـWorker).
+_ri = {"t": 0.0}
+
+
+def _ri_fp(b64):
+    h = len(b64) // 2
+    return "%d:%s" % (len(b64), b64[h:h + 40])
+
+
+def _ri_fit(raw):
+    """يعيد ترميز الصورة لتناسب حد السحابة (أقل من 1.4 مليون حرف base64) بدون خسارة وضوح ملحوظة."""
+    try:
+        from PIL import Image, ImageOps
+        import io
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        for mx, q in ((2000, 86), (1800, 80), (1600, 74), (1400, 70)):
+            c = im.copy()
+            c.thumbnail((mx, mx))
+            buf = io.BytesIO()
+            c.save(buf, "JPEG", quality=q)
+            b = base64.b64encode(buf.getvalue()).decode()
+            if len(b) < 1400000:
+                return b
+    except Exception:
+        pass
+    return ""
+
+
+def reqimg_sync(db, force=False):
+    """يدفع صور ريكويست زيارات الـLIS (آخر 14 يوم) للسحابة، ويسحب الصور المضافة من سجل المرضى (حاسبة/موبايل) للزيارات المربوطة."""
+    c = cfg(db)
+    base = _H.get("upload_dir")
+    if not base or not c["url"].startswith("https://") or not c["key"]:
+        return
+    now = time.time()
+    if not force and now - _ri["t"] < 150:
+        return
+    _ri["t"] = now
+    folder = os.path.join(base, "request_images")
+    os.makedirs(folder, exist_ok=True)
+    db.execute("CREATE TABLE IF NOT EXISTS visit_request_images (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+               "visit_id INTEGER NOT NULL, filename TEXT NOT NULL, created_at TEXT)")
+    since = (date.today() - timedelta(days=14)).isoformat()
+
+    def pushed_of(vid):
+        try:
+            return set(json.loads(_get(db, "reqimg_fp_v%d" % vid, "[]") or "[]"))
+        except Exception:
+            return set()
+
+    def save_pushed(vid, st):
+        _set(db, "reqimg_fp_v%d" % vid, json.dumps(sorted(st)))
+        db.commit()
+
+    # 1) دفع: صور الـLIS ← السحابة (فقط التي لم تُدفع بعد)
+    vids = [r["id"] for r in db.execute(
+        "SELECT DISTINCT v.id FROM visits v JOIN visit_request_images i ON i.visit_id=v.id WHERE substr(v.created_at,1,10)>=?",
+        (since,)).fetchall()]
+    for vid in vids:
+        st = pushed_of(vid)
+        todo = []
+        for r in db.execute("SELECT filename FROM visit_request_images WHERE visit_id=? ORDER BY id", (vid,)).fetchall():
+            fpath = os.path.join(folder, os.path.basename(r["filename"]))
+            if not os.path.isfile(fpath):
+                continue
+            with open(fpath, "rb") as fh:
+                raw = fh.read()
+            b64 = base64.b64encode(raw).decode()
+            if len(b64) >= 1400000:
+                b64 = _ri_fit(raw)
+            if not b64:
+                continue
+            fp = _ri_fp(b64)
+            if fp not in st:
+                todo.append((fp, b64))
+        for i in range(0, len(todo), 3):
+            part = todo[i:i + 3]
+            try:
+                code, j = _request(c["url"] + "/api/lis/req-img", c["key"], {"lisId": "v%d" % vid, "images": [b for _f, b in part]}, 90)
+            except Exception:
+                return
+            if code != 200 or not j.get("ok") or not j.get("linked"):
+                break           # السحابة ما ربطت الزيارة بعد (تنتظر دورة المزامنة القادمة)
+            st.update(f for f, _b in part)
+            save_pushed(vid, st)
+
+    # 2) سحب: صور السجل ← الـLIS
+    try:
+        code, j = _request(c["url"] + "/api/lis/req-img-index?days=14", c["key"], None, 40)
+    except Exception:
+        return
+    if code != 200 or not j.get("ok"):
+        return
+    for it in j.get("items", []):
+        m = re.fullmatch(r"v(\d+)", str(it.get("lisId") or ""))
+        if not m:
+            continue
+        vid = int(m.group(1))
+        if not db.execute("SELECT 1 FROM visits WHERE id=?", (vid,)).fetchone():
+            continue
+        st = pushed_of(vid)
+        local = set()
+        for r in db.execute("SELECT filename FROM visit_request_images WHERE visit_id=?", (vid,)).fetchall():
+            fpath = os.path.join(folder, os.path.basename(r["filename"]))
+            if os.path.isfile(fpath):
+                with open(fpath, "rb") as fh:
+                    local.add(_ri_fp(base64.b64encode(fh.read()).decode()))
+        for im in it.get("items", []):
+            fp = str(im.get("fp") or "")
+            if not fp or fp in local or fp in st:
+                continue
+            try:
+                code2, j2 = _request(c["url"] + "/api/lis/req-img?rid=%s&n=%d" % (urllib.request.quote(str(it.get("rid"))), int(im.get("n"))), c["key"], None, 60)
+            except Exception:
+                return
+            b64 = (j2 or {}).get("data") if code2 == 200 else None
+            if not b64:
+                continue
+            try:
+                raw = base64.b64decode(b64)
+            except Exception:
+                continue
+            ext = "png" if raw[:4] == b"\x89PNG" else ("webp" if raw[8:12] == b"WEBP" else "jpg")
+            if ext == "jpg" and raw[:2] != b"\xff\xd8":
+                continue
+            fn = "req_%d_%d_%s.%s" % (vid, int(time.time() * 1000), os.urandom(3).hex(), ext)
+            with open(os.path.join(folder, fn), "wb") as fh:
+                fh.write(raw)
+            db.execute("INSERT INTO visit_request_images (visit_id, filename, created_at) VALUES (?,?,datetime('now'))", (vid, fn))
+            st.add(fp)
+            local.add(fp)
+            save_pushed(vid, st)
 
 
 # ------------------------------------------------------------------ v111: نتائج خاطئة يبلّغ عنها سجل المرضى

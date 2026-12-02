@@ -8089,6 +8089,24 @@ def culture_antibiotic_list(db):
     return lst or list(CULTURE_DEFAULT_ANTIBIOTICS)
 
 
+# v179: «د.» قبل اسم الطبيب بحقل Consultant — فقط إذا الاسم اسم طبيب فعلاً (ليس فارغاً/شرطة/«لا يوجد»، وليس مختبراً/مركزاً، والتحليل ليس وارداً من مختبر آخر)
+def _dr_label(name, center=""):
+    n = re.sub(r"\s+", " ", str(name or "")).strip()
+    if not n or str(center or "").strip():
+        return n
+    low = n.lower()
+    if re.fullmatch(r"[-–—_.\s/\\]+", n) or low in ("none", "n/a", "na", "self", "no doctor", "nil", "no") \
+            or n in ("لا يوجد", "بدون", "بلا", "لايوجد", "مراجعة", "راجع", "راجعة", "بدون طبيب", "لا طبيب"):
+        return ""
+    if re.match(r"^(د\s*[\.\/]|د\s|دكتور|الدكتور|الدكتورة|دكتورة|أ\.?\s?د|prof|dr\b)", n, re.I):
+        return n
+    if re.search(r"(مختبر|مركز|عيادة|مستشفى|مجمع|صيدلية|lab\b|laborator|clinic|center|centre|hospital)", n, re.I):
+        return n
+    return ("د. " if re.search(r"[\u0600-\u06FF]", n) else "Dr. ") + n
+
+
+app.jinja_env.globals["dr_label"] = _dr_label
+
 app.jinja_env.globals["ot_culture"] = lambda ot_id: culture_for(get_db(), ot_id)
 
 
@@ -10673,6 +10691,7 @@ def _print_combined_panel_core(visit_id):
         visit_date=visit_date, sex=visit["gender"] or "", age=age_display,
         patient_name=visit["patient_name"], patient_id=visit["registration_number"],
         referring_doctor_name=visit["referring_doctor_name"] or "",
+        referral_center_name=(visit["referral_center_name"] if "referral_center_name" in visit.keys() else "") or "",
         show_exam_signature=False,
         auto_flag_color_enabled=auto_flag_color_enabled, show_result_flag=show_result_flag, AUTO_FLAG_COLORS=flag_color_map,
         row_spacing_px=row_spacing_px(_panel_row_spacing_raw),
@@ -11326,6 +11345,7 @@ def _print_report_impl_v79(order_test_id):
         visit_date=visit_date, sex=ot["gender"] or "", age=age_display,
         patient_name=ot["patient_name"], patient_id=ot["registration_number"],
         referring_doctor_name=ot["referring_doctor_name"] or "",
+        referral_center_name=(ot["referral_center_name"] if "referral_center_name" in ot.keys() else "") or "",
         sample_no=(ot["visit_sample_no"] or (ot["barcode"] if "barcode" in ot.keys() else "") or ""),
         sample_time=_fmt_hhmm((ot["collected_at"] or ot["accessioned_at"] or "") if "collected_at" in ot.keys() else ""),
         number_of=get_patient_number_of_day(db, order_test_id),
@@ -17202,6 +17222,154 @@ def api_patient_latest_visit(patient_id):
     return jsonify(ok=bool(r), visit_id=(r["id"] if r else None))
 
 
+# ===================== v185: صور ورقة الطبيب (الريكويست) لكل زيارة =====================
+def _vri_db():
+    db = get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS visit_request_images (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+               "visit_id INTEGER NOT NULL, filename TEXT NOT NULL, created_at TEXT)")
+    return db
+
+
+@app.route("/api/visit-req-img/<int:visit_id>", methods=["GET", "POST"])
+@login_required
+def api_visit_req_img(visit_id):
+    db = _vri_db()
+    if request.method == "GET":
+        rows = db.execute("SELECT id FROM visit_request_images WHERE visit_id=? ORDER BY id", (visit_id,)).fetchall()
+        return jsonify(ok=True, ids=[r["id"] for r in rows])
+    d = request.get_json(silent=True) or {}
+    imgs = d.get("images") or []
+    if not isinstance(imgs, list) or not imgs or len(imgs) > 8:
+        return jsonify(ok=False, error="صور غير صالحة"), 400
+    have = db.execute("SELECT COUNT(*) c FROM visit_request_images WHERE visit_id=?", (visit_id,)).fetchone()["c"]
+    if have + len(imgs) > 20:
+        return jsonify(ok=False, error="الحد الأقصى 20 صورة لكل زيارة"), 400
+    folder = os.path.join(UPLOAD_DIR, "request_images")
+    os.makedirs(folder, exist_ok=True)
+    n = 0
+    for b64 in imgs:
+        b64 = str(b64 or "")
+        if "," in b64[:80]:
+            b64 = b64.split(",", 1)[1]
+        if not b64 or len(b64) > 7000000:
+            continue
+        try:
+            raw = base64.b64decode(b64, validate=False)
+        except Exception:
+            continue
+        ext = "png" if raw[:4] == b"\x89PNG" else ("webp" if raw[8:12] == b"WEBP" else "jpg")
+        if ext == "jpg" and raw[:2] != b"\xff\xd8":
+            continue
+        fn = "req_%d_%d_%s.%s" % (visit_id, int(time.time() * 1000), os.urandom(3).hex(), ext)
+        with open(os.path.join(folder, fn), "wb") as f:
+            f.write(raw)
+        db.execute("INSERT INTO visit_request_images (visit_id, filename, created_at) VALUES (?,?,datetime('now'))", (visit_id, fn))
+        n += 1
+    db.commit()
+    return jsonify(ok=True, saved=n)
+
+
+@app.route("/request-img/<int:img_id>")
+@login_required
+def request_img_file(img_id):
+    db = _vri_db()
+    r = db.execute("SELECT filename FROM visit_request_images WHERE id=?", (img_id,)).fetchone()
+    if not r:
+        return "not found", 404
+    return send_file(os.path.join(UPLOAD_DIR, "request_images", os.path.basename(r["filename"])))
+
+
+# ===================== v186: طباعة الريكويست بحجم مناسب (لا تُملأ A4) + كل ريكويستات المريض بصفحة + ريكويستات يوم كامل =====================
+_RQ_CSS = '@page{size:A4;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif;color:#111;background:#fff}.bar{position:sticky;top:0;z-index:5;background:#0f766e;color:#fff;padding:8px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;direction:rtl;font-size:13px}.bar select,.bar input,.bar button,.bar a{font:inherit;padding:4px 10px;border-radius:6px;border:0;text-decoration:none}.bar button,.bar a.b{background:#fff;color:#0f766e;font-weight:700;cursor:pointer}.bar .h{opacity:.85;font-size:12px}.pg{padding:6mm 8mm}.pt{break-inside:avoid;page-break-inside:avoid;margin:0 0 5mm;padding-bottom:3mm;border-bottom:.3mm dotted #999}.pt h3{margin:0 0 2mm;font:bold 11pt Tahoma,Arial;direction:rtl}.pt h3 small{font-weight:400;color:#555;margin-inline-start:8px}.im{display:flex;flex-wrap:wrap;gap:3mm;align-items:flex-start}.im img{display:block;width:90mm;max-width:194mm;height:auto;max-height:262mm;object-fit:contain;border:.2mm solid #cbd5e1;background:#fff}.none{padding:40px;text-align:center;font-size:16px;direction:rtl}@media print{.bar{display:none}.pg{padding:0}}'
+_RQ_JS = "(function(){var W=194,H=264;function auto(ims){var c=[150,130,115,100,90,80,70,60,50,42];for(var i=0;i<c.length;i++){var w=c[i],x=0,y=0,rh=0,g=3;ims.forEach(function(im){var ar=(im.naturalHeight||1)/(im.naturalWidth||1),h=Math.min(w*ar,H-14);if(x>0&&x+w>W+0.1){y+=rh+g;x=0;rh=0}x+=w+g;rh=Math.max(rh,h)});if(y+rh+10<=H)return w}return c[c.length-1]}function F(){var sz=document.getElementById('sz').value;document.querySelectorAll('.pt').forEach(function(pt){var ims=[].slice.call(pt.querySelectorAll('img'));if(sz==='nat'){ims.forEach(function(im){var mm=Math.min(W,(im.naturalWidth||0)/150*25.4);im.style.width=(mm>5?mm:90)+'mm'});return}var w=sz==='auto'?auto(ims):+sz;ims.forEach(function(im){im.style.width=w+'mm'})})}document.getElementById('sz').addEventListener('change',F);window.addEventListener('load',F);document.getElementById('pb').addEventListener('click',function(){window.print()})})();"
+_RQ_BAR = '<select id="sz" title="حجم الصور بالورقة"><option value="auto">تلقائي (كل ريكويستات المريض بصفحة واحدة)</option><option value="nat">الحجم الأصلي (150 نقطة/إنش)</option><option value="55">صغير</option><option value="90">متوسط</option><option value="130">كبير</option><option value="190">بعرض الصفحة</option></select><button id="pb" type="button">🖨 طباعة / حفظ PDF</button><span class="h">للحفظ كـ PDF: اختر «حفظ كـ PDF» من نافذة الطباعة. الصور لا تُكبَّر لتملأ A4.</span>'
+
+
+def _rq_page(title, blocks, extra_bar=""):
+    """blocks: [(اسم, ملاحظة صغيرة, [روابط صور])] ← صفحة طباعة: الصور تحافظ على نسبتها وتُرتَّب لتتسع بدل ملء صفحة A4."""
+    import html as _h
+    pts = "".join(
+        '<div class="pt"><h3>%s<small>%s</small></h3><div class="im">%s</div></div>' % (
+            _h.escape(name or ""), _h.escape(note or ""), "".join('<img src="%s" alt="">' % _h.escape(u, True) for u in urls))
+        for name, note, urls in blocks)
+    if not pts:
+        pts = '<div class="none">لا توجد صور ريكويست محفوظة.</div>'
+    return ("<!doctype html><html lang=ar dir=rtl><head><meta charset=utf-8><title>%s</title><style>%s</style></head><body>"
+            '<div class="bar"><b>%s</b>%s%s</div><div class="pg">%s</div><script>%s</script></body></html>') % (
+        _h.escape(title), _RQ_CSS, _h.escape(title), extra_bar, _RQ_BAR, pts, _RQ_JS)
+
+
+@app.route("/front-desk/visits/<int:visit_id>/request-print")
+@login_required
+def visit_request_print_legacy(visit_id):
+    return redirect(url_for("visit_request_print", visit_id=visit_id, **request.args.to_dict()))
+
+
+@app.route("/front-desk/visits/<int:visit_id>/print/request")
+@login_required
+def visit_request_print(visit_id):
+    db = _vri_db()
+    v = db.execute("SELECT v.id, v.registration_number, v.created_at, v.patient_id, p.full_name FROM visits v "
+                   "JOIN patients p ON p.id=v.patient_id WHERE v.id=?", (visit_id,)).fetchone()
+    if not v:
+        return "<meta charset=utf-8><body dir=rtl style='font-family:Tahoma;padding:30px'>الزيارة غير موجودة.</body>", 404
+    if request.args.get("all") == "1":
+        rows = db.execute("SELECT i.id FROM visit_request_images i JOIN visits x ON x.id=i.visit_id WHERE x.patient_id=? ORDER BY i.id",
+                          (v["patient_id"],)).fetchall()
+        note = "كل ريكويستات المريض"
+        link = '<a class="b" href="?">ريكويست هذه الزيارة فقط</a>'
+    else:
+        rows = db.execute("SELECT id FROM visit_request_images WHERE visit_id=? ORDER BY id", (visit_id,)).fetchall()
+        note = "%s · %s" % (v["registration_number"] or "", str(v["created_at"] or "")[:10])
+        link = '<a class="b" href="?all=1">كل ريكويستات المريض</a>'
+    if not rows:
+        return ("<meta charset=utf-8><body dir=rtl style='font-family:Tahoma;padding:30px'>"
+                "لا توجد صورة ريكويست محفوظة لهذه الزيارة.</body>"), 404
+    return _rq_page("ريكويست — %s" % (v["full_name"] or ""), [(v["full_name"], note, ["/request-img/%d" % r["id"] for r in rows])], link)
+
+
+@app.route("/front-desk/requests/print/day")
+@login_required
+def requests_print_day():
+    db = _vri_db()
+    day = (request.args.get("date") or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        day = date.today().isoformat()
+    vs = db.execute("SELECT v.id, v.registration_number, p.full_name FROM visits v JOIN patients p ON p.id=v.patient_id "
+                    "WHERE substr(v.created_at,1,10)=? AND EXISTS (SELECT 1 FROM visit_request_images i WHERE i.visit_id=v.id) "
+                    "ORDER BY v.id", (day,)).fetchall()
+    blocks = []
+    for v in vs:
+        ids = [r["id"] for r in db.execute("SELECT id FROM visit_request_images WHERE visit_id=? ORDER BY id", (v["id"],)).fetchall()]
+        blocks.append((v["full_name"], v["registration_number"] or "", ["/request-img/%d" % i for i in ids]))
+    form = ('<form method="get" style="display:flex;gap:6px;align-items:center;margin:0"><input type="date" name="date" value="%s">'
+            '<button type="submit">عرض</button></form><span>%d مريض</span>') % (day, len(blocks))
+    return _rq_page("ريكويستات يوم " + day, blocks, form)
+
+
+_V186_VISITS_BTN = ("<script id=\"lis-v186-rq\">(function(){var a=document.createElement('a');a.href='/front-desk/requests/print/day';a.target='_blank';"
+                    "a.textContent='🖨 ريكويستات اليوم';a.title='طباعة كل صور الريكويست لمرضى يوم معيّن';"
+                    "a.style.cssText='position:fixed;bottom:16px;left:16px;z-index:9998;background:#0f766e;color:#fff;padding:10px 16px;border-radius:10px;"
+                    "font:700 13px Tahoma,Arial,sans-serif;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.25)';document.body.appendChild(a)})();</script>")
+
+
+@app.after_request
+def _v186_visits_rq_btn(resp):
+    try:
+        if request.method != "GET" or request.path.rstrip("/") != "/front-desk/visits":
+            return resp
+        if resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        data = resp.get_data()
+        if b"lis-v186-rq" in data or b"</body>" not in data:
+            return resp
+        head, _, tail = data.rpartition(b"</body>")
+        resp.set_data(head + _V186_VISITS_BTN.encode("utf-8") + b"</body>" + tail)
+    except Exception:
+        pass
+    return resp
+
+
 @app.route("/api/patient-card/<int:visit_id>/info", methods=["POST"])
 @login_required
 def api_pc_info(visit_id):
@@ -19317,28 +19485,41 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         row = db.execute("SELECT filename FROM lis_result_images WHERE id=? AND order_test_id=?", (img_id, ot_id)).fetchone()
         if not row:
             return jsonify(ok=False, error="الصورة غير موجودة."), 404
-        params = db.execute("SELECT tp.id, tp.name FROM test_parameters tp JOIN order_tests ot "
-                            "ON ot.test_definition_id=tp.test_definition_id WHERE ot.id=? AND tp.result_type!='Text' "
+        # v180: كان يستثني الحقول النصية (result_type='Text') فما يقرأ وصف RBC/WBC/Platelets ولا الـConclusion بالـBlood film.
+        params = db.execute("SELECT tp.id, tp.name, tp.result_type FROM test_parameters tp JOIN order_tests ot "
+                            "ON ot.test_definition_id=tp.test_definition_id WHERE ot.id=? "
                             "ORDER BY tp.sort_order, tp.id", (ot_id,)).fetchall()
         if not params:
-            return jsonify(ok=False, error="هذا التحليل ما فيه حقول رقمية."), 400
+            return jsonify(ok=False, error="هذا التحليل ما فيه حقول."), 400
+        text_ids = {p_["id"] for p_ in params if str(p_["result_type"] or "").lower() == "text"}
         try:
             from PIL import Image
             import io, base64
             path = os.path.join(UPLOAD_DIR, "result_images", row["filename"])
-            im = Image.open(path).convert("RGB")
-            im.thumbnail((1600, 1600))
+            from PIL import ImageOps
+            im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+            im.thumbnail((2000, 2000))      # v180: 1600→2000 لتُقرأ الخطوط الصغيرة بورقة التقرير
             buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=88)
+            im.save(buf, "JPEG", quality=90)
             b64 = base64.b64encode(buf.getvalue()).decode()
         except Exception as exc:
             return jsonify(ok=False, error="تعذّر قراءة ملف الصورة: %s" % exc), 500
-        names = [p_["name"] for p_ in params]
-        prompt = ("هذه صورة نتيجة جهاز تحليل مختبري. استخرج القيم الرقمية الظاهرة بوضوح فقط. "
-                  "أسماء الحقول المطلوبة بالضبط: " + json.dumps(names, ensure_ascii=False) + ". "
-                  "أرجع JSON فقط بالشكل {\"اسم الحقل\": \"القيمة\"} بنفس أسماء الحقول أعلاه، القيمة رقم كما يظهر بالصورة بدون وحدة. "
-                  "لا تخمّن ولا تحسب: لو القيمة غير ظاهرة أو غير واضحة اتركها خارج JSON. لا تكتب أي شرح. "
-                  "وأضف مفتاحًا إضافيًا \"__patient_name\" فيه اسم المريض المكتوب على الشاشة (Last Name ثم First Name) كما يظهر بالضبط، أو \"\" لو غير ظاهر.")
+        num_names = [p_["name"] for p_ in params if p_["id"] not in text_ids]
+        txt_names = [p_["name"] for p_ in params if p_["id"] in text_ids]
+        prompt = ("هذه صورة نتيجة تحليل مختبري: شاشة/ورقة جهاز، أو تقرير مطبوع (مثل Blood Film فيه جدول نسب ثم أسطر RBC / WBC / Platelets / Conclusion). "
+                  "استخرج كل ما هو ظاهر بوضوح فقط. "
+                  "الحقول الرقمية المطلوبة بالضبط: " + json.dumps(num_names, ensure_ascii=False) + ". القيمة رقم كما يظهر بالصورة بدون وحدة وبدون علامة %. ")
+        if txt_names:
+            prompt += ("الحقول النصية المطلوبة بالضبط: " + json.dumps(txt_names, ensure_ascii=False) + ". "
+                       "للحقل النصي انسخ النص المطبوع حرفياً كما هو بالضبط (نفس الكلمات والحروف الكبيرة/الصغيرة وعلامات الاستفهام والرموز مثل ➔ أو ->)، بدون إضافة أو تلخيص أو تصحيح، وبدون العنوان الذي قبله. الأسطر التي التفّت بسبب عرض الصفحة فقط تُدمج بسطر واحد "
+                       "(مثلاً سطر «RBC: hypochromic microcytic with anisocytosis» ← قيمة RBC_desc هي «hypochromic microcytic with anisocytosis»؛ "
+                       "وسطر WBC ← WBC_desc، وسطر Platelets ← Platelets_desc). "
+                       "حقل Conclusion: انسخ كل نقاطه، نقطة بكل سطر، مفصولة بـ \\n بدون رمز النقطة. ")
+        prompt += ("إذا كانت الحقول نسباً مئوية لفلم دموي (Neutrophils, Lymphocytes, ...) فمجموعها يجب أن يساوي 100 تقريباً: "
+                   "إن لم يطابق المجموع 100 فأعد قراءة الأرقام بتمعّن (الأرقام المتشابهة مثل 4/2 و 74/76 تتلخبط بسهولة). "
+                   "أرجع JSON فقط بالشكل {\"اسم الحقل\": \"القيمة\"} بنفس أسماء الحقول أعلاه. "
+                   "لا تخمّن ولا تحسب: لو القيمة غير ظاهرة أو غير واضحة اتركها خارج JSON. لا تكتب أي شرح. "
+                   "وأضف مفتاحًا إضافيًا \"__patient_name\" فيه اسم المريض المكتوب على الشاشة/الورقة كما يظهر بالضبط، أو \"\" لو غير ظاهر.")
         try:
             txt = _call_ai_vision(cfg, prompt, b64)
         except _AIErr as e:
@@ -19370,12 +19551,72 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
             if not pid:   # WBC ↔ WBCs وما يشابهها
                 nk = norm(k)
                 pid = by_name.get(nk + "s") or (by_name.get(nk[:-1]) if nk.endswith("s") else None)
-            vs = str(v).replace(",", ".").strip()
+            if pid and pid in text_ids:      # v180: حقل نصي — يُقبل النص كما قُرئ (أسطر مفصولة بـ \n)
+                if isinstance(v, list):
+                    v = "\n".join(str(x_).strip() for x_ in v if str(x_).strip())
+                tv = str(v if v is not None else "").replace("\r", "").strip()
+                tv = re.sub(r"^(?:[•●\*]|-(?!>))\s*", "", tv, flags=re.M)
+                if tv and tv.lower() not in ("null", "none", "n/a", "-"):
+                    values[str(pid)] = tv[:2000]
+                continue
+            vs = str(v).replace(",", ".").replace("%", "").strip()
             if pid and re.fullmatch(r"-?\d+(\.\d+)?", vs):
                 values[str(pid)] = vs
         if not values:
             return jsonify(ok=False, error="ما قدرت أقرأ قيم واضحة من هذه الصورة. جرّب صورة أوضح أو أدخلها يدوياً.")
         return jsonify(ok=True, values=values, count=len(values), device_name=device_name, expected_name=expected, name_match=name_match)
+
+    @bp.route("/ai/api/extract-request", methods=["POST"])
+    def ai_extract_request():
+        """v185: يقرأ ورقة/أوراق طلب الطبيب من صورة ويرجّع اقتراحاً للمراجعة — ما يحفظ شي."""
+        if not _allowed() and not session.get("user_id"):
+            return jsonify(ok=False, error="سجّل الدخول أولاً."), 401
+        cfg = _cfg()
+        if not cfg["enabled"]:
+            return jsonify(ok=False, error="المساعد متوقف من الإعدادات."), 403
+        if not cfg["key"] and not cfg.get("vkey"):
+            return jsonify(ok=False, error="أدخل مفتاح الذكاء الصناعي أولاً من إعدادات الذكاء."), 200
+        d = request.get_json(silent=True) or {}
+        img = str(d.get("image") or "")
+        if not img or len(img) > 7000000:
+            return jsonify(ok=False, error="الصورة فارغة أو كبيرة جداً."), 400
+        mime = d.get("mime") if d.get("mime") in ("image/jpeg", "image/png", "image/webp") else "image/jpeg"
+        known = [str(x)[:80] for x in (d.get("tests") or [])[:250]]
+        prompt = ('You read a photo of one or SEVERAL handwritten/printed physician request papers, prescriptions or sticky notes sent to a medical laboratory in Iraq (Arabic and English, often handwritten). The photo may be rotated. '
+                  'Each separate paper or sticky note is ONE request. Return JSON only: {"requests":[{"patient_name": string or null, "age": number or null, "age_unit": "Y" or "M" or "D" or null, "gender": "M" or "F" or null, "referring_doctor": string or null, "tests": [string], "clinical_notes": string or null, "date": string or null}]}. '
+                  'patient_name = the patient name exactly as written (keep Arabic as Arabic). age = the number written next to age, age_unit Y for years, M for months, D for days; if only a number is written assume Y. gender from the male/female tick or words; null if unclear. '
+                  'tests = ONLY the laboratory tests requested, one string per test, as written (e.g. "CBC", "Retic", "TSH", "Hb electrophoresis", "B.film"). Split lists written on one line into separate items. Do NOT put diagnoses or symptoms in tests; put those in clinical_notes. '
+                  'referring_doctor = the requesting doctor shown by a handwritten name, stamp or signature; IGNORE the printed letterhead/logo of the laboratory itself. '
+                  'Never guess: use null / empty list when something is not legible. A paper with only tests and no name still counts as one request with patient_name null. '
+                  'Known test names/abbreviations in this laboratory (only to help read handwriting, do not add tests that are not written): ' + json.dumps(known))
+        try:
+            txt = _call_ai_vision(cfg, prompt, img, mime)
+        except _AIErr as e:
+            return jsonify(ok=False, error=str(e))
+        m = re.search(r"\{.*\}", txt, re.S)
+        try:
+            data = json.loads(m.group(0)) if m else {}
+        except Exception:
+            data = {}
+        out = []
+        for r in (data.get("requests") or [])[:12]:
+            if not isinstance(r, dict):
+                continue
+            try:
+                age = float(r.get("age")) if r.get("age") not in (None, "") else None
+            except (TypeError, ValueError):
+                age = None
+            out.append({"patient_name": str(r.get("patient_name") or "").strip()[:80] or None,
+                        "age": age,
+                        "age_unit": r.get("age_unit") if r.get("age_unit") in ("Y", "M", "D") else None,
+                        "gender": r.get("gender") if r.get("gender") in ("M", "F") else None,
+                        "referring_doctor": str(r.get("referring_doctor") or "").strip()[:80] or None,
+                        "tests": [str(t).strip()[:60] for t in (r.get("tests") or []) if str(t).strip()][:60],
+                        "clinical_notes": str(r.get("clinical_notes") or "").strip()[:300] or None,
+                        "date": str(r.get("date") or "").strip()[:30] or None})
+        if not out:
+            return jsonify(ok=False, error="ما قدرت أقرأ طلباً واضحاً من هذه الصورة. جرّب صورة أوضح أو أدخله يدوياً.")
+        return jsonify(ok=True, requests=out)
 
     @bp.route("/ai/api/extract-culture", methods=["POST"])
     def ai_extract_culture():
@@ -19440,6 +19681,84 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         except Exception:
             pass
         return jsonify(ok=True, data=clean, device_name=device_name, expected_name=expected, name_match=name_match)
+
+    @bp.route("/ai/api/extract-slip", methods=["POST"])
+    def ai_extract_slip():
+        """v181: صورة قصاصة/قصاصات كتبها الطبيب (Retic, Corrected Retic, Blood Film, BMA, BMB, سوائل CSF/Ascitic/Synovial...) ← يوزّع كل نص على التحليل والحقل المناسب لهذا المريض. اقتراح فقط — ما يحفظ."""
+        if not _allowed() and not session.get("user_id"):
+            return jsonify(ok=False, error="سجّل الدخول أولاً."), 401
+        cfg = _cfg()
+        if not cfg["enabled"]:
+            return jsonify(ok=False, error="المساعد متوقف من الإعدادات."), 403
+        if not cfg["key"]:
+            return jsonify(ok=False, error="أدخل مفتاح الذكاء الصناعي أولاً من إعدادات الذكاء."), 200
+        d = request.get_json(silent=True) or {}
+        b64 = str(d.get("image") or "")
+        if not b64 or len(b64) > 9000000:
+            return jsonify(ok=False, error="الصورة فارغة أو كبيرة جداً."), 400
+        try:
+            ids = [int(x) for x in (d.get("order_test_ids") or [])][:60]
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="طلب غير صالح."), 400
+        if not ids:
+            return jsonify(ok=False, error="لا توجد تحاليل بهذه الصفحة."), 400
+        db = get_db()
+        tests, by_key = [], {}
+        norm = lambda x: re.sub(r"[^a-z0-9%#]", "", str(x).lower())
+        for oid in ids:
+            tr = db.execute("SELECT td.id AS tdid, td.name FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id WHERE ot.id=?", (oid,)).fetchone()
+            if not tr:
+                continue
+            ps = db.execute("SELECT id, name, result_type FROM test_parameters WHERE test_definition_id=? ORDER BY sort_order, id", (tr["tdid"],)).fetchall()
+            if not ps:
+                continue
+            tests.append({"ot": oid, "test": tr["name"], "fields": [p_["name"] for p_ in ps]})
+            for p_ in ps:
+                by_key[(oid, norm(p_["name"]))] = (p_["id"], str(p_["result_type"] or "").lower() == "text", p_["name"])
+        if not tests:
+            return jsonify(ok=False, error="لا توجد حقول نتائج بهذه الصفحة."), 400
+        prompt = ("This is a photo of one or more small slips/notes (handwritten or printed) written by the doctor for ONE patient. Each slip belongs to one lab test "
+                  "(e.g. Retic count, Corrected retic count, Blood film (RBC/WBC/Platelets/Conclusion), Bone marrow aspirate BMA, Bone marrow biopsy BMB, fluids such as CSF, ascitic, pleural, synovial). "
+                  "Decide which test each piece of text belongs to, using ONLY these tests of this patient: " + json.dumps(tests, ensure_ascii=False) + ". "
+                  "Return JSON only: {\"__patient_name\": string or \"\", \"items\": [{\"ot\": number, \"field\": exact field name from that test, \"value\": string}], \"unplaced\": [string]}. "
+                  "value: copy the written text VERBATIM (same words, abbreviations, numbers, symbols); numeric fields = the number only, without unit. Multi-line conclusions: one item, lines separated by \\n. "
+                  "Put in unplaced any written text that does not clearly belong to one of the listed tests/fields (do not force it). If a word is illegible, skip it. Never invent, never compute. No explanation.")
+        try:
+            txt = _call_ai_vision(cfg, prompt, b64)
+        except _AIErr as e:
+            return jsonify(ok=False, error=str(e))
+        m = re.search(r"\{.*\}", txt, re.S)
+        try:
+            data = json.loads(m.group(0)) if m else {}
+        except Exception:
+            data = {}
+        out = []
+        for it in (data.get("items") or []):
+            try:
+                oid = int(it.get("ot"))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            hit = by_key.get((oid, norm(it.get("field", ""))))
+            if not hit:
+                continue
+            pid, is_text, fname = hit
+            v = it.get("value")
+            if isinstance(v, list):
+                v = "\n".join(str(x_).strip() for x_ in v if str(x_).strip())
+            v = str(v if v is not None else "").replace("\r", "").strip()
+            if not v or v.lower() in ("null", "none", "n/a", "-"):
+                continue
+            if is_text:
+                v = v[:2000]
+            else:
+                v = v.replace(",", ".").replace("%", "")
+                if not re.fullmatch(r"-?\d+(\.\d+)?", v):
+                    continue
+            out.append({"ot": oid, "pid": pid, "field": fname, "value": v})
+        unplaced = [str(x_).strip()[:300] for x_ in (data.get("unplaced") or []) if str(x_).strip()][:10]
+        if not out:
+            return jsonify(ok=False, error="ما قدرت أربط النص بتحاليل هذا المريض. تأكد أن التحاليل مضافة للمريض وأن الخط واضح." + (" (نصوص بلا مكان: %s)" % " | ".join(unplaced) if unplaced else ""))
+        return jsonify(ok=True, items=out, unplaced=unplaced, device_name=str(data.get("__patient_name") or "").strip()[:80])
 
     @bp.route("/api/order-tests/<int:ot_id>/device-info")
     def ot_device_info(ot_id):
@@ -21666,7 +21985,7 @@ $('b1').onclick=function(){save(false)};$('b2').onclick=function(){save(true)};
     # ربط «سجل المرضى السحابي» (ledger_sync.py): صفحة /ledger + مزامنة تلقائية. اختياري: أي خطأ لا يوقف البرنامج.
     try:
         import ledger_sync
-        ledger_sync.install(app, dict(delete_visit=_delete_visit_cascade, next_reg=next_registration_number, doctor=find_or_create_doctor, center=find_or_create_referral_center, price=get_test_price, sample_no=resolve_visit_sample_no, ensure_partner=_ensure_partner_labs, unique_code=unique_test_code, portal_collect=_portal_collect, save_results=save_order_test_results, post_save=_post_save_background))
+        ledger_sync.install(app, dict(delete_visit=_delete_visit_cascade, next_reg=next_registration_number, doctor=find_or_create_doctor, center=find_or_create_referral_center, price=get_test_price, sample_no=resolve_visit_sample_no, ensure_partner=_ensure_partner_labs, unique_code=unique_test_code, portal_collect=_portal_collect, save_results=save_order_test_results, post_save=_post_save_background, upload_dir=UPLOAD_DIR))
         try:   # v120: client_config
             import lis_client_config
             lis_client_config.install(app, dict(get_db=get_db, get_setting=get_setting, set_setting=set_setting, login_required=login_required, log_action=log_action))

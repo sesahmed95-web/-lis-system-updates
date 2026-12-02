@@ -418,7 +418,7 @@
     {{ meta_field('name_en', 'Patient Name', patient_name_en|default(''), pmo) }}
     {{ meta_field('age', 'Age', age|default(''), pmo) }}
     {{ meta_field('sex', 'Sex', sex|default(''), pmo) }}
-    {{ meta_field('consultant', 'Consultant', referring_doctor_name|default(''), pmo) }}
+    {{ meta_field('consultant', 'Consultant', (dr_label(referring_doctor_name|default(''), referral_center_name|default('')) if dr_label is defined else referring_doctor_name|default('')), pmo) }}
   </div>
   <div class="info-col">
     {{ meta_field('sample_no', 'Sample No.', sample_no|default(''), pmo) }}

@@ -832,6 +832,40 @@
     });
   })();
 
+  // v180: مختصرات شائعة تُربط برموز/أسماء موجودة بقائمة التحاليل (hbs → HBsAg ...)
+  (function () {
+    const AL = { hbs:'HBsAg', hbsag:'HBsAg', hcv:'HCV', hiv:'HIV', prog:'Progesterone', urea:'Urea', bun:'Urea', creat:'Creatinine', rbs:'Random', fbs:'Fasting',
+      e2:'Estradiol', prl:'Prolactin', ua:'Uric', tibc:'TotalIronBinding', t3:'T3', t4:'T4', ft3:'FT3', ft4:'FT4', fsh:'FSH', lh:'LH', sfa:'Semen', retic:'Retic', bf:'BF', gue:'GUE', gse:'GSE',
+      crp:'CRP', esr:'ESR', hba1c:'HbA1c', ferritin:'Ferritin', vitd:'VitaminD', b12:'B12', ldh:'LDH', alt:'SGPT', ast:'SGOT' };
+    const keys = Object.keys(NV_TOKENS);
+    Object.keys(AL).forEach(function (a) {
+      const ka = nvNorm(a); if (NV_TOKENS[ka]) return;
+      const t = nvNorm(AL[a]); let id = NV_TOKENS[t];
+      if (!id) { const hit = keys.filter(function (k) { return k.indexOf(t) === 0; })[0]; if (hit) id = NV_TOKENS[hit]; }
+      if (id) NV_TOKENS[ka] = id;
+    });
+  })();
+
+  // v180: فصل مرن — يلتقط الرموز المعروفة ويُرجع الباقي كمجهول بدل ما يفشل كل النص
+  function nvSegmentLoose(str) {
+    const keys = Object.keys(NV_TOKENS).filter(function (k) { return k.length >= 2; });
+    const n = str.length, best = [{ u: 0, c: 0 }];
+    for (let i = 1; i <= n; i++) {
+      let b = { u: best[i - 1].u + 1, c: best[i - 1].c, p: i - 1, k: null };
+      for (let q = 0; q < keys.length; q++) {
+        const k = keys[q], j = i - k.length;
+        if (j >= 0 && str.startsWith(k, j)) { const cd = { u: best[j].u, c: best[j].c + 1, p: j, k: k }; if (cd.u < b.u || (cd.u === b.u && cd.c < b.c)) b = cd; }
+      }
+      best[i] = b;
+    }
+    const seq = []; let i2 = n;
+    while (i2 > 0) { const bb = best[i2]; seq.unshift({ k: bb.k, ch: str.slice(bb.p, i2) }); i2 = bb.p; }
+    const toks = [], unk = []; let cur = '';
+    seq.forEach(function (x) { if (x.k) { if (cur) { unk.push(cur); cur = ''; } toks.push(x.k); } else cur += x.ch; });
+    if (cur) unk.push(cur);
+    return { toks: toks, unknown: unk };
+  }
+
   // "ESRPT" بدون فاصلة => ESR + PT (تقسيم لرموز معروفة فقط، وإلا يبقى غير معروف)
   function nvSegment(str) {
     const keys = Object.keys(NV_TOKENS).filter(function (k) { return k.length >= 2; });
@@ -866,10 +900,11 @@
         const ids = parts.map(function (p) { return NV_TOKENS[nvNorm(p)]; });
         if (ids.every(Boolean)) { ids.forEach(function (x) { found[x] = true; }); return; }
       }
-      const seg = nvSegment(nvNorm(tk));
-      if (seg && seg.length > 1) {
-        seg.forEach(function (k) { found[NV_TOKENS[k]] = true; });
-        nvNotes.push('«' + tk + '» فُهمت كـ ' + seg.map(function (k) { return (TEST_META[NV_TOKENS[k]] || {}).code || k; }).join(' + '));
+      const sg = nvSegmentLoose(nvNorm(tk));
+      if (sg.toks.length >= 2 || (sg.toks.length === 1 && !sg.unknown.length)) {
+        sg.toks.forEach(function (k) { found[NV_TOKENS[k]] = true; });
+        nvNotes.push('«' + tk + '» فُهمت كـ ' + sg.toks.map(function (k) { return (TEST_META[NV_TOKENS[k]] || {}).code || k; }).join(' + '));
+        sg.unknown.forEach(function (u) { unknown.push(u); });
         return;
       }
       unknown.push(tk);
@@ -1972,6 +2007,7 @@
         try {
           visitAlreadySaved = true;   // الزر يبقى معطّلاً بعد النجاح حتى "زيارة جديدة أخرى"
           lastCreatedVisitId = data.visit_id;
+          try { if (window.nvReqAfterSave) window.nvReqAfterSave(data.visit_id); } catch (e) {}
           document.getElementById('createdRegNumber').textContent = data.registration_number;
           document.getElementById('goToVisitsBtn').href = data.redirect_url;
           const printBarcodeBtn = document.getElementById('printBarcodeBtn');
@@ -2673,5 +2709,136 @@ document.addEventListener('DOMContentLoaded', function () {
     document.addEventListener('change', function (e) { if (e.target && e.target.classList && e.target.classList.contains('test-check')) refresh(); });
     setInterval(function () { if (sel.value) refresh(); }, 1000);   // يلتقط التحاليل المضافة برمجيًا (باقات، شروط ارتباط)
   })();
+</script>
+<script>
+/* v185: قراءة ورقة الطبيب (الريكويست) — في صفحة «زيارة جديدة» فقط */
+(function(){
+  if (window.__nvReq) return; window.__nvReq = 1;
+  var pend = [];            // صور الأوراق بانتظار الحفظ مع الزيارة
+  var ask = false;          // هل المستخدم اختار حفظ الأصل
+  var ov, body;
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function shrink(file, max, q){
+    return new Promise(function(res, rej){
+      var fr = new FileReader();
+      fr.onerror = function(){ rej(new Error('read')); };
+      fr.onload = function(){
+        var im = new Image();
+        im.onerror = function(){ rej(new Error('img')); };
+        im.onload = function(){
+          var k = Math.min(1, max/Math.max(im.width, im.height));
+          var c = document.createElement('canvas'); c.width = Math.round(im.width*k); c.height = Math.round(im.height*k);
+          c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+          res(c.toDataURL('image/jpeg', q).split(',')[1]);
+        };
+        im.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function build(){
+    if (ov) return;
+    ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:100000;display:none;align-items:center;justify-content:center;padding:14px;direction:rtl;font-family:Tahoma,Arial,sans-serif';
+    ov.innerHTML = '<div style="background:#fff;border-radius:13px;width:min(640px,96vw);max-height:92vh;overflow:auto;padding:16px;box-shadow:0 24px 70px rgba(0,0,0,.45)">' +
+      '<div style="display:flex;align-items:center;margin-bottom:10px"><b style="font-size:16px;flex:1">📥 قراءة ورقة الطبيب</b><button type="button" id="nvrX" style="border:0;background:#EEF2F6;border-radius:8px;padding:4px 10px;cursor:pointer">✕</button></div>' +
+      '<div id="nvrBody"></div>' +
+      '<input type="file" id="nvrCam" accept="image/*" capture="environment" style="display:none">' +
+      '<input type="file" id="nvrFile" accept="image/*" multiple style="display:none"></div>';
+    document.body.appendChild(ov);
+    body = $('nvrBody');
+    $('nvrX').onclick = close;
+    ov.addEventListener('mousedown', function(e){ if (e.target === ov) close(); });
+    $('nvrCam').onchange = function(){ pick(this.files); this.value=''; };
+    $('nvrFile').onchange = function(){ pick(this.files); this.value=''; };
+  }
+  function close(){ if (ov) ov.style.display = 'none'; }
+  var BTN = 'border:0;border-radius:9px;padding:9px 14px;cursor:pointer;font-size:14px;font-weight:700;margin:3px;';
+  function home(msg){
+    body.innerHTML = (msg ? '<div style="color:#B91C1C;margin-bottom:8px">'+esc(msg)+'</div>' : '') +
+      '<div style="color:#475569;margin-bottom:10px;font-size:13px">صوّر الورقة بكاميرا الحاسبة أو ارفع صورة. يقرأ الاسم والعمر والجنس والطبيب والتحاليل ويملأ الحقول لتراجعها.</div>' +
+      '<button type="button" id="nvrB1" style="'+BTN+'background:#205072;color:#fff">📷 التقاط بالكاميرا</button>' +
+      '<button type="button" id="nvrB2" style="'+BTN+'background:#E0F2FE;color:#0C4A6E">🖼 رفع صورة</button>' +
+      (pend.length ? '<div style="margin-top:8px;font-size:12px;color:#64748B">أوراق مقروءة لهذا المريض: '+pend.length+'</div>' : '');
+    $('nvrB1').onclick = function(){ $('nvrCam').click(); };
+    $('nvrB2').onclick = function(){ $('nvrFile').click(); };
+  }
+  function open(){ build(); home(); ov.style.display = 'flex'; }
+  function testCodes(){ try { return Object.keys(TEST_META).map(function(k){ return TEST_META[k].code; }).filter(Boolean); } catch(e){ return []; } }
+  function pick(files){
+    if (!files || !files.length) return;
+    var f = files[0];
+    body.innerHTML = '<div style="padding:18px;text-align:center">⏳ جارٍ قراءة الورقة…</div>';
+    Promise.all([shrink(f, 2000, .9), shrink(f, 2000, .86)]).then(function(r){
+      return fetch('/ai/api/extract-request', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({image: r[0], mime:'image/jpeg', tests: testCodes()})})
+        .then(function(x){ return x.json(); })
+        .then(function(d){ if (!d || !d.ok) { home((d && d.error) || 'تعذّرت القراءة'); return; } choose(d.requests || [], r[1]); });
+    }).catch(function(e){ console.error('nvReq',e); home('تعذّر فتح الصورة.'); });
+  }
+  function choose(reqs, img){
+    if (reqs.length === 1) { applyReq(reqs[0], img); return; }
+    body.innerHTML = '<div style="margin-bottom:8px">وُجد أكثر من طلب في الصورة — اختر المريض:</div>' + reqs.map(function(r,i){
+      return '<div data-i="'+i+'" style="border:1px solid #CBD5E1;border-radius:10px;padding:8px 10px;margin:5px 0;cursor:pointer"><b>'+esc(r.patient_name||'(بلا اسم)')+'</b> <span style="color:#64748B;font-size:12px">'+esc(r.age||'')+' '+esc(r.age_unit||'')+'</span><div style="font-size:12px;color:#475569">'+esc((r.tests||[]).join(', '))+'</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(body.querySelectorAll('[data-i]'), function(el){ el.onclick = function(){ applyReq(reqs[+el.dataset.i], img); }; });
+  }
+  function setVal(id, v, ev){ var e = $(id); if (e && v != null && v !== '') { e.value = v; e.dispatchEvent(new Event(ev||'input',{bubbles:true})); } }
+  function applyReq(r, img){
+    var first = pend.length === 0;
+    var nm = $('patient_name');
+    if (r.patient_name && (!nm.value.trim() || first)) setVal('patient_name', r.patient_name);
+    if (r.gender && first) setVal('gender_select', r.gender === 'F' ? 'Female' : 'Male', 'change');
+    if (r.age != null && ($('age_input').value === '' || first)) {
+      setVal('age_input', r.age);
+      setVal('age_unit_select', {Y:'Years', M:'Months', D:'Days'}[r.age_unit || 'Y'], 'change');
+    }
+    var dn = $('doctor_name'); if (r.referring_doctor && !dn.value.trim()) setVal('doctor_name', r.referring_doctor);
+    var ti = $('typedTests');
+    if (ti && (r.tests||[]).length) {
+      var cur = ti.value.trim().replace(/[,،]\s*$/, '');
+      ti.value = (cur ? cur + ', ' : '') + r.tests.join(', ');
+      ti.dispatchEvent(new Event('input', {bubbles:true}));
+      ti.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}));
+    }
+    pend.push(img);
+    askMore(r);
+  }
+  function askMore(r){
+    body.innerHTML = '<div style="background:#ECFDF5;border:1px solid #6EE7B7;border-radius:10px;padding:8px 10px;margin-bottom:10px;font-size:13px">✔ تم ملء البيانات: <b>'+esc(r.patient_name||'—')+'</b><div style="color:#475569">'+esc((r.tests||[]).join(', ')||'لا تحاليل مقروءة')+'</div><div style="color:#92400E;margin-top:4px">راجع الحقول قبل الحفظ — قراءة الخط اليدوي قد تخطئ.</div></div>' +
+      '<div style="font-weight:700;margin:8px 0">هل توجد ورقة أخرى لنفس المريض؟</div>' +
+      '<button type="button" id="nvrY" style="'+BTN+'background:#205072;color:#fff">نعم، ورقة أخرى</button>' +
+      '<button type="button" id="nvrN" style="'+BTN+'background:#EEF2F6">لا، هذه كل الأوراق</button>';
+    $('nvrY').onclick = function(){ home(); };
+    $('nvrN').onclick = askSave;
+  }
+  function askSave(){
+    body.innerHTML = '<div style="font-weight:700;margin:8px 0">هل تريد حفظ صورة طبق الأصل ('+pend.length+') مع نتائج هذا المريض؟</div>' +
+      '<div style="font-size:12px;color:#64748B;margin-bottom:8px">تُحفظ عند الضغط على «إنشاء الزيارة»، وتُطبع لاحقاً من بطاقة المريض.</div>' +
+      '<button type="button" id="nvrS1" style="'+BTN+'background:#059669;color:#fff">نعم، احفظ الأصل</button>' +
+      '<button type="button" id="nvrS0" style="'+BTN+'background:#EEF2F6">لا</button>';
+    $('nvrS1').onclick = function(){ ask = true; close(); };
+    $('nvrS0').onclick = function(){ ask = false; pend = []; close(); };
+  }
+  // رفع الصور بعد إنشاء الزيارة
+  window.nvReqAfterSave = function(visitId){
+    if (!ask || !pend.length || !visitId) return;
+    var imgs = pend.slice(); pend = []; ask = false;
+    fetch('/api/visit-req-img/'+visitId, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({images: imgs})})
+      .then(function(r){ return r.json(); })
+      .then(function(d){ if (!d || !d.ok) alert('تعذّر حفظ صورة الريكويست: ' + ((d && d.error) || '')); })
+      .catch(function(){ alert('تعذّر حفظ صورة الريكويست (انقطاع اتصال).'); });
+  };
+  function mount(){
+    var nm = $('patient_name'); if (!nm || $('nvReqBtn')) return;
+    var b = document.createElement('button'); b.type = 'button'; b.id = 'nvReqBtn';
+    b.textContent = '📥 ورقة الطبيب'; b.title = 'قراءة ورقة الطلب بالكاميرا أو برفع صورة';
+    b.style.cssText = 'border:1px solid #205072;background:#fff;color:#205072;border-radius:8px;padding:5px 10px;cursor:pointer;font-size:12.5px;font-weight:700;white-space:nowrap;margin-inline-start:6px';
+    b.onclick = open;
+    nm.parentNode.appendChild(b);
+  }
+  mount();
+})();
 </script>
 {% endblock %}
