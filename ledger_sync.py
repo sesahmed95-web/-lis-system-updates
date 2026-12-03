@@ -1459,6 +1459,26 @@ def import_all_old(db, days, user_id=None, branch_id=None):
     return True, "تم استيراد %d من %d مريض." % (n, len(items)) + (" فشل: " + " | ".join(bad[:3]) if bad else "")
 
 
+def _ensure_del_prompts(db):
+    db.execute("CREATE TABLE IF NOT EXISTS sync_delete_prompts (id INTEGER PRIMARY KEY AUTOINCREMENT, visit_id INTEGER UNIQUE, "
+               "name TEXT, src TEXT, created_at TEXT, status TEXT DEFAULT 'open')")
+
+
+def notify_deleted(db, items):
+    """v199: يُبلّغ سجل المرضى (السحابة) أن مريضاً/زيارة حُذفت من الـLIS ليسأل المستخدم هناك. أفضل جهد، بخيط خلفي."""
+    try:
+        c = cfg(db)
+        if not (c["enabled"] and c["url"].startswith("https://") and c["key"]):
+            return
+        body = {"items": [{"lisId": "v%d" % int(i), "name": str(n or "")[:80]} for i, n in items]}
+        if not body["items"]:
+            return
+        url, key = c["url"] + "/api/lis/deleted-notify", c["key"]
+        threading.Thread(target=lambda: _request(url, key, body, 20), daemon=True).start()
+    except Exception:
+        pass
+
+
 def apply_cloud_deletes(db):
     """v101: مريض حُذف من سجل المرضى (بالرقم السري) ← تُحذف زيارته من الـLIS بكل تفاصيلها (طلبات/نتائج/فواتير).
     أول تشغيل يضبط المؤشر على «الآن» فقط (لا يحذف شيئاً من الماضي). يرجع عدد الزيارات المحذوفة."""
@@ -1482,10 +1502,14 @@ def apply_cloud_deletes(db):
         m = re.fullmatch(r"v(\d+)", str(it.get("lisId", "")))
         if not m:
             continue
-        v = db.execute("SELECT * FROM visits WHERE id=?", (int(m.group(1)),)).fetchone()
+        v = db.execute("SELECT v.*, p.full_name AS _pname FROM visits v LEFT JOIN patients p ON p.id=v.patient_id WHERE v.id=?", (int(m.group(1)),)).fetchone()
         if v:
+            # v199: لا نحذف تلقائياً — نسأل المستخدم (نعم/لا) برسالة تظهر بشاشة الـLIS
             try:
-                _H["delete_visit"](db, v)
+                _ensure_del_prompts(db)
+                db.execute("INSERT OR IGNORE INTO sync_delete_prompts (visit_id, name, src, created_at, status) VALUES (?,?,?,?, 'open')",
+                           (int(v["id"]), str(v["_pname"] or it.get("name") or ""), "registry", time.strftime("%Y-%m-%d %H:%M:%S")))
+                db.commit()
                 n += 1
             except Exception as e:
                 _st["imp_err"] = "حذف من السجل: " + _redact(e)

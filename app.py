@@ -2878,7 +2878,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v190", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v203", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -3931,44 +3931,97 @@ def _delpin_audit(db, what, ok):
 
 
 def _check_delete_password(db, password, what="delete"):
-    """كلمة مرور الحذف/التعديل: الصيغة الموحّدة (ملح + توحيد) المتزامنة مع السحابة. تقبل القديم (SHA-256 بلا ملح) وتحوّله تلقائياً."""
+    """v203: لا توجد كلمة دخول بالـLIS (الواجهات بلا كلمة)، لذلك «كلمة مرور المدير» تُضبط مرة واحدة من /admin-protection
+    (الإعداد admin_password_hash) وتُستخدم لكل حذف/تعديل محمي. تُقبل أيضاً كلمة حساب مدير شخصي حقيقي إن وُجد.
+    القفل: 5 محاولات خاطئة = انتظار 15 دقيقة."""
     uid = session.get("user_id") or 0
     now = time.time()
     fails = [t for t in _DP_FAILS.get(uid, []) if now - t < 900]
     if len(fails) >= 5:
         return False, "محاولات كثيرة خاطئة. انتظر 15 دقيقة."
-    try:
-        _delpin_sync(db)
-    except Exception:
-        pass
-    loc = _delpin_local(db)
-    legacy = get_setting(db, "delete_password_hash", "")
     raw = password or ""
-    if not loc["hash"] and not legacy:
-        return False, "لم تُضبط كلمة مرور الحذف بعد — اضبطها من الإعدادات (بطاقة «كلمة مرور الحذف»)."
     ok = False
-    if loc["hash"] and loc["salt"]:
-        ok = _delpin_hash(raw, loc["salt"]) == loc["hash"]
-    elif legacy:                                  # ترقية من الصيغة القديمة بدون ملح
-        if hash_password(raw) == legacy or hash_password(_delpin_norm(raw)) == legacy:
-            ok = True
-            _delpin_set(db, raw, by="migrate")
-    _delpin_audit(db, what, ok)
+    has_any = False
+    try:
+        hp = hash_password(raw) if raw else None
+        mgr = get_setting(db, "admin_password_hash", "")
+        if mgr:
+            has_any = True
+            ok = bool(hp) and hp == mgr
+        if not ok:
+            rows = db.execute("SELECT password_hash FROM users WHERE role='admin' AND is_active=1 "
+                              "AND username NOT LIKE '\\_\\_interface\\_%' ESCAPE '\\'").fetchall()
+            if rows:
+                has_any = True
+            ok = bool(hp) and any(r["password_hash"] and r["password_hash"] == hp for r in rows)
+    except Exception:
+        ok = False
+    if not has_any:
+        return False, "لم تُضبط كلمة مرور المدير بعد — اضبطها من http://127.0.0.1:9090/admin-protection"
+    _delpin_audit(db, what + " (كلمة مرور المدير)", ok)
     if not ok:
         fails.append(now)
         _DP_FAILS[uid] = fails
-        return False, "كلمة مرور الحذف غير صحيحة."
+        return False, "كلمة مرور المدير غير صحيحة."
     _DP_FAILS.pop(uid, None)
     return True, None
+
+
+def _admin_gate_on(db):
+    """v201: هل «حماية التعديل» مفعّلة؟ الإعداد admin_pw_protect (1/0)؛ إن لم يُضبط تُعتبر مفعّلة لمن كان عنده رقم حذف سابقاً."""
+    v = get_setting(db, "admin_pw_protect", "")
+    if v in ("1", "0"):
+        return v == "1"
+    return bool(_delpin_local(db)["hash"] or get_setting(db, "delete_password_hash", ""))
+
+
+@app.route("/admin-protection", methods=["GET", "POST"])
+@roles_required("admin")
+def admin_protection_page():
+    """v203: ضبط كلمة مرور المدير (مرة واحدة) + تشغيل/إيقاف طلبها عند التعديل. الحذف يطلبها دائماً."""
+    db = get_db()
+    msg = ""
+    if request.method == "POST":
+        if request.form.get("form") == "setpw":
+            cur = get_setting(db, "admin_password_hash", "")
+            new = request.form.get("new_pw", "")
+            if cur and hash_password(request.form.get("cur_pw", "")) != cur:
+                msg = "كلمة مرور المدير الحالية غير صحيحة — لم تتغيّر."
+            elif not (4 <= len(new) <= 40) or new != request.form.get("new_pw2", ""):
+                msg = "اكتب كلمة المرور الجديدة (4 إلى 40 خانة) وأعد كتابتها بنفس الشكل."
+            else:
+                set_setting(db, "admin_password_hash", hash_password(new))
+                for k in ("delete_password_hash", "delete_pin_hash", "delete_pin_salt"):
+                    set_setting(db, k, "")                      # كلمة الحذف القديمة تُلغى نهائياً
+                log_action("UpdateAdminPassword", "settings", 0)
+                msg = "تم حفظ كلمة مرور المدير. كلمة الحذف القديمة أُلغيت."
+        else:
+            set_setting(db, "admin_pw_protect", "1" if request.form.get("on") == "1" else "0")
+            log_action("UpdateAdminProtection", "settings", 0)
+            msg = "تم الحفظ."
+    has_pw = bool(get_setting(db, "admin_password_hash", ""))
+    on = _admin_gate_on(db)
+    return ("<!doctype html><meta charset='utf-8'><body dir='rtl' style='font:16px Tahoma,Arial;max-width:560px;margin:30px auto;padding:0 14px'>"
+            "<h2>🔐 كلمة مرور المدير</h2>%s"
+            "<p>الحذف (مريض/زيارة/مسح) يطلب دائماً <b>كلمة مرور المدير</b>. هذي كلمة واحدة تضبطها هنا، ولا علاقة لها بالدخول للبرنامج.</p>"
+            "<form method='post'><input type='hidden' name='form' value='setpw'>"
+            "%s<label>كلمة المرور الجديدة<br><input type='password' name='new_pw' style='width:100%%;padding:7px'></label><br><br>"
+            "<label>أعد كتابتها<br><input type='password' name='new_pw2' style='width:100%%;padding:7px'></label><br><br>"
+            "<button style='padding:8px 18px'>%s</button></form><hr>"
+            "<form method='post'><input type='hidden' name='form' value='gate'>"
+            "<label><input type='checkbox' name='on' value='1' %s> اطلب كلمة مرور المدير أيضاً عند <b>التعديل</b> (مريض/زيارة/سعر/مدى مرجعي...)</label><br><br>"
+            "<button style='padding:8px 18px'>حفظ</button></form></body>"
+            % (("<p style='background:#ECFDF5;border:1px solid #10B981;padding:8px'>%s</p>" % escape(msg)) if msg else "",
+               ("<label>كلمة المرور الحالية<br><input type='password' name='cur_pw' style='width:100%;padding:7px'></label><br><br>" if has_pw else ""),
+               "تغيير كلمة المرور" if has_pw else "ضبط كلمة المرور",
+               "checked" if on else ""))
 
 
 @app.route("/api/delpin/status")
 @login_required
 def api_delpin_status():
     db = get_db()
-    _delpin_sync(db)
-    loc = _delpin_local(db)
-    return jsonify(ok=True, has_pin=bool(loc["hash"]), changed_at=loc["at"],
+    return jsonify(ok=True, has_pin=True, changed_at=0, admin_password_only=True,
                    cloud=bool(_delpin_cloud(db, "GET", "/api/lis/ping")))
 
 
@@ -3976,9 +4029,8 @@ def api_delpin_status():
 @login_required
 def api_delpin_set():
     """إنشاء (أول مرة) أو تغيير (يتطلب القديمة). المدير فقط."""
+    return jsonify(ok=False, error="كلمة مرور الحذف أُلغيت — يُستخدم كلمة مرور حساب المدير."), 410
     db = get_db()
-    if session.get("role") != "admin":
-        return jsonify(ok=False, error="للمدير فقط"), 403
     d = request.get_json(silent=True) or {}
     new = _delpin_norm(d.get("new"))
     if len(new) < 4 or len(new) > 40:
@@ -3997,6 +4049,7 @@ def api_delpin_set():
 @login_required
 def api_delpin_recover():
     """استرجاع عند النسيان: المدير يثبت هويته بكلمة مرور حسابه (تسجيل الدخول) ثم يضع رقماً جديداً."""
+    return jsonify(ok=False, error="كلمة مرور الحذف أُلغيت — يُستخدم كلمة مرور حساب المدير."), 410
     db = get_db()
     d = request.get_json(silent=True) or {}
     u = db.execute("SELECT * FROM users WHERE id=?", (session.get("user_id"),)).fetchone()
@@ -4068,19 +4121,14 @@ def _edit_gate_before():
     if not what:
         return None
     db = get_db()
-    if not (_delpin_local(db)["hash"] or get_setting(db, "delete_password_hash", "")):
-        try:
-            _delpin_sync(db)                          # ربما الرقم مضبوط بالسحابة
-        except Exception:
-            pass
-        if not (_delpin_local(db)["hash"] or get_setting(db, "delete_password_hash", "")):
-            return None                               # لا رقم سري مضبوط: لا نقفل العمل
+    if not _admin_gate_on(db):
+        return None                                   # v201: الحماية غير مفعّلة (انظر /admin-protection)
     if session.get("edit_unlocked_until", 0) > time.time():
         return None
     body = request.get_json(silent=True) if request.is_json else None
     pin = (request.headers.get("X-Edit-Pin") or request.form.get("edit_pin")
            or (body.get("edit_pin") if isinstance(body, dict) else None))
-    err = "هذه العملية (تعديل) محمية. أدخل كلمة سر التعديل."
+    err = "هذه العملية (تعديل) محمية. أدخل كلمة مرور المدير."
     if pin:
         ok, e2 = _check_delete_password(db, pin, what)
         if ok:
@@ -4088,7 +4136,7 @@ def _edit_gate_before():
             if mins > 0:
                 session["edit_unlocked_until"] = time.time() + mins * 60
             return None
-        err = (e2 or err).replace("كلمة مرور الحذف", "كلمة سر الحذف/التعديل")
+        err = e2 or err
     nav = request.headers.get("Sec-Fetch-Mode") == "navigate" or (
         "Sec-Fetch-Mode" not in request.headers and "text/html" in (request.headers.get("Accept") or "")
         and not request.is_json and request.headers.get("X-Requested-With") != "XMLHttpRequest")
@@ -4102,13 +4150,13 @@ def _edit_gate_before():
         note = "<p class='m'>هذا النموذج فيه ملف مرفق: بعد إدخال الرقم ارجع واضغط «حفظ» مرة ثانية.</p>"
         mins = max(1, _edit_gate_unlock_minutes(db))
         hidden = '<input type="hidden" name="_unlock_only" value="1">'
-    page = ("<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><title>كلمة سر التعديل</title><style>"
+    page = ("<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><title>كلمة مرور المدير</title><style>"
             "body{font-family:Tahoma,Arial;background:#F1F5F9;display:flex;justify-content:center;padding:40px 12px}"
             ".b{background:#fff;border-radius:14px;padding:22px;max-width:380px;width:100%%;box-shadow:0 8px 30px rgba(0,0,0,.12)}"
             "input[type=password]{width:100%%;padding:10px;border:1px solid #CBD5E1;border-radius:9px;font-size:16px;box-sizing:border-box;margin:8px 0 12px}"
             "button{border:0;border-radius:9px;padding:10px 18px;font:700 14px Tahoma;cursor:pointer;color:#fff;background:#205072}"
             "a{margin-inline-start:12px;color:#64748B}.e{color:#B91C1C;font-size:13px}.m{color:#64748B;font-size:13px}</style></head><body>"
-            "<form class='b' method='post' action='%s'><h3 style='margin-top:0'>🔒 كلمة سر التعديل</h3>"
+            "<form class='b' method='post' action='%s'><h3 style='margin-top:0'>🔒 كلمة مرور المدير</h3>"
             "<div class='e'>%s</div>%s%s<input type='password' name='edit_pin' autofocus autocomplete='off' placeholder='كلمة السر'>"
             "<button type='submit'>تأكيد وتنفيذ</button><a href='javascript:history.back()'>إلغاء</a></form></body></html>"
             % (_eg_html.escape(request.full_path.rstrip("?")), _eg_html.escape(err), note, hidden))
@@ -4118,7 +4166,7 @@ def _edit_gate_before():
 _EDIT_GATE_JS = r"""<script id="lis-edit-gate-js">(function(){if(window.__lisEditGate)return;window.__lisEditGate=1;var of=window.fetch;if(!of)return;
 function ask(msg){return new Promise(function(res){var v=document.createElement('div');v.style.cssText='position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;font-family:Tahoma,Arial';v.setAttribute('dir','rtl');
 var b=document.createElement('div');b.style.cssText='background:#fff;border-radius:14px;padding:20px;max-width:360px;width:92%;box-shadow:0 10px 40px rgba(0,0,0,.3)';
-var h=document.createElement('div');h.style.cssText='font-weight:800;margin-bottom:6px';h.textContent='🔒 كلمة سر التعديل';var m=document.createElement('div');m.style.cssText='color:#B91C1C;font-size:13px;margin-bottom:8px';m.textContent=msg||'';
+var h=document.createElement('div');h.style.cssText='font-weight:800;margin-bottom:6px';h.textContent='🔒 كلمة مرور المدير';var m=document.createElement('div');m.style.cssText='color:#B91C1C;font-size:13px;margin-bottom:8px';m.textContent=msg||'';
 var i=document.createElement('input');i.type='password';i.autocomplete='off';i.style.cssText='width:100%;box-sizing:border-box;padding:10px;border:1px solid #CBD5E1;border-radius:9px;font-size:16px;margin-bottom:12px';
 var ok=document.createElement('button');ok.textContent='تأكيد';ok.style.cssText='border:0;border-radius:9px;padding:9px 18px;background:#205072;color:#fff;font-weight:700;cursor:pointer';var no=document.createElement('button');no.textContent='إلغاء';no.style.cssText='border:0;background:none;color:#64748B;cursor:pointer;margin-inline-start:10px';
 function done(x){v.remove();res(x)}ok.onclick=function(){done(i.value)};no.onclick=function(){done(null)};i.onkeydown=function(e){if(e.key==='Enter')done(i.value);if(e.key==='Escape')done(null)};
@@ -4222,6 +4270,93 @@ def _json_errors(fn):
     return _w
 
 
+def _notify_registry(db, visit_rows):
+    """v199: يبلّغ سجل المرضى بحذف زيارات من الـLIS (فيسأل المستخدم هناك)."""
+    try:
+        import ledger_sync as _ls
+        items = []
+        for v in visit_rows:
+            r = db.execute("SELECT full_name FROM patients WHERE id=?", (v["patient_id"],)).fetchone()
+            items.append((v["id"], r["full_name"] if r else ""))
+        _ls.notify_deleted(db, items)
+    except Exception:
+        pass
+
+
+@app.route("/api/sync-delete/pending")
+@login_required
+def api_sync_delete_pending():
+    db = get_db()
+    try:
+        import ledger_sync as _ls
+        _ls._ensure_del_prompts(db)
+    except Exception:
+        return jsonify(ok=True, items=[])
+    out = []
+    for r in db.execute("SELECT id, visit_id, name FROM sync_delete_prompts WHERE status='open' ORDER BY id LIMIT 5").fetchall():
+        if db.execute("SELECT 1 FROM visits WHERE id=?", (r["visit_id"],)).fetchone():
+            out.append({"id": r["id"], "name": r["name"] or ""})
+        else:
+            db.execute("UPDATE sync_delete_prompts SET status='gone' WHERE id=?", (r["id"],))
+            db.commit()
+    return jsonify(ok=True, items=out)
+
+
+@app.route("/api/sync-delete/resolve", methods=["POST"])
+@login_required
+@_json_errors
+def api_sync_delete_resolve():
+    db = get_db()
+    d = request.get_json(silent=True) or {}
+    pr = db.execute("SELECT * FROM sync_delete_prompts WHERE id=? AND status='open'", (int(d.get("id") or 0),)).fetchone()
+    if not pr:
+        return jsonify(ok=True)
+    if d.get("yes"):
+        v = db.execute("SELECT * FROM visits WHERE id=?", (pr["visit_id"],)).fetchone()
+        if v:
+            _delete_visit_cascade(db, v)
+            log_action("Delete", "visit", pr["visit_id"], "confirmed after registry delete: " + str(pr["name"] or ""))
+        db.execute("UPDATE sync_delete_prompts SET status='deleted' WHERE id=?", (pr["id"],))
+    else:
+        db.execute("UPDATE sync_delete_prompts SET status='kept' WHERE id=?", (pr["id"],))
+    db.commit()
+    return jsonify(ok=True)
+
+
+@app.after_request
+def _sync_delete_inject(resp):
+    """v199: رسالة «حُذف المريض من سجل المرضى — تحذفه من هنا؟ نعم/لا» تظهر بأي صفحة LIS."""
+    try:
+        if resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        p = request.path
+        if p.startswith("/api") or "print" in p or p.startswith("/login") or p.startswith("/visit-request"):
+            return resp
+        data = resp.get_data()
+        if b"lis-sync-del-js" in data or b"</body>" not in data:
+            return resp
+        js = ("<script id=\"lis-sync-del-js\">(function(){if(window.__sdp)return;window.__sdp=1;var open=0;"
+              "function ask(it){if(open)return;open=1;var v=document.createElement('div');v.setAttribute('dir','rtl');"
+              "v.style.cssText='position:fixed;inset:0;z-index:2147483001;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;font:15px Tahoma,Arial';"
+              "v.innerHTML='<div style=\"background:#fff;border-radius:14px;max-width:440px;width:100%;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.35)\">"
+              "<div style=\"font-weight:800;font-size:17px;margin-bottom:10px\">تم حذف مريض من سجل المرضى</div>"
+              "<div style=\"line-height:1.9\">تم حذف المريض <b id=\"sdn\"></b> من برنامج سجل المرضى.<br>هل تريد حذفه من هذا البرنامج (LIS) أيضاً بكل نتائجه؟</div>"
+              "<div style=\"display:flex;gap:10px;margin-top:16px\"><button id=\"sdy\" style=\"flex:1;padding:10px;border:0;border-radius:9px;background:#b91c1c;color:#fff;font-weight:700;cursor:pointer\">نعم، احذفه</button>"
+              "<button id=\"sdn2\" style=\"flex:1;padding:10px;border:1px solid #94a3b8;border-radius:9px;background:#fff;cursor:pointer\">لا، أبقِه هنا</button></div></div>';"
+              "document.body.appendChild(v);v.querySelector('#sdn').textContent=it.name||'';"
+              "function go(y){fetch('/api/sync-delete/resolve',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:it.id,yes:y})})"
+              ".then(function(){v.remove();open=0;if(y&&/visits|patients|recent|follow/i.test(location.pathname))location.reload();else setTimeout(poll,500)}).catch(function(){v.remove();open=0})}"
+              "v.querySelector('#sdy').onclick=function(){go(true)};v.querySelector('#sdn2').onclick=function(){go(false)}}"
+              "function poll(){if(open)return;fetch('/api/sync-delete/pending',{credentials:'same-origin',headers:{Accept:'application/json'}}).then(function(r){return r.json()})"
+              ".then(function(j){if(j&&j.items&&j.items.length)ask(j.items[0])}).catch(function(){})}"
+              "setTimeout(poll,3000);setInterval(poll,45000)})();</script>")
+        head, _, tail = data.rpartition(b"</body>")
+        resp.set_data(head + js.encode("utf-8") + b"</body>" + tail)
+    except Exception:
+        pass
+    return resp
+
+
 @app.route("/api/delete/visit/<int:visit_id>", methods=["POST"])
 @login_required
 @_json_errors
@@ -4234,6 +4369,7 @@ def api_delete_visit(visit_id):
     visit = db.execute("SELECT * FROM visits WHERE id=?", (visit_id,)).fetchone()
     if not visit:
         return jsonify(ok=False, error="الزيارة غير موجودة"), 404
+    _notify_registry(db, [visit])
     _delete_visit_cascade(db, visit)
     return jsonify(ok=True)
 
@@ -4251,10 +4387,13 @@ def api_delete_patient(patient_id):
     patient = db.execute("SELECT * FROM patients WHERE id=?", (patient_id,)).fetchone()
     if not patient:
         return jsonify(ok=False, error="المريض غير موجود"), 404
-    for v in db.execute("SELECT * FROM visits WHERE patient_id=?", (patient_id,)).fetchall():
+    _pv = db.execute("SELECT * FROM visits WHERE patient_id=?", (patient_id,)).fetchall()
+    _notify_registry(db, _pv)
+    for v in _pv:
         _delete_visit_cascade(db, v)
     if db.execute("SELECT 1 FROM patients WHERE id=?", (patient_id,)).fetchone():
         db.execute("DELETE FROM patient_followups WHERE patient_id=?", (patient_id,))
+        _fk_purge(db, "patients", [patient_id])
         db.execute("DELETE FROM patients WHERE id=?", (patient_id,))
         db.commit()
         log_action("Delete", "patient", patient_id, patient["full_name"])
@@ -5500,6 +5639,39 @@ def visits_list():
     return render_template("front_desk/visits.html", visits=visits, q=q, show_all=show_all,
                             filter_label=filter_label, visit_tests=visit_tests)
 
+def _fk_purge(db, parent, ids, _depth=0):
+    """v198: يحذف كل صفوف الجداول التي تشير (FOREIGN KEY) لهذه الصفوف، بشكل متكرر — حتى لا يفشل حذف مريض/زيارة
+    بـ«FOREIGN KEY constraint failed» بسبب جداول أُضيفت بنسخ لاحقة (صور نتائج، باركود، ملاحظات...)."""
+    ids = [i for i in (ids or []) if i is not None]
+    if not ids or _depth > 6:
+        return
+    ph = ",".join("?" * len(ids))
+    try:
+        tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
+    except Exception:  # noqa: BLE001
+        return
+    for t in tables:
+        try:
+            fks = db.execute('PRAGMA foreign_key_list("%s")' % t.replace('"', '')).fetchall()
+        except Exception:  # noqa: BLE001
+            continue
+        for fk in fks:
+            if fk[2] != parent:
+                continue
+            col = fk[3]
+            try:
+                cols = [c[1] for c in db.execute('PRAGMA table_info("%s")' % t.replace('"', '')).fetchall()]
+                idcol = "id" if "id" in cols else "rowid"
+                kids = [r[0] for r in db.execute('SELECT "%s" FROM "%s" WHERE "%s" IN (%s)' % (idcol, t, col, ph), ids).fetchall()]
+                if not kids:
+                    continue
+                _fk_purge(db, t, kids, _depth + 1)
+                kph = ",".join("?" * len(kids))
+                db.execute('DELETE FROM "%s" WHERE "%s" IN (%s)' % (t, idcol, kph), kids)
+            except Exception:  # noqa: BLE001
+                continue
+
+
 def _delete_visit_cascade(db, visit):
     """يحذف الزيارة بالكامل مع كل ما يتبعها (طلبات، نتائج، فواتير، مدفوعات، متابعات،
     واتساب)، ثم المريض والدكتور المُحيل إذا صاروا بلا أي زيارة/طلب آخر.
@@ -5519,16 +5691,20 @@ def _delete_visit_cascade(db, visit):
             ot_placeholders = ",".join("?" * len(order_test_ids))
             db.execute(f"DELETE FROM result_history WHERE order_test_id IN ({ot_placeholders})", order_test_ids)
             db.execute(f"DELETE FROM results WHERE order_test_id IN ({ot_placeholders})", order_test_ids)
+        _fk_purge(db, "order_tests", order_test_ids if order_test_ids else [])
         db.execute(f"DELETE FROM order_tests WHERE order_id IN ({placeholders})", order_ids)
+    _fk_purge(db, "orders", order_ids)
     db.execute("DELETE FROM orders WHERE visit_id=?", (visit_id,))
     db.execute(
         "DELETE FROM payments WHERE invoice_id IN (SELECT id FROM invoices WHERE visit_id=?)",
         (visit_id,),
     )
+    _fk_purge(db, "invoices", [r[0] for r in db.execute("SELECT id FROM invoices WHERE visit_id=?", (visit_id,)).fetchall()])
     db.execute("DELETE FROM invoices WHERE visit_id=?", (visit_id,))
     db.execute("DELETE FROM removed_order_tests WHERE visit_id=?", (visit_id,))
     db.execute("DELETE FROM patient_followups WHERE visit_id=?", (visit_id,))
     db.execute("DELETE FROM whatsapp_sends WHERE visit_id=?", (visit_id,))
+    _fk_purge(db, "visits", [visit_id])
     db.execute("DELETE FROM visits WHERE id=?", (visit_id,))
     db.commit()
     log_action("Delete", "visit", visit_id, visit["registration_number"])
@@ -5542,6 +5718,7 @@ def _delete_visit_cascade(db, visit):
         patient = db.execute("SELECT * FROM patients WHERE id=?", (patient_id,)).fetchone()
         if patient:
             db.execute("DELETE FROM patient_followups WHERE patient_id=?", (patient_id,))
+            _fk_purge(db, "patients", [patient_id])
             db.execute("DELETE FROM patients WHERE id=?", (patient_id,))
             db.commit()
             log_action("Delete", "patient", patient_id, patient["full_name"])
@@ -5557,10 +5734,13 @@ def _delete_visit_cascade(db, visit):
         if not linked_visits and not linked_orders:
             doctor = db.execute("SELECT * FROM doctors WHERE id=?", (doctor_id,)).fetchone()
             if doctor:
-                db.execute("DELETE FROM doctor_test_prices WHERE doctor_id=?", (doctor_id,))
-                db.execute("DELETE FROM doctors WHERE id=?", (doctor_id,))
-                db.commit()
-                log_action("Delete", "doctor", doctor_id, doctor["full_name"])
+                try:
+                    db.execute("DELETE FROM doctor_test_prices WHERE doctor_id=?", (doctor_id,))
+                    db.execute("DELETE FROM doctors WHERE id=?", (doctor_id,))
+                    db.commit()
+                    log_action("Delete", "doctor", doctor_id, doctor["full_name"])
+                except Exception:  # noqa: BLE001  — الطبيب مرتبط بسجلات أخرى: يبقى ولا يفشل حذف المريض
+                    db.rollback()
 
 
 @app.route("/front-desk/visits/<int:visit_id>/delete", methods=["POST"])
@@ -5579,6 +5759,7 @@ def delete_visit(visit_id):
     if not visit:
         return "Not found", 404
 
+    _notify_registry(db, [visit])
     _delete_visit_cascade(db, visit)
     flash("تم حذف الزيارة، والمريض والدكتور المرسل أيضًا إذا صاروا بلا أي زيارات أخرى مرتبطة.")
     return redirect(url_for("visits_list"))
@@ -7450,9 +7631,26 @@ def _apply_accounts_names_mode(db, result):
 _SHORT_NAME_SKIP = ("creatinine", "semen", "hiv")   # مفاتيح عامة جداً: لا نختصر بها بالتقارير (تخطئ مثل Creatinine Clearance)
 
 
+_FP_CACHE = None   # v196: أسماء تحاليل تُطبع باسمها الكامل بالتقارير (مختصرها داخلي فقط)
+
+
+def _full_print_names():
+    global _FP_CACHE
+    if _FP_CACHE is None:
+        try:
+            db = get_db()
+            db.execute("CREATE TABLE IF NOT EXISTS test_print_full (name_lower TEXT PRIMARY KEY)")
+            _FP_CACHE = {r[0] for r in db.execute("SELECT name_lower FROM test_print_full").fetchall()}
+        except Exception:  # noqa: BLE001
+            return set()
+    return _FP_CACHE
+
+
 def _short_test_name(name, short_name=None):
     """مختصر التحليل بالتقارير: الاختصار اليدوي test_definitions.short_name إن وُجد، ثم الجدول المتعارف عليه،
     وإلا الاسم الكامل (لا نخترع أحرفاً أولى بالتقارير)."""
+    if (name or "").strip().lower() in _full_print_names():
+        return name   # v196: هذا التحليل يُطبع باسمه الكامل بالتقارير
     sn = (short_name or "").strip()
     if sn:
         return sn
@@ -14465,6 +14663,61 @@ def api_department_assign(sid):
     return jsonify(ok=True, moved=len(ids))
 
 
+@app.route("/test-abbreviations")
+@login_required
+def test_abbreviations_page():
+    """v195: صفحة واحدة لمراجعة وتعديل مختصرات كل التحاليل (short_name). تُستخدم بالتقارير والقوائم والمطبوعات."""
+    import html as _h
+    db = get_db()
+    rows = db.execute("SELECT id, code, name, COALESCE(short_name,'') AS sn, COALESCE(department,'') AS dep FROM test_definitions "
+                      "WHERE COALESCE(is_active,1)=1 ORDER BY department, name").fetchall()
+    tr = []
+    fp = set(_full_print_names())
+    for r in rows:
+        auto = _short_test_name(r["name"], "")
+        unk = (auto == r["name"]) and not r["sn"]
+        tr.append('<tr data-n="%s" class="%s"><td dir="ltr">%s</td><td>%s</td><td dir="ltr">%s</td>'
+                  '<td><input dir="ltr" value="%s" placeholder="%s" data-id="%d" data-name="%s"></td><td style="text-align:center"><input type="checkbox" class="fp" data-fid="%d" %s></td><td class="st"></td></tr>' % (
+                      _h.escape((r["name"] + " " + (r["code"] or "")).lower()), "unk" if unk else "",
+                      _h.escape(r["name"]), _h.escape(r["dep"]), _h.escape(r["code"] or ""),
+                      _h.escape(r["sn"]), _h.escape(auto if not unk else "اكتب مختصراً"), r["id"], _h.escape(r["name"]),
+                      r["id"], "checked" if r["name"].strip().lower() in fp else ""))
+    return ('<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>مختصرات التحاليل</title>'
+            '<style>body{font:14px Tahoma;margin:16px;background:#f8fafc}table{border-collapse:collapse;width:100%;background:#fff}'
+            'td,th{border:1px solid #e2e8f0;padding:6px 8px}th{background:#e0f2fe}tr.unk td{background:#fff7ed}input{width:150px;padding:5px;border:1px solid #cbd5e1;border-radius:6px}'
+            '.st{width:60px;color:#15803d}.bar{margin-bottom:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}</style></head><body>'
+            '<h2>✎ مختصرات التحاليل</h2><div class="bar"><input id="q" placeholder="بحث..." style="width:220px"><label><input type="checkbox" id="u"> بلا مختصر فقط (بالبرتقالي)</label>'
+            '<span style="color:#475569">للتحليل الذي مختصره داخلي فقط (غير متداول علمياً) علّم «يُطبع باسمه الكامل» فيبقى المختصر بالجداول ويُطبع بالتقارير كاملاً. اكتب المختصر واخرج من الخانة ← يُحفظ فوراً ويظهر بالتقارير والقوائم. فارغ = المختصر المعروف تلقائياً.</span></div>'
+            '<table><tr><th>التحليل</th><th>القسم</th><th>الرمز</th><th>المختصر</th><th>يُطبع باسمه الكامل بالتقارير</th><th></th></tr>' + "".join(tr) + '</table>'
+            '<script>function f(){var q=document.getElementById("q").value.toLowerCase(),u=document.getElementById("u").checked;'
+            'document.querySelectorAll("tr[data-n]").forEach(function(r){r.style.display=(r.dataset.n.indexOf(q)>=0&&(!u||r.classList.contains("unk")))?"":"none"})}'
+            'q.oninput=f;u.onchange=f;'
+            'document.querySelectorAll("input[data-id]").forEach(function(i){i.onchange=function(){var st=i.parentNode.nextSibling;st.textContent="…";'
+            'fetch("/api/tests/"+i.dataset.id+"/meta",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:i.dataset.name,short_name:i.value.trim()})})'
+            '.then(function(r){return r.json()}).then(function(d){st.textContent=d.ok?"✔":"⚠";if(d.ok)i.closest("tr").classList.remove("unk")}).catch(function(){st.textContent="⚠"})}});document.querySelectorAll("input.fp").forEach(function(c){c.onchange=function(){var st=c.parentNode.nextSibling;st.textContent="…";fetch("/api/tests/"+c.dataset.fid+"/full-print",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({on:c.checked})}).then(function(r){return r.json()}).then(function(d){st.textContent=d.ok?"✔":"⚠"}).catch(function(){st.textContent="⚠"})}});</script></body></html>')
+
+
+@app.route("/api/tests/<int:test_id>/full-print", methods=["POST"])
+@login_required
+def api_test_full_print(test_id):
+    """v196: تعليم تحليل ليُطبع باسمه الكامل بالتقارير رغم وجود مختصر له."""
+    global _FP_CACHE
+    db = get_db()
+    t = db.execute("SELECT name FROM test_definitions WHERE id=?", (test_id,)).fetchone()
+    if not t:
+        return jsonify({"ok": False, "error": "غير موجود"}), 404
+    on = bool((request.get_json(silent=True) or {}).get("on"))
+    db.execute("CREATE TABLE IF NOT EXISTS test_print_full (name_lower TEXT PRIMARY KEY)")
+    k = (t["name"] or "").strip().lower()
+    if on:
+        db.execute("INSERT OR IGNORE INTO test_print_full (name_lower) VALUES (?)", (k,))
+    else:
+        db.execute("DELETE FROM test_print_full WHERE name_lower=?", (k,))
+    db.commit()
+    _FP_CACHE = None
+    return jsonify(ok=True)
+
+
 @app.route("/api/tests/<int:test_id>/meta", methods=["POST"])
 @login_required
 def api_test_meta(test_id):
@@ -15190,20 +15443,7 @@ def app_settings():
         # -- خله فاضي كل مرة إذا ما تريد تغييرها).
         # ------------------------------------------------------------
         if request.form.get("delete_password_form") is not None:
-            # الإنشاء/التغيير بالصيغة الموحّدة المتزامنة مع السحابة (انظر _delpin_*). الأرقام العربية تُقبل.
-            has_pin = bool(_delpin_local(db)["hash"] or get_setting(db, "delete_password_hash", ""))
-            newp = _delpin_norm(request.form.get("new_delete_password", ""))
-            ok_cur, err_cur = (True, None)
-            if has_pin:
-                ok_cur, err_cur = _check_delete_password(db, request.form.get("current_delete_password", ""), "change-pin")
-            if not ok_cur:
-                flash("كلمة مرور الحذف الحالية غير صحيحة — لم تتغيّر.")
-            elif not (4 <= len(newp) <= 40):
-                flash("اكتب كلمة المرور الجديدة (من 4 إلى 40 خانة).")
-            else:
-                synced = _delpin_set(db, newp, by="lis")
-                log_action("UpdateDeletePassword", "settings", 0)
-                flash("تم حفظ كلمة مرور الحذف" + ("" if synced else " (محلياً — ستُزامَن مع السحابة عند توفر الاتصال)") + ".")
+            flash("كلمة مرور الحذف أُلغيت نهائياً — الحذف والتعديل يطلبان كلمة مرور حساب المدير. (إعداد حماية التعديل: /admin-protection)")
             return redirect(url_for("app_settings"))
 
         if request.form.get("interface_passwords_form") is not None:
