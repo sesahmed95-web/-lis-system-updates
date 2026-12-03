@@ -581,8 +581,39 @@ def _design_payload(db):
     return d
 
 
+def push_lab_costs(db, force=True):
+    """v206: كلف المختبرات الشريكة (partner_lab_prices) إلى السحابة → سجل المرضى يقترحها عند «إرسال لمختبر آخر».
+    {مختبر: {اسم/اختصار التحليل (مطبَّع): كلفة}} — بأكثر من اسم لكل تحليل حتى يطابقها السجل مهما كتبه المستخدم."""
+    c = cfg(db)
+    if not c["url"].startswith("https://") or not c["key"]:
+        return False
+    try:
+        keys = _keys_by_tid(db)
+        out = {}
+        for r in db.execute("SELECT pl.name AS lab, pp.test_definition_id AS tid, pp.cost FROM partner_lab_prices pp "
+                            "JOIN partner_labs pl ON pl.id=pp.lab_id WHERE pl.is_active=1").fetchall():
+            d = out.setdefault(r["lab"], {})
+            for k in keys.get(r["tid"], []):
+                d[re.sub(r"\s+", " ", str(k).strip()).lower()] = float(r["cost"] or 0)
+        h = hashlib.sha1(json.dumps(out, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        if not force and h == _get(db, "ledger_labcosts_hash", ""):
+            return True
+        code, j = _request(c["url"] + "/api/lis/lab-costs", c["key"], {"labCosts": out}, 30)
+        if code == 200 and j.get("ok"):
+            _set(db, "ledger_labcosts_hash", h)
+            db.commit()
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _push_rates(db, c):
     """أجور الأطباء الفاحصين (لكل طبيب ولكل تحليل) + ترويسة الأطباء إلى السحابة ليحسب السجل نفس الأجور ويطبع نفس الترويسة. فشلها لا يوقف المزامنة."""
+    try:
+        push_lab_costs(db, force=False)    # v206: كلف المختبرات الشريكة (تُرسَل فقط إذا تغيّرت)
+    except Exception:
+        pass
     try:
         keys = _keys_by_tid(db)
         rates = {}

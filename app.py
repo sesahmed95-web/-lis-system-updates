@@ -3671,6 +3671,7 @@ def partner_labs_page():
         "<p style='color:#475569;font-size:13px'>سجّل المختبرات اللي ترسل لها تحاليل مو متوفرة عندك، وكلفة كل تحليل عند كل مختبر. "
         "بشاشة «زيارة جديدة» تختار المختبر فتُعلَّم تلقائيًا التحاليل المسجّلة هنا، وتُخصم كلفتها من حسابات اليوم والتقارير "
         "(عمود «الفحوصات المرسلة لمختبرات أخرى»). سعر المريض يبقى حسب قائمة أسعارك العادية.</p>"
+        "<p><a class='btn' href='/management/partner-labs/import'>📥 رفع قائمة كلف (صورة / Excel / نص)</a></p>"
         "<form method='post' style='display:flex;gap:8px;margin-bottom:8px'><input type='hidden' name='act' value='add_lab'>"
         "<input type='text' name='name' placeholder='اسم المختبر (مثال: مختبر القمة)' required style='padding:8px 10px;min-width:260px'>"
         "<button class='btn'>➕ إضافة مختبر</button></form>"
@@ -3691,6 +3692,260 @@ def partner_labs_page():
         "<button class='btn small'>حفظ / تحديث الكلفة</button></form></div>"
         "{% else %}<p class='muted'>لا يوجد مختبرات بعد.</p>{% endfor %}</div>{% endblock %}",
         labs=labs, prices=prices, tests=tests)
+
+
+
+# ---------------- v206: رفع قوائم كلف المختبرات الشريكة (صورة/Excel/CSV/نص) ----------------
+def _pl_norm(x):
+    return re.sub(r"[^0-9a-z\u0600-\u06ff]+", "", str(x or "").lower())
+
+
+def _pl_parse_cost(tok):
+    t = str(tok).strip().replace("٬", ",").replace("،", ",")
+    t = t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
+    t = re.sub(r"[^\d,.]", "", t)
+    if not t:
+        return None
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", t):
+        t = t.replace(".", "")
+    if "," in t and "." in t:
+        t = t.replace(",", "")
+    elif "," in t:
+        parts = t.split(",")
+        t = "".join(parts) if all(len(p) == 3 for p in parts[1:]) else t.replace(",", ".")
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v if v >= 0 else None
+
+
+def _pl_rows_from_text(text):
+    rows = []
+    for ln in str(text or "").splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        cells = [c.strip() for c in re.split(r"\t|;|\|", ln) if c.strip()]
+        if len(cells) < 2:
+            cells = [c.strip() for c in re.split(r",(?=\s*\S)", ln) if c.strip()] if re.search(r",\s*[\d٠-٩]+\s*$", ln) and ln.count(",") == 1 and not re.search(r"\d,\d{3}\s*$", ln) else cells
+        name = cost = None
+        if len(cells) >= 2:
+            for c in reversed(cells):
+                v = _pl_parse_cost(c) if re.fullmatch(r"[\s\d٠-٩.,٬،]+(?:IQD|iqd|د\.?ع|دينار|\$)?\s*", c) else None
+                if v is not None:
+                    cost = v
+                    break
+            txt = [c for c in cells if not re.fullmatch(r"[\s\d٠-٩.,٬،]+(?:IQD|iqd|د\.?ع|دينار|\$)?\s*", c)]
+            name = max(txt, key=len) if txt else None
+        else:
+            m = re.match(r"^(.*?)[\s:\-–—=.…]*([\d٠-٩][\d٠-٩,.٬،]*)\s*(?:IQD|iqd|د\.?ع|دينار|\$)?\s*$", ln)
+            if m:
+                name, cost = m.group(1).strip(" :-–—=.…"), _pl_parse_cost(m.group(2))
+        if name and cost is not None and re.search(r"[A-Za-z\u0600-\u06ff]", name):
+            rows.append({"name": name[:120], "cost": cost})
+    return rows
+
+
+def _pl_rows_from_file(fname, raw):
+    fn = (fname or "").lower()
+    if fn.endswith((".xlsx", ".xlsm")):
+        import io, openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
+        out = []
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(values_only=True):
+                cells = [c for c in row if c is not None and str(c).strip() != ""]
+                if len(cells) < 2:
+                    continue
+                nums = [c for c in cells if isinstance(c, (int, float)) or re.fullmatch(r"[\s\d٠-٩.,٬،]+", str(c))]
+                txts = [str(c).strip() for c in cells if not (isinstance(c, (int, float)) or re.fullmatch(r"[\s\d٠-٩.,٬،]+", str(c)))]
+                if not nums or not txts:
+                    continue
+                cost = float(nums[-1]) if isinstance(nums[-1], (int, float)) else _pl_parse_cost(nums[-1])
+                name = max(txts, key=len)
+                if cost is not None and re.search(r"[A-Za-z\u0600-\u06ff]", name):
+                    out.append({"name": name[:120], "cost": cost})
+        return out
+    for enc in ("utf-8-sig", "cp1256", "latin-1"):
+        try:
+            return _pl_rows_from_text(raw.decode(enc))
+        except UnicodeDecodeError:
+            continue
+    return []
+
+
+def _pl_match_rows(db, rows):
+    import difflib
+    tds = db.execute("SELECT id, name, short_name, code FROM test_definitions WHERE COALESCE(is_active,1)=1").fetchall()
+    idx = {}
+    for t in tds:
+        for k in (t["name"], t["short_name"], t["code"]):
+            nk = _pl_norm(k)
+            if nk:
+                idx.setdefault(nk, t["id"])
+    for ab, full in list(_COMMON_TEST_ABBR):
+        ia, ifull = idx.get(_pl_norm(full)), idx.get(_pl_norm(ab))
+        if ia and not ifull:
+            idx[_pl_norm(ab)] = ia
+        elif ifull and not ia:
+            idx[_pl_norm(full)] = ifull
+    byid = {t["id"]: t for t in tds}
+    keys = list(idx.keys())
+    out = []
+    for r in rows[:600]:
+        nk = _pl_norm(r.get("name"))
+        tid, conf = idx.get(nk), (1.0 if idx.get(nk) else 0)
+        if not tid and nk:
+            best = difflib.get_close_matches(nk, keys, n=1, cutoff=0.78)
+            if best:
+                tid, conf = idx[best[0]], round(difflib.SequenceMatcher(None, nk, best[0]).ratio(), 2)
+        old = None
+        out.append({"name": r.get("name"), "cost": r.get("cost"), "tid": tid, "conf": conf,
+                    "tname": (byid[tid]["name"] if tid else "")})
+    return out
+
+
+@app.route("/management/partner-labs/import")
+@roles_required("supervisor")
+def partner_prices_import_page():
+    db = get_db()
+    _ensure_partner_labs(db)
+    labs = [r["name"] for r in db.execute("SELECT name FROM partner_labs ORDER BY name").fetchall()]
+    tests = [{"id": r["id"], "n": r["name"], "c": r["code"] or ""} for r in db.execute(
+        "SELECT id, name, code FROM test_definitions WHERE COALESCE(is_active,1)=1 ORDER BY name").fetchall()]
+    data = json.dumps({"labs": labs, "tests": tests}, ensure_ascii=False).replace("</", "<\\/")
+    return _PL_IMPORT_HTML.replace("__DATA__", data)
+
+
+@app.route("/api/partner-labs/parse", methods=["POST"])
+@roles_required("supervisor")
+def api_partner_prices_parse():
+    db = get_db()
+    _ensure_partner_labs(db)
+    try:
+        if request.files.get("file"):
+            f = request.files["file"]
+            rows = _pl_rows_from_file(f.filename, f.read(8 * 1024 * 1024))
+        else:
+            rows = _pl_rows_from_text((request.get_json(silent=True) or {}).get("text") or "")
+    except Exception as e:
+        return jsonify(ok=False, error="تعذّرت قراءة الملف: %s" % str(e)[:120])
+    if not rows:
+        return jsonify(ok=False, error="ما لقيت أسطر (اسم + كلفة). للصور استعمل زر «صورة»، أو الصق النص بشكل: اسم التحليل ثم الكلفة بكل سطر.")
+    return jsonify(ok=True, rows=_pl_match_rows(db, rows))
+
+
+@app.route("/api/partner-labs/match", methods=["POST"])
+@roles_required("supervisor")
+def api_partner_prices_match():
+    db = get_db()
+    rows = (request.get_json(silent=True) or {}).get("rows") or []
+    clean = []
+    for r in rows[:600]:
+        c = _pl_parse_cost(r.get("cost"))
+        if r.get("name") and c is not None:
+            clean.append({"name": str(r["name"])[:120], "cost": c})
+    return jsonify(ok=True, rows=_pl_match_rows(db, clean))
+
+
+@app.route("/api/partner-labs/save-prices", methods=["POST"])
+@roles_required("supervisor")
+def api_partner_prices_save():
+    db = get_db()
+    _ensure_partner_labs(db)
+    p = request.get_json(silent=True) or {}
+    lab = (p.get("lab") or "").strip()[:80]
+    if not lab:
+        return jsonify(ok=False, error="اكتب أو اختر اسم المختبر"), 400
+    row = db.execute("SELECT id FROM partner_labs WHERE name=?", (lab,)).fetchone()
+    if not row:
+        db.execute("INSERT INTO partner_labs (name) VALUES (?)", (lab,))
+        row = db.execute("SELECT id FROM partner_labs WHERE name=?", (lab,)).fetchone()
+    lid = row["id"]
+    added = changed = same = 0
+    seen = set()
+    for it in (p.get("rows") or [])[:800]:
+        try:
+            tid = int(it.get("tid"))
+        except (TypeError, ValueError):
+            continue
+        cost = _pl_parse_cost(it.get("cost"))
+        if cost is None or not db.execute("SELECT 1 FROM test_definitions WHERE id=?", (tid,)).fetchone():
+            continue
+        seen.add(tid)
+        old = db.execute("SELECT cost FROM partner_lab_prices WHERE lab_id=? AND test_definition_id=?", (lid, tid)).fetchone()
+        if old is None:
+            added += 1
+        elif abs((old["cost"] or 0) - cost) > 1e-9:
+            changed += 1
+        else:
+            same += 1
+        db.execute("INSERT INTO partner_lab_prices (lab_id, test_definition_id, cost) VALUES (?,?,?) "
+                   "ON CONFLICT(lab_id, test_definition_id) DO UPDATE SET cost=excluded.cost", (lid, tid, cost))
+    removed = 0
+    if p.get("replace_all") and seen:
+        ids = [r["id"] for r in db.execute("SELECT id, test_definition_id AS t FROM partner_lab_prices WHERE lab_id=?", (lid,)).fetchall()
+               if r["t"] not in seen]
+        for i in ids:
+            db.execute("DELETE FROM partner_lab_prices WHERE id=?", (i,))
+        removed = len(ids)
+    db.commit()
+    synced = False
+    try:
+        import ledger_sync as _ls
+        synced = bool(_ls.push_lab_costs(db))
+    except Exception:
+        synced = False
+    return jsonify(ok=True, added=added, changed=changed, same=same, removed=removed, synced=synced)
+
+
+_PL_IMPORT_HTML = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رفع قائمة كلف مختبر</title><style>
+body{font-family:Tahoma,Arial;background:#F1F5F9;margin:0;padding:14px;color:#0F172A}.c{background:#fff;border:1px solid #CBD5E1;border-radius:12px;padding:14px;max-width:980px;margin:0 auto 12px}
+h2{margin:0 0 8px}input,select,textarea{padding:8px;border:1px solid #CBD5E1;border-radius:8px;font:inherit}button{background:#205072;color:#fff;border:0;border-radius:8px;padding:9px 14px;font:700 13px Tahoma;cursor:pointer}
+button.s{background:#E2E8F0;color:#0F172A}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #E2E8F0;padding:5px 7px;font-size:13px;text-align:right}th{background:#205072;color:#fff}
+.r{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.ok{color:#15803D;font-weight:700}.er{color:#B91C1C;font-weight:700}.w{background:#FEF9C3}.bad{background:#FEE2E2}small{color:#64748B}</style></head><body>
+<div class="c"><h2>📥 رفع قائمة كلف مختبر شريك</h2>
+<small>القائمة التي يرسلها المختبر الآخر (كم يكلّفكم كل تحليل). ارفعها مرة ثانية متى تغيّرت الأسعار فتتحدّث الكلف المحفوظة وتُرحَّل تلقائيًا لسجل المرضى.</small>
+<div class="r"><label>المختبر: <input id="lab" list="labs" placeholder="اختر أو اكتب اسم مختبر جديد" style="min-width:260px"></label><datalist id="labs"></datalist></div>
+<div class="r"><button onclick="document.getElementById('fi').click()">📎 ملف Excel / CSV / نص</button><button onclick="document.getElementById('im').click()">📷 صورة / لقطة شاشة (ذكاء صناعي)</button>
+<input type="file" id="fi" accept=".xlsx,.xlsm,.csv,.txt,.tsv" style="display:none"><input type="file" id="im" accept="image/*" style="display:none"></div>
+<textarea id="tx" rows="5" style="width:100%;box-sizing:border-box" placeholder="أو الصق القائمة هنا: اسم التحليل ثم الكلفة بكل سطر&#10;CBC 3000&#10;TSH 7500"></textarea>
+<div class="r"><button onclick="fromText()">قراءة النص</button><span id="msg"></span></div></div>
+<div class="c" id="rv" style="display:none"><h2>مراجعة قبل الحفظ</h2><small>صحّح التحليل أو الكلفة. الصفوف الحمراء بلا مطابقة ولن تُحفظ حتى تختار لها تحليلًا (أو تتركها).</small>
+<table><thead><tr><th>الاسم بالقائمة</th><th>التحليل عندنا</th><th>الكلفة</th><th>الحالة</th><th></th></tr></thead><tbody id="tb"></tbody></table>
+<div class="r"><label><input type="checkbox" id="rep"> احذف تحاليل هذا المختبر غير الموجودة بالقائمة الجديدة</label></div>
+<div class="r"><button onclick="save()">💾 حفظ وترحيل لسجل المرضى</button><span id="sm"></span></div></div>
+<datalist id="tl"></datalist>
+<script>
+var D=__DATA__,rows=[],$=function(i){return document.getElementById(i);};
+D.labs.forEach(function(l){var o=document.createElement('option');o.value=l;$('labs').appendChild(o);});
+D.tests.forEach(function(t){var o=document.createElement('option');o.value=t.n+(t.c?' ['+t.c+']':'');$('tl').appendChild(o);});
+function msg(t,c){$('msg').className=c||'';$('msg').textContent=t;}
+function show(rs){rows=rs;$('rv').style.display='';draw();}
+function draw(){var h='';rows.forEach(function(r,i){var cl=r.tid?(r.conf<1?'w':''):'bad';
+ h+='<tr class="'+cl+'"><td>'+esc(r.name)+'</td><td><input list="tl" value="'+esc(r.tid?r.tname:'')+'" data-i="'+i+'" onchange="pick(this)" style="width:100%;box-sizing:border-box" placeholder="اختر تحليل"></td>'+
+ '<td><input type="number" step="any" min="0" value="'+(r.cost==null?'':r.cost)+'" style="width:100px" onchange="rows['+i+'].cost=this.value"></td><td>'+(r.tid?(r.conf<1?'تطابق تقريبي':'✔'):'غير مطابق')+'</td>'+
+ '<td><button class="s" onclick="rows.splice('+i+',1);draw()">✕</button></td></tr>';});$('tb').innerHTML=h;}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function pick(el){var v=el.value.trim().toLowerCase(),r=rows[el.dataset.i],f=null;D.tests.forEach(function(t){if(!f&&((t.n+(t.c?' ['+t.c+']':'')).toLowerCase()===v||t.n.toLowerCase()===v||(t.c&&t.c.toLowerCase()===v)))f=t;});
+ if(f){r.tid=f.id;r.tname=f.n;r.conf=1;}else{r.tid=null;r.tname='';}draw();}
+function post(u,b){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json();});}
+function fromText(){var t=$('tx').value;if(!t.trim()){msg('الصق نصًا أولاً','er');return;}msg('جاري القراءة…');post('/api/partner-labs/parse',{text:t}).then(done).catch(function(){msg('تعذّر الاتصال','er');});}
+function done(d){if(!d.ok){msg(d.error||'فشل','er');return;}msg('تمت قراءة '+d.rows.length+' سطر','ok');show(d.rows);}
+$('fi').onchange=function(){var f=this.files[0];if(!f)return;msg('جاري القراءة…');var fd=new FormData();fd.append('file',f);fetch('/api/partner-labs/parse',{method:'POST',credentials:'same-origin',body:fd}).then(function(r){return r.json();}).then(done).catch(function(){msg('تعذّر الاتصال','er');});this.value='';};
+$('im').onchange=function(){var f=this.files[0];if(!f)return;msg('الذكاء الصناعي يقرأ القائمة…');var self=this;
+ var im=new Image(),u=URL.createObjectURL(f);im.onload=function(){var k=Math.min(1,2000/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  var b64=c.toDataURL('image/jpeg',.85).split(',')[1];post('/ai/api/extract-prices',{image:b64,mime:'image/jpeg'}).then(done).catch(function(){msg('تعذّر الاتصال','er');});};
+ im.onerror=function(){msg('تعذّرت قراءة الصورة','er');};im.src=u;self.value='';};
+function save(){var lab=$('lab').value.trim();if(!lab){$('sm').className='er';$('sm').textContent='اختر/اكتب اسم المختبر';return;}
+ var items=rows.filter(function(r){return r.tid&&r.cost!==''&&r.cost!=null;}).map(function(r){return {tid:r.tid,cost:r.cost};});if(!items.length){$('sm').className='er';$('sm').textContent='لا توجد صفوف مطابقة للحفظ';return;}
+ var sk=rows.length-items.length;if(sk&&!confirm(sk+' صف غير مطابق لن يُحفظ. متابعة؟'))return;
+ $('sm').className='';$('sm').textContent='جاري الحفظ…';post('/api/partner-labs/save-prices',{lab:lab,rows:items,replace_all:$('rep').checked}).then(function(d){
+  if(!d.ok){$('sm').className='er';$('sm').textContent=d.error||'فشل';return;}
+  $('sm').className='ok';$('sm').textContent='✅ جديد '+d.added+' · تغيّر '+d.changed+' · بدون تغيير '+d.same+(d.removed?' · محذوف '+d.removed:'')+(d.synced?' · رُحّل لسجل المرضى':' · (الترحيل لسجل المرضى يتم بالمزامنة القادمة)');}).catch(function(){$('sm').className='er';$('sm').textContent='تعذّر الاتصال';});}
+</script></body></html>"""
 
 
 @app.route("/master/lab-prices", methods=["GET", "POST"])
@@ -7580,6 +7835,7 @@ def period_breakdown(db, group_len, base_where, base_params):
 
 
 _COMMON_TEST_ABBR = [
+    ("hb.electrophoresis", "Hb.elec"), ("hb electrophoresis", "Hb.elec"), ("hemoglobin electrophoresis", "Hb.elec"),
     ("general urine", "GUE"), ("urine general", "GUE"), ("general stool", "GSE"), ("stool general", "GSE"),
     ("seminal fluid", "SFA"), ("semen", "SFA"), ("complete blood count", "CBC"), ("full blood count", "CBC"),
     ("fasting blood sugar", "FBS"), ("fasting blood glucose", "FBS"), ("random blood sugar", "RBS"),
@@ -8011,6 +8267,13 @@ def api_ot_media(order_test_id):
         os.makedirs(out_dir, exist_ok=True)
         fname = f"ot{order_test_id}_{_uuid.uuid4().hex[:10]}.png"
         try:
+            try:    # v207: نسخة الأصل (بدون تنظيف) لقراءة الذكاء الصناعي — التنظيف يخرّب الصور المظلّلة/بخط اليد
+                from PIL import Image as _PI, ImageOps as _PIO
+                _o = _PIO.exif_transpose(_PI.open(tmp.name)).convert("RGB")
+                _o.thumbnail((2400, 2400))
+                _o.save(os.path.join(out_dir, fname[:-4] + ".orig.jpg"), "JPEG", quality=90)
+            except Exception:
+                pass
             lab_media.clean_result_image(tmp.name, os.path.join(out_dir, fname), mode)
         except Exception as exc:
             return jsonify({"ok": False, "error": f"تعذّر معالجة الصورة: {exc}"}), 400
@@ -19159,10 +19422,11 @@ draw();
 
 
 _V91_CARD_BTN = ("<script>(function(){var m=location.pathname.match(/^\\/patient-card\\/(\\d+)$/);if(!m||document.getElementById('lisFwdBtn'))return;"
-                 "var b=document.createElement('a');b.id='lisFwdBtn';b.href='#';b.textContent='📤 إرسال تحاليل لمختبر آخر';"
-                 "b.style.cssText='position:fixed;bottom:14px;left:14px;z-index:9999;background:#205072;color:#fff;padding:10px 16px;border-radius:10px;font:700 13px Tahoma;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.3)';"
+                 "function mk(){var hs=document.querySelectorAll('h3'),bars=null;for(var i=0;i<hs.length;i++){if((hs[i].textContent||'').indexOf('روابط سريعة')>-1){var c=hs[i].parentNode;bars=c&&c.querySelector('.bars');break;}}"
+                 "if(!bars)return false;var b=document.createElement('a');b.id='lisFwdBtn';b.className='b s';b.href='#';b.textContent='📤 إرسال تحاليل لمختبر آخر';"
                  "b.onclick=function(e){e.preventDefault();window.open('/patient-card/'+m[1]+'/forward-ui','lisFwd','width=820,height=640,resizable=yes,scrollbars=yes');};"
-                 "document.body.appendChild(b);})();</script>")
+                 "bars.insertBefore(b,bars.children[4]||null);return true;}"
+                 "if(!mk()){var t=0,iv=setInterval(function(){if(mk()||++t>20)clearInterval(iv);},300);}})();</script>")
 
 _V91_DESIGNER_JS = ("<script>(function(){function f(){document.querySelectorAll('input[type=password]').forEach(function(i){i.setAttribute('autocomplete','new-password');});"
                     "document.querySelectorAll('form').forEach(function(x){x.setAttribute('autocomplete','off');});}f();setTimeout(f,800);})();</script>")
@@ -20001,6 +20265,9 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
             from PIL import Image
             import io, base64
             path = os.path.join(UPLOAD_DIR, "result_images", row["filename"])
+            _op = path[:-4] + ".orig.jpg"     # v207: الأصل غير المنظَّف إن وُجد
+            if os.path.exists(_op):
+                path = _op
             from PIL import ImageOps
             im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
             im.thumbnail((2000, 2000))      # v180: 1600→2000 لتُقرأ الخطوط الصغيرة بورقة التقرير
@@ -20090,11 +20357,15 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         mime = d.get("mime") if d.get("mime") in ("image/jpeg", "image/png", "image/webp") else "image/jpeg"
         known = [str(x)[:80] for x in (d.get("tests") or [])[:250]]
         prompt = ('You read a photo of one or SEVERAL handwritten/printed physician request papers, prescriptions or sticky notes sent to a medical laboratory in Iraq (Arabic and English, often handwritten). The photo may be rotated. '
-                  'Each separate paper or sticky note is ONE request. Return JSON only: {"requests":[{"patient_name": string or null, "age": number or null, "age_unit": "Y" or "M" or "D" or null, "gender": "M" or "F" or null, "referring_doctor": string or null, "tests": [string], "clinical_notes": string or null, "date": string or null}]}. '
+                  'Each separate paper or sticky note is ONE request. Return JSON only: {"requests":[{"patient_name": string or null, "age": number or null, "age_unit": "Y" or "M" or "D" or null, "gender": "M" or "F" or null, "referring_doctor": string or null, "sample_no": string or null, "tests": [string], "clinical_notes": string or null, "date": string or null}]}. '
                   'patient_name = the patient name exactly as written (keep Arabic as Arabic). age = the number written next to age, age_unit Y for years, M for months, D for days; if only a number is written assume Y. gender from the male/female tick or words; null if unclear. '
                   'tests = ONLY the laboratory tests requested, one string per test, as written (e.g. "CBC", "Retic", "TSH", "Hb electrophoresis", "B.film"). Split lists written on one line into separate items. Do NOT put diagnoses or symptoms in tests; put those in clinical_notes. '
                   'referring_doctor = the requesting doctor shown by a handwritten name, stamp or signature; IGNORE the printed letterhead/logo of the laboratory itself. '
                   'Do NOT expand, translate or rename abbreviations: write every test exactly as it appears on the paper (for example "TFT", "LFT", "RFT", "S.iron", "Viral screen", "TORCH", "Lipid profile", "Coag study", "GOT", "TSB"). Keep a panel name as ONE item (do not list its members). If several abbreviations are written run together without spaces or commas, split them into separate items. '
+                  'IMPORTANT: the image may be a SCREENSHOT from WhatsApp/Telegram/a gallery or camera app. Ignore ALL app interface: status bar, clock, battery, signal, the sender/contact name and timestamp in the top bar (for example a name with "yesterday 9:54 PM"), buttons and icons. '
+                  'That sender/contact name is NOT the patient and NOT the doctor. The patient name and doctor are ONLY what is handwritten/printed ON the paper itself. The paper may be rotated 90 or 180 degrees: read it as rotated. '
+                  'A number written inside a circle or in brackets on the paper (like (3) or a circled 3) is the patient\'s own serial number: return it as sample_no (digits only), never as age or part of the name. Age is the number followed by yr/y/year/سنة. '
+                  'referring_doctor must come from the paper only; if no doctor is written on the paper use null. '
                   'Never guess: use null / empty list when something is not legible. A paper with only tests and no name still counts as one request with patient_name null. '
                   'Known test names/abbreviations in this laboratory (only to help read handwriting, do not add tests that are not written): ' + json.dumps(known))
         try:
@@ -20119,12 +20390,51 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
                         "age_unit": r.get("age_unit") if r.get("age_unit") in ("Y", "M", "D") else None,
                         "gender": r.get("gender") if r.get("gender") in ("M", "F") else None,
                         "referring_doctor": str(r.get("referring_doctor") or "").strip()[:80] or None,
+                        "sample_no": (re.sub(r"\D", "", str(r.get("sample_no") or ""))[:6] or None),
                         "tests": [str(t).strip()[:60] for t in (r.get("tests") or []) if str(t).strip()][:60],
                         "clinical_notes": str(r.get("clinical_notes") or "").strip()[:300] or None,
                         "date": str(r.get("date") or "").strip()[:30] or None})
         if not out:
             return jsonify(ok=False, error="ما قدرت أقرأ طلباً واضحاً من هذه الصورة. جرّب صورة أوضح أو أدخله يدوياً.")
         return jsonify(ok=True, requests=out)
+
+    @bp.route("/ai/api/extract-prices", methods=["POST"])
+    def ai_extract_prices():
+        """v206: يقرأ قائمة أسعار/كلف مختبر شريك من صورة ويرجّع صفوف للمراجعة — ما يحفظ شي."""
+        if not session.get("user_id"):
+            return jsonify(ok=False, error="سجّل الدخول أولاً."), 401
+        cfg = _cfg()
+        if not cfg["enabled"]:
+            return jsonify(ok=False, error="المساعد متوقف من الإعدادات."), 403
+        if not cfg["key"] and not cfg.get("vkey"):
+            return jsonify(ok=False, error="أدخل مفتاح الذكاء الصناعي أولاً من إعدادات الذكاء."), 200
+        d = request.get_json(silent=True) or {}
+        img = str(d.get("image") or "")
+        if not img or len(img) > 7000000:
+            return jsonify(ok=False, error="الصورة فارغة أو كبيرة جداً."), 400
+        mime = d.get("mime") if d.get("mime") in ("image/jpeg", "image/png", "image/webp") else "image/jpeg"
+        prompt = ('You read a photo/screenshot of a PRICE LIST sent by a medical laboratory (Arabic/English). Ignore app UI, headers, phone numbers and logos. '
+                  'Return JSON only: {"rows":[{"name": test name exactly as written, "cost": number}]}. One row per test with its price. '
+                  'cost is the price in the list as a plain number (remove thousands separators and currency words). If two price columns exist, use the one that is the price charged to the sending laboratory (the single/main price column). '
+                  'Skip rows without a price. Never invent rows or numbers.')
+        try:
+            txt = _call_ai_vision(cfg, prompt, img, mime)
+        except _AIErr as e:
+            return jsonify(ok=False, error=str(e))
+        m = re.search(r"\{.*\}", txt, re.S)
+        try:
+            data = json.loads(m.group(0)) if m else {}
+        except Exception:
+            data = {}
+        rows = []
+        for r in (data.get("rows") or [])[:600]:
+            if isinstance(r, dict) and r.get("name"):
+                c = _pl_parse_cost(r.get("cost"))
+                if c is not None:
+                    rows.append({"name": str(r["name"]).strip()[:120], "cost": c})
+        if not rows:
+            return jsonify(ok=False, error="ما قدرت أقرأ أسعاراً واضحة من الصورة. جرّب صورة أوضح أو ملف Excel.")
+        return jsonify(ok=True, rows=_pl_match_rows(get_db(), rows))
 
     @bp.route("/ai/api/extract-culture", methods=["POST"])
     def ai_extract_culture():
