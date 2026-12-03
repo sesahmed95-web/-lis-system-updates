@@ -159,8 +159,7 @@
   .rs-r3-table tr.rs-r3-prev td { background: #F8FAFC; font-size: .85em; text-align: left; padding-top: 1px; padding-bottom: 1px; border-bottom: none; }
 
   /* ---------- الملاحظات (تظهر فقط بعد كتابتها + تفعيل "إظهار") ---------- */
-  .rs-note { margin: 4px 0 2px 0; padding: 4px 8px; border-inline-start: 3px solid var(--rs-prev);
-    background: #F8FAFC; font-size: .9em; color: #1F2937; white-space: pre-wrap; text-align: start; }
+  .rs-note { margin: 2px 0 2px 0; padding: 0 2px; font-size: .78em; font-style: italic; color: #555; line-height: 1.45; white-space: pre-wrap; text-align: start; }  /* v193: ملاحظة التحليل بنمط A (صغيرة رمادية تحت المدى، اختيارية، أسطر متعددة) */
   .rs-note[data-show="0"], .rs-note.rs-off { display: none; }
   .rs-note .rs-note-label { font-weight: 700; color: #334155; margin-inline-end: 4px; }
   .rs-note-edit { margin: 2px 0; }
@@ -226,6 +225,7 @@
       '<textarea dir="auto" placeholder="اكتب الملاحظة / التعليق هنا…"></textarea>' +
       '<div style="margin-top:6px;"><input type="text" list="rsNoteLabels" placeholder="العنوان (اختياري) — مثل Note أو Comment، أو اتركه فاضي بلا عنوان" dir="auto">' +
       '<datalist id="rsNoteLabels"><option value="Note"><option value="Comment"><option value="Remark"><option value="Interpretation"></datalist></div>' +
+      '<div style="margin-top:6px;"><button type="button" class="rs-preset" style="font-size:11px;padding:2px 8px;border:1px dashed #94A3B8;border-radius:6px;background:#fff;cursor:pointer;">إدراج: This test done by Roche Pure</button></div>' +
       '<div class="rs-note-actions"><label style="display:flex;gap:4px;align-items:center;"><input type="checkbox" class="rs-show"> إظهار الملاحظة بالتقرير</label>' +
       '<button type="button" class="rs-save">حفظ</button><button type="button" class="rs-cancel">إلغاء</button>' +
       '<button type="button" class="rs-del" style="color:#B91C1C;">حذف</button></div>';
@@ -234,6 +234,7 @@
     f.querySelector('.rs-show').checked = btn.getAttribute('data-show') === '1';
     btn.parentNode.appendChild(f);
     f.querySelector('.rs-cancel').onclick = function () { f.remove(); };
+    f.querySelector('.rs-preset').onclick = function () { var ta = f.querySelector('textarea'); ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n' : '') + 'This test done by Roche Pure'; f.querySelector('.rs-show').checked = true; };
     function send(del) {
       var body = {
         visit_id: VISIT, key: wrap.getAttribute('data-rs-key'),

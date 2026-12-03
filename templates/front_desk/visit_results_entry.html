@@ -2417,6 +2417,8 @@ window.lisRs = (function () {
         if (!d.ok) { msg(d.error || 'فشلت القراءة', true); return; }
         if (d.name_match === false && !confirm('⚠️ الاسم على شاشة الجهاز (' + d.device_name + ') لا يطابق اسم المريض (' + d.expected_name + ').\nقد تكون الصورة لمريض آخر. تعبئة القيم رغم ذلك؟')) { msg('أُلغيت التعبئة: اسم الصورة لا يطابق المريض.', true); return; }
         var n = 0;
+        function _fillVals(vals) {
+        d.values = vals;
         Object.keys(d.values).forEach(function (pid) {
           var el = document.querySelector('[name="ot' + id + '_param_' + pid + '"]');
           if (el && !el.value) {
@@ -2425,6 +2427,8 @@ window.lisRs = (function () {
           }
         });
         msg('عُبّئت ' + n + ' قيمة. ' + (d.name_match === true ? '✓ اسم المريض على الصورة مطابق (' + d.device_name + '). ' : (d.device_name ? 'الاسم على الصورة: ' + d.device_name + '. ' : '')) + 'راجعها ثم اضغط Save.');
+        }
+        return (window.__aiSymResolve ? window.__aiSymResolve(d.values) : Promise.resolve(d.values)).then(_fillVals);
       }).catch(function () { msg('تعذر الاتصال بالبرنامج', true); });
     };
     load();
@@ -2433,6 +2437,36 @@ window.lisRs = (function () {
 })();
 </script>
 
+<script>
+/* v193: رموز الطبيب الفاحص غير المعروفة بقراءة الصور: يسأل المستخدم عن معناها ويحفظها فيفهمها البرنامج لاحقاً */
+window.__aiSymResolve = function (values) {
+  var keys = Object.keys(values || {}), asked = {}, chain = Promise.resolve();
+  keys.forEach(function (pid) {
+    var v = String(values[pid] == null ? '' : values[pid]);
+    var re = /\[\?([^\]]{1,60})\]/g, m, shapes = [];
+    while ((m = re.exec(v))) shapes.push(m[1]);
+    shapes.forEach(function (sh) {
+      chain = chain.then(function () {
+        if (sh in asked) return;
+        var ans = window.prompt('رمز غير معروف بتقرير الطبيب: ' + sh + '\n\nشنو يقصد به؟ (اكتب المصطلح؛ اتركه فاضياً لحذفه)');
+        asked[sh] = ans ? String(ans).trim() : '';
+        if (!asked[sh]) return;
+        return fetch('/ai/api/symbols', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ shape: sh, meaning: asked[sh] }) }).catch(function () {});
+      });
+    });
+  });
+  return chain.then(function () {
+    var out = {};
+    keys.forEach(function (pid) {
+      var v = String(values[pid] == null ? '' : values[pid]);
+      Object.keys(asked).forEach(function (sh) { v = v.split('[?' + sh + ']').join(asked[sh]); });
+      out[pid] = v.replace(/\[\?[^\]]*\]/g, '').replace(/[ \t]{2,}/g, ' ').trim();
+    });
+    return out;
+  });
+};
+</script>
 <script>
 /* ===== 🧫 محرر الزرع والحساسية (Culture & Sensitivity) — يظهر فقط لتحليل CULTURE ===== */
 (function () {

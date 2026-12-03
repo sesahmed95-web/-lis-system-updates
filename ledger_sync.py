@@ -1791,9 +1791,9 @@ _DR = {"t": 0.0, "ok": 0, "fail": 0, "err": ""}
 def _draft_style_salt(db):
     """v172: يدخل حجم الخط/نسخة التصميم ببصمة المسودة، حتى المسودات القديمة (بالحجم القديم) تُعاد وتُرسل للسجل."""
     try:
-        return "-s%s.%s.d172u188" % (_get(db, "pdf_font_name", "14"), _get(db, "pdf_font_result", "15"))
+        return "-s%s.%s.d172u189" % (_get(db, "pdf_font_name", "14"), _get(db, "pdf_font_result", "15"))
     except Exception:
-        return "-d172u188"
+        return "-d172u189"
 
 
 def drafts_push(db, force=False):

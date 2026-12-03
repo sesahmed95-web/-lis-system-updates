@@ -837,6 +837,7 @@
     const AL = { hbs:'HBsAg', hbsag:'HBsAg', hcv:'HCV', hiv:'HIV', prog:'Progesterone', urea:'Urea', bun:'Urea', creat:'Creatinine', rbs:'Random', fbs:'Fasting',
       e2:'Estradiol', prl:'Prolactin', ua:'Uric', tibc:'TotalIronBinding', t3:'T3', t4:'T4', ft3:'FT3', ft4:'FT4', fsh:'FSH', lh:'LH', sfa:'Semen', retic:'Retic', bf:'BF', gue:'GUE', gse:'GSE',
       crp:'CRP', esr:'ESR', hba1c:'HbA1c', ferritin:'Ferritin', vitd:'VitaminD', b12:'B12', ldh:'LDH',
+      hbelectrophoresis:['HBELECTROPHORESIS','HEMOGLOBINELECTROPHORESIS','HBELECTRO','ELECTROPHORESIS','HPLC'], electrophoresis:['HBELECTROPHORESIS','ELECTROPHORESIS','HBELECTRO'], hbelectro:['HBELECTROPHORESIS','ELECTROPHORESIS','HBELECTRO'], hbe:['HBELECTROPHORESIS','ELECTROPHORESIS'],
       alt:['SGPT','ALT','Alanine'], ast:['SGOT','AST','Aspartate'], gpt:['SGPT','ALT','Alanine','GPT'], got:['SGOT','AST','Aspartate','GOT'], sgpt:['SGPT','ALT','Alanine'], sgot:['SGOT','AST','Aspartate'],
       tsb:['TSB','TotalBilirubin','TotalSerumBilirubin','SerumBilirubin','BilirubinTotal','Bilirubin'], tbil:['TSB','TotalBilirubin','Bilirubin'], bil:['Bilirubin','TotalBilirubin','TSB'], dbil:['DirectBilirubin','BilirubinDirect'],
       alp:['ALP','Alk','Alkaline'], ggt:'GGT', hb:['Hemoglobin','Hb'], hct:'PCV', plt:'Platelet', tg:'Triglyceride', chol:'Cholesterol', hdl:'HDL', ldl:'LDL', vldl:'VLDL' };
@@ -924,6 +925,9 @@
     const toks = [], unk = []; let cur = '';
     seq.forEach(function (x) { if (x.k) { if (cur) { unk.push(cur); cur = ''; } toks.push(x.k); } else cur += x.ch; });
     if (cur) unk.push(cur);
+    // v189: لا نقبل تقطيعاً يترك أغلب الحروف مجهولة (مثل electrophoresis ← ele + CT + rophoresis): الكلمة تبقى كاملة ومجهولة ليُقترح لها اسم
+    const kl = toks.reduce(function (a, k) { return a + k.length; }, 0), ul = unk.reduce(function (a, u) { return a + u.length; }, 0);
+    if (unk.length && toks.length && kl < ul) return { toks: [], unknown: [str] };
     return { toks: toks, unknown: unk };
   }
   function nvUnkLabel(u) {

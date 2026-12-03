@@ -644,6 +644,32 @@ def parse_range_tiers(text):
     return tiers
 
 
+def _v189_range_text(pname, rng):
+    """v189: نص Normal Range بنفس أسلوب شهادات المختبرات المرجعية:
+    - حد أدنى صفر/غير موجود مع حد أعلى → «Up to 50» (GOT/GPT/TSB...)
+    - HbA1c بلا نص مدى مخصّص → ثلاث حالات (Non-Diabetic / Pre-Diabetic / Diabetic)
+    - غير ذلك كما كان."""
+    if not rng:
+        return ""
+    if rng["range_text"]:
+        return normalize_range_text(rng["range_text"])
+    lo, hi = rng["low"], rng["high"]
+    if re.search(r"hba1c|\ba1c\b|glycat", str(pname or ""), re.I) and not (lo is not None and hi is not None and float(hi) > 20):
+        return "Non - Diabetic up to: 5.70\nPre - Diabetic: 5.70 - 6.40\nDiabetic: >= 6.5"
+    try:
+        if hi is not None and (lo is None or float(lo) == 0):
+            return "Up to " + _fmt_range_num(hi)
+    except (TypeError, ValueError):
+        pass
+    if lo is not None and hi is not None:
+        return f"{lo} - {hi}"
+    if lo is not None:
+        return f"> {lo}"
+    if hi is not None:
+        return f"< {hi}"
+    return ""
+
+
 def _fmt_range_num(n):
     """يشيل .0 الزايدة من الأرقام الصحيحة بس يبقي الكسور كما هي (15 مو 15.0،
     بس 4.8 تضل 4.8) — يُستخدم فقط لبناء نص range_text من قيم رقمية."""
@@ -2852,7 +2878,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v188", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v190", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -11182,16 +11208,7 @@ def _print_report_impl_v79(order_test_id):
         for rd in row_defs:
             pname = rd.get("param_name", "")
             rng = ranges.get(pname)
-            normal_range = ""
-            if rng:
-                if rng["range_text"]:
-                    normal_range = rng["range_text"]
-                elif rng["low"] is not None and rng["high"] is not None:
-                    normal_range = f"{rng['low']} - {rng['high']}"
-                elif rng["low"] is not None:
-                    normal_range = f"> {rng['low']}"
-                elif rng["high"] is not None:
-                    normal_range = f"< {rng['high']}"
+            normal_range = _v189_range_text(pname, rng)
             result_val = params.get(pname, "")
             res_row = results_by_name.get(pname)
             flag_val = res_row["flag"] if res_row else None
@@ -11208,7 +11225,7 @@ def _print_report_impl_v79(order_test_id):
             if rng and rng["range_text"]:
                 range_tiers = parse_range_tiers(rng["range_text"])
             elif normal_range:
-                range_tiers = [{"label": None, "value": normal_range}]
+                range_tiers = parse_range_tiers(normal_range) if "\n" in normal_range else [{"label": None, "value": normal_range}]
             else:
                 range_tiers = []
 
@@ -16914,7 +16931,7 @@ def _portal_make_pdf(visit_id):
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u188"
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u189"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit
@@ -17547,6 +17564,133 @@ def api_pc_add_test(visit_id):
 
 
 # ============================== v81: بطاقة المريض (بحث فوري + نافذة بلا مسطرة) ==============================
+def _sym_tbl():
+    db = get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS ai_symbol_glossary (id INTEGER PRIMARY KEY AUTOINCREMENT, shape TEXT UNIQUE, meaning TEXT)")
+    return db
+
+
+def _sym_gloss_prompt():
+    """v193: رموز علّمها المستخدم سابقاً (وصف الشكل ← المعنى) تُرسل للذكاء ليكتب المعنى مباشرة."""
+    try:
+        rows = _sym_tbl().execute("SELECT shape, meaning FROM ai_symbol_glossary ORDER BY id DESC LIMIT 60").fetchall()
+    except Exception:
+        return ""
+    if not rows:
+        return ""
+    return "رموز علّمها المختبر (إذا ظهر رمز بهذا الشكل اكتب المعنى مباشرة): " + "؛ ".join(
+        "«%s» = «%s»" % (r_["shape"], r_["meaning"]) for r_ in rows) + ". "
+
+
+@app.route("/ai/api/symbols", methods=["GET", "POST"])
+@login_required
+def ai_symbols():
+    db = _sym_tbl()
+    if request.method == "GET":
+        return jsonify(ok=True, symbols=[dict(r_) for r_ in db.execute("SELECT shape, meaning FROM ai_symbol_glossary ORDER BY id").fetchall()])
+    d = request.get_json(silent=True) or {}
+    shape = str(d.get("shape") or "").strip()[:80]
+    meaning = str(d.get("meaning") or "").strip()[:200]
+    if not shape or not meaning:
+        return jsonify(ok=False, error="الرمز أو معناه فارغ"), 400
+    db.execute("INSERT INTO ai_symbol_glossary (shape, meaning) VALUES (?, ?) ON CONFLICT(shape) DO UPDATE SET meaning=excluded.meaning", (shape, meaning))
+    db.commit()
+    return jsonify(ok=True)
+
+
+def _expand_abbr(t, field=""):
+    """v193: رموز/اختصارات الطبيب الفاحص: N / N.N / N.C,N.C = Normochromic normocytic ، W = Within normal limits ،
+    ✓ أو NORMAL = جملة المختبر الطبيعية للحقل، APC = Anisopoikilocytosis، لا أسهم ↑↓ بحقول RBC/WBC/PLT،
+    وبحقل Conclusion أي سهم بأول الجملة يصير «→ »."""
+    x = str(t)
+    st = x.strip()
+    if re.fullmatch(r"(?:[✓✔√]|NORMAL)\.?", st, re.I):
+        return NORMAL_CLICHE_TEXT.get(str(field), "") or "Within normal limits"
+    if re.fullmatch(r"N(\.?N)?\.?", st, re.I):
+        return "Normochromic normocytic"
+    if re.fullmatch(r"W\.?", st, re.I):
+        return "Within normal limits"
+    x = re.sub(r"\bN\.?\s*C\s*[,/]\s*N\.?\s*C\b\.?", "Normochromic normocytic", x, flags=re.I)
+    x = re.sub(r"\bAPC\b", "Anisopoikilocytosis", x)
+    if "conclusion" in str(field).lower():
+        x = re.sub(r"^(\s*(?:\d+[.)]\s*)?)[↑↓⬆⬇⇧⇩➔➜➡→]+\s*", r"\1→ ", x, flags=re.M)
+    else:
+        x = re.sub(r"\s*[↑↓⬆⬇⇧⇩]+\s*", " ", x).strip()
+    return x
+
+
+# ====================== v194: منحنى Serum Protein Electrophoresis يُرسم من القيم المكتوبة (بدون صورة) ======================
+_SPE_POS = {"albumin": (88, 8.0), "alpha1": (122, 6.0), "alpha2": (158, 8.5), "beta1": (198, 7.5), "beta2": (222, 6.5), "gamma": (256, 19.0)}
+
+
+def _spe_norm(name):
+    n = str(name or "").lower().replace("α", "alpha").replace("β", "beta").replace("γ", "gamma")
+    n = re.sub(r"[^a-z0-9]", "", n)
+    if n.startswith("alb"):
+        return "albumin"
+    for k in ("alpha1", "alpha2", "beta1", "beta2", "gamma"):
+        if n.startswith(k) or n.endswith(k):
+            return k
+    m = re.match(r"^(alpha|a|beta|b)([12])", n)
+    if m:
+        return ("alpha" if m.group(1) in ("a", "alpha") else "beta") + m.group(2)
+    if n in ("beta", "b"):
+        return "beta"
+    if n.startswith("gamma") or n == "g":
+        return "gamma"
+    return ""
+
+
+def spe_curve_svg(params):
+    """يرسم منحنى الترحيل الكهربائي لبروتين المصل من النسب المكتوبة (Albumin/Alpha1/Alpha2/Beta1/Beta2/Gamma).
+    مساحة كل قمة تتناسب مع نسبتها. يرجّع '' إن لم تتوفر الفراكشنات الكافية."""
+    import math
+    vals = {}
+    for k, v in (params or {}).items():
+        key = _spe_norm(k)
+        if not key:
+            continue
+        try:
+            vals[key] = float(str(v).replace("%", "").replace(",", ".").strip().split()[0])
+        except (ValueError, IndexError):
+            continue
+    if "beta" in vals and "beta1" not in vals and "beta2" not in vals:
+        b = vals.pop("beta")
+        vals["beta1"], vals["beta2"] = b * 0.62, b * 0.38
+    if "albumin" not in vals or len(vals) < 4:
+        return ""
+    W, H, L, B, T, R = 560, 250, 52, 218, 12, 10
+    xs = [i * 0.5 for i in range(0, 601)]
+    ys = []
+    for x in xs:
+        y = 0.0
+        for k, pct in vals.items():
+            mu, sg = _SPE_POS[k]
+            y += pct / (sg * math.sqrt(2 * math.pi)) * math.exp(-0.5 * ((x - mu) / sg) ** 2)
+        y += 0.03 * math.exp(-0.5 * ((x - 62) / 12) ** 2)            # كتف خفيف قبل الألبومين مثل الجهاز
+        ys.append(y)
+    ymax = max(ys) * 1.06 or 1.0
+    px = lambda x: L + (x / 300.0) * (W - L - R)
+    py = lambda y: B - (y / ymax) * (B - T)
+    pts = " ".join("%.1f,%.1f" % (px(x), py(y)) for x, y in zip(xs, ys))
+    area = "M%.1f,%.1f L%s L%.1f,%.1f Z" % (px(0), B, pts.replace(" ", " L"), px(300), B)
+    xt = "".join('<text x="%.1f" y="%d" font-size="8" fill="#333" text-anchor="middle">%d</text>' % (px(x), B + 12, x) for x in range(20, 301, 20))
+    strip = []
+    tot = sum(vals.values()) or 1.0
+    for k, pct in vals.items():
+        mu, sg = _SPE_POS[k]
+        op = min(0.95, 0.25 + 0.75 * pct / max(vals.values()))
+        strip.append('<rect x="%.1f" y="%d" width="%.1f" height="12" rx="5" fill="#2a3fa8" opacity="%.2f" filter="url(#spb)"/>' % (px(mu - sg * 1.6), B + 24, px(sg * 3.2) - L, op))
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" style="width:150mm;max-width:100%%;height:auto" direction="ltr">'
+            '<defs><filter id="spb"><feGaussianBlur stdDeviation="2.2"/></filter></defs>'
+            '<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#000" stroke-width="1"/><line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#000" stroke-width="1"/>'
+            '<path d="%s" fill="#a9c1ee" fill-opacity=".85" stroke="none"/><polyline points="%s" fill="none" stroke="#2b4a9c" stroke-width="1.2"/>'
+            '%s%s</svg>') % (W, H + 8, L, T, L, B, L, B, W - R, B, area, pts, xt, "".join(strip))
+
+
+app.jinja_env.globals["spe_curve"] = spe_curve_svg
+
+
 _V81_PC_JS = ("<script id=\"lis-pc-js\">" + '(function(){\n if(window.__lisPcInit)return; window.__lisPcInit=1;\n var ov=null, fr=null, dd=null, inp=null, seq=0, timer=null, items=[], hi=-1;\n function build(){\n  if(ov)return;\n  ov=document.createElement("div"); ov.id="lisPcOv";\n  ov.style.cssText="position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100000;display:none;align-items:center;justify-content:center;padding:14px;";\n  var box=document.createElement("div");\n  box.style.cssText="width:min(1320px,98vw);height:min(880px,96vh);border-radius:13px;overflow:hidden;background:#fff;box-shadow:0 24px 70px rgba(0,0,0,.45);";\n  fr=document.createElement("iframe"); fr.style.cssText="border:0;width:100%;height:100%;display:block;background:#F1F5F9;";\n  box.appendChild(fr); ov.appendChild(box); document.body.appendChild(ov);\n  ov.addEventListener("mousedown",function(e){ if(e.target===ov) closeCard(); });\n }\n function openCard(id){ build(); fr.src="/patient-card/"+id+"?modal=1"; ov.style.display="flex"; hideDd(); }\n function closeCard(){ if(!ov)return; ov.style.display="none"; fr.src="about:blank"; if(inp){inp.focus();} }\n window.lisOpenPatientCard=openCard;\n window.addEventListener("message",function(e){ if(e.data&&e.data.lisCard==="close") closeCard(); });\n document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&ov&&ov.style.display==="flex") closeCard(); },true);\n function findInput(){\n  var byId=document.getElementById("lisQuickSearchInput"); if(byId) return byId; var a=document.querySelectorAll("input");\n  for(var i=0;i<a.length;i++){ var p=a[i].placeholder||""; if(p.indexOf("باركود")>=0&&p.indexOf("اسم")>=0){ var r=a[i].getBoundingClientRect(); if(r.top<150&&r.width>60) return a[i]; } }\n  return null;\n }\n function hideDd(){ if(dd){dd.style.display="none";} items=[]; hi=-1; }\n function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c];}); }\n function paint(){\n  if(!dd){ dd=document.createElement("div"); dd.id="lisPcDd"; document.body.appendChild(dd); }\n  var r=inp.getBoundingClientRect(), w=Math.max(r.width,440);\n  dd.style.cssText="position:fixed;top:"+(r.bottom+4)+"px;left:"+Math.max(8,Math.min(r.left,window.innerWidth-w-8))+"px;width:"+w+"px;max-height:62vh;overflow:auto;background:#fff;border:1px solid #94A3B8;border-radius:11px;box-shadow:0 12px 36px rgba(0,0,0,.28);z-index:99999;direction:rtl;font:13px Tahoma,Arial,sans-serif;display:block;";\n  if(!items.length){ dd.innerHTML="<div style=\\"padding:12px;color:#64748B\\">ما لكيت مريض بهذا الاسم/الرقم</div>"; return; }\n  dd.innerHTML=items.map(function(x,i){\n   return "<div data-i=\\""+i+"\\" style=\\"padding:8px 12px;cursor:pointer;border-bottom:1px solid #EEF2F6;"+(i===hi?"background:#E0F2FE;":"")+"\\"><b style=\\"color:#205072\\">"+esc(x.name)+"</b> <span style=\\"color:#475569\\">#"+esc(x.reg)+" · "+esc(x.age||"")+" "+esc(x.unit||"")+" · "+esc(x.date)+"</span>"+(x.tests?"<div style=\\"font-size:11.5px;color:#64748B;margin-top:2px\\">"+esc(x.tests)+"</div>":"")+"</div>";\n  }).join("");\n  Array.prototype.forEach.call(dd.children,function(el){ el.onmousedown=function(e){ e.preventDefault(); openCard(items[+el.dataset.i].visit_id); }; });\n }\n function search(q){\n  var my=++seq;\n  fetch("/api/pc/search?q="+encodeURIComponent(q)).then(function(r){return r.json();}).then(function(d){ if(my!==seq)return; items=d.items||[]; hi=items.length?0:-1; paint(); }).catch(function(){ if(my!==seq)return; items=[]; paint(); if(dd){ dd.innerHTML="<div style=padding:12px;color:#B91C1C>تعذّر البحث — أعد المحاولة، وإذا تكرر راجع error_log.txt</div>"; } });\n }\n function attach(){\n  inp=findInput(); if(!inp){ if((window.__lisPcTry=(window.__lisPcTry||0)+1)<20) setTimeout(attach,500); return; }\n  ["input","keyup"].forEach(function(ev){\n   document.addEventListener(ev,function(e){\n    if(e.target!==inp) return;\n    e.stopImmediatePropagation();\n    if(ev==="keyup"&&(e.key==="Enter"||e.key==="ArrowDown"||e.key==="ArrowUp"||e.key==="Escape")) return;\n    var q=inp.value.trim();\n    clearTimeout(timer);\n    if(q.length<2){ hideDd(); return; }\n    timer=setTimeout(function(){ search(q); },170);\n   },true);\n  });\n  document.addEventListener("keydown",function(e){\n   if(e.target!==inp) return;\n   if(e.key==="Enter"){ e.preventDefault(); e.stopImmediatePropagation(); if(items.length) openCard(items[Math.max(hi,0)].visit_id); else if(inp.value.trim().length>=2) search(inp.value.trim()); }\n   else if(e.key==="ArrowDown"||e.key==="ArrowUp"){ if(!items.length) return; e.preventDefault(); e.stopImmediatePropagation(); hi=(hi+(e.key==="ArrowDown"?1:-1)+items.length)%items.length; paint(); }\n   else if(e.key==="Escape"){ hideDd(); }\n   else { e.stopImmediatePropagation(); }\n  },true);\n  document.addEventListener("mousedown",function(e){ if(dd&&e.target!==inp&&!dd.contains(e.target)) hideDd(); });\n  inp.setAttribute("title","اكتب اسم المريض أو رقمه أو الباركود — تظهر بطاقة المريض فورًا");\n }\n if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",attach); else attach();\n})();' + "</script>")
 
 
@@ -19636,6 +19780,7 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
                        "(مثلاً سطر «RBC: hypochromic microcytic with anisocytosis» ← قيمة RBC_desc هي «hypochromic microcytic with anisocytosis»؛ "
                        "وسطر WBC ← WBC_desc، وسطر Platelets ← Platelets_desc). "
                        "حقل Conclusion: انسخ كل نقاطه، نقطة بكل سطر، مفصولة بـ \\n بدون رمز النقطة. ")
+        prompt += 'رموز واختصارات خط الطبيب الفاحص (وسّعها بالحقول النصية واكتب المصطلح كاملاً دائماً): «N» وحدها أو «N.N» أو «N.C,N.C» = «Normochromic normocytic»؛ «W» وحدها = «Within normal limits»؛ علامة ✓ بجانب RBCs/WBCs/PLT = طبيعي (اكتب «NORMAL» كقيمة الحقل فقط وسيُستبدل بجملة المختبر الطبيعية)؛ رمز دائرة وبوسطها نقطة = «Target cells»، رمز يشبه السيجار = «Cigar cells»، رمز يشبه قطرة الماء = «Tear drop cells»؛ وإذا كان أمام الرمز سهم نازل ↓ فهذا معناه «Few» قبل المصطلح (مثل «Few target cells»، «Few cigar cells») ولا تكتب السهم نفسه؛ ممنوع أي سهم ↑ ↓ داخل حقول RBC وWBC وPlatelets (الوصف النصي)؛ الاختصار APC = «Anisopoikilocytosis»، وأحياناً يليه بين قوسين رموز السيجار/القطرة فاكتب: «Anisopoikilocytosis (Cigar cells, Tear drop cells)» (كلمة cells اختيارية)؛ رمز المثلث Δ يبدأ قسم الاستنتاج (Conclusion)، وكل جملة فيه تبدأ بسهم أو برمز من الرموز أعلاه وقد تُرقَّم 1 و2…: اكتب كل جملة بسطر مستقل؛ إن بدأت بسهم فاكتب «→ » (إشارة لليمين) ثم أكمل الجملة، وإن بدأت برمز خلية فحوّله لمصطلحه الكامل؛ أي رمز آخر لا تعرفه ولا يوجد بقائمة الرموز المعلَّمة أدناه: لا تخمّنه، اكتب مكانه «[?وصف قصير لشكل الرمز]» (مثل «[?مربع بداخله خط]»). قد تصلك حتى 5 أوراق للمريض الواحد. ' + _sym_gloss_prompt()
         prompt += ("إذا كانت الحقول نسباً مئوية لفلم دموي (Neutrophils, Lymphocytes, ...) فمجموعها يجب أن يساوي 100 تقريباً: "
                    "إن لم يطابق المجموع 100 فأعد قراءة الأرقام بتمعّن (الأرقام المتشابهة مثل 4/2 و 74/76 تتلخبط بسهولة). "
                    "أرجع JSON فقط بالشكل {\"اسم الحقل\": \"القيمة\"} بنفس أسماء الحقول أعلاه. "
@@ -19677,6 +19822,7 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
                     v = "\n".join(str(x_).strip() for x_ in v if str(x_).strip())
                 tv = str(v if v is not None else "").replace("\r", "").strip()
                 tv = re.sub(r"^(?:[•●\*]|-(?!>))\s*", "", tv, flags=re.M)
+                tv = _expand_abbr(tv, k)   # v192
                 if tv and tv.lower() not in ("null", "none", "n/a", "-"):
                     values[str(pid)] = tv[:2000]
                 continue

@@ -41,6 +41,9 @@
   @media print { .el-c:hover { outline:none; } .el-hint { display:none !important; } }
 </style>
 <div class="report-heading" data-keep="1" style="font-style:italic; text-decoration:underline; direction:ltr;">{% if use_cap and cap %}{{ cap.opts.title_text|default('Hemoglobin Electrophoresis') }}{% else %}{{ (rs.opts.title|default('')) or hb_title(ot['test_name'], hb.source) }}{% endif %}</div>
+{# v194: منحنى SPE يُرسم من القيم المكتوبة بالحقول (بدون صورة) #}
+{% set _spe = spe_curve(params) if spe_curve is defined else '' %}
+{% if _spe and not hb.has_data and not (use_cap and cap) and rs.id != 'image' %}<div class="el-curve">{{ _spe|safe }}</div>{% endif %}
 {% if rs.id == 'image' %}<style>.el-c { font-size:{{ rs.opts.com_font|default(16) }}px !important; }</style>{% endif %}
 
 {% if rs.id == 'image' and (media.images or is_design_preview) %}
