@@ -126,6 +126,14 @@
     var bust = url + (url.indexOf('?') === -1 ? '?' : '&') + '_ts=' + Date.now();
     // نفتح التقرير بنافذة حقيقية (مثل الباركود والفاتورة): الطباعة من داخل iframe لا تشتغل
     // بنافذة Edge بوضع التطبيق. لو المتصفح منع النافذة المنبثقة نرجع للمعاينة داخل الصفحة.
+    // v208: PDF مباشر — الطلب يتم بالخلفية؛ من جهاز السيرفر يفتح ببرنامج الـPDF بدون أي نافذة متصفح
+    if (/\/print\/(combined-panel|full-report)|\/reports\/print\//.test(url)) {
+      lisDirectPdf(bust, title, function () { lisOpenReportWindow(bust, title); });
+      return;
+    }
+    lisOpenReportWindow(bust, title);
+  }
+  function lisOpenReportWindow(bust, title) {
     var w = null;
     if (window.lisPendingWin && !window.lisPendingWin.closed) {
       w = window.lisPendingWin; window.lisPendingWin = null;
@@ -138,6 +146,53 @@
     document.getElementById('reportModalTitle').textContent = title ? ('🖨 ' + title) : '🖨 معاينة الطباعة';
     document.getElementById('reportModalOverlay').style.display = 'flex';
   }
+  function lisDirectPdf(bust, title, fallback) {
+    var u = bust + (bust.indexOf('?') === -1 ? '?' : '&') + 'topdf=1';
+    fetch(u, { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }).then(function (r) {
+      var ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (ct.indexOf('application/json') >= 0) {
+        return r.json().then(function (d) {
+          if (d && d.ok) { try { lisClosePending(); } catch (e) {} lisPrintBar(); } else { fallback(); }
+        });
+      }
+      if (ct.indexOf('application/pdf') >= 0) {            // الطلب من جهاز آخر: نعرض الـPDF نفسه
+        return r.blob().then(function (b) {
+          var bu = URL.createObjectURL(b);
+          if (window.lisPendingWin && !window.lisPendingWin.closed) { window.lisPendingWin.location.href = bu; window.lisPendingWin = null; }
+          else { window.open(bu, '_blank'); }
+        });
+      }
+      fallback();
+    }).catch(function () { fallback(); });
+  }
+  var lisPrintBarT = null;
+  function lisPrintBar() {
+    var b = document.getElementById('lisPrintBar');
+    if (!b) {
+      b = document.createElement('div'); b.id = 'lisPrintBar';
+      b.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:100050;background:#0f766e;color:#fff;padding:10px 16px;border-radius:10px;font:14px Tahoma,Arial,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);direction:rtl';
+      b.innerHTML = '✅ فُتح الـPDF — <b>Enter</b> = طباعة مباشرة على الطابعة · <b>Esc</b> = إغلاق ' +
+        '<button type="button" id="lisPrintBarGo" style="margin-inline-start:8px;padding:3px 10px;border-radius:6px;border:0;cursor:pointer">🖨 طباعة</button>';
+      document.body.appendChild(b);
+      document.getElementById('lisPrintBarGo').onclick = lisPrintBarGo;
+    }
+    b.style.display = 'block';
+    clearTimeout(lisPrintBarT); lisPrintBarT = setTimeout(lisPrintBarHide, 30000);
+  }
+  function lisPrintBarHide() { var b = document.getElementById('lisPrintBar'); if (b) b.style.display = 'none'; }
+  function lisPrintBarGo() {
+    lisPrintBarHide();
+    fetch('/api/print-last-pdf', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (!d.ok) alert(d.message || 'تعذّرت الطباعة المباشرة'); })
+      .catch(function () { alert('تعذّر الاتصال بالسيرفر'); });
+  }
+  window.addEventListener('keydown', function (e) {
+    var b = document.getElementById('lisPrintBar');
+    if (!b || b.style.display === 'none') return;
+    if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); lisPrintBarGo(); }
+    else if (e.key === 'Escape') { lisPrintBarHide(); }
+  }, true);
   function closeReportModal() {
     document.getElementById('reportModalOverlay').style.display = 'none';
     document.getElementById('reportModalFrame').src = 'about:blank';
@@ -659,6 +714,7 @@
       var mode = document.querySelector('input[name=lisCtrlPMode]:checked').value;
       var testId = parseInt(document.getElementById('lisCtrlPTest').value, 10);
       closeDlg();
+      try { localStorage.setItem('lisCtrlEnterMode', mode === 'test' ? 'all' : mode); } catch (e) {}
       if (mode === 'test') { lisPrintOne(testId); }
       else if (mode === 'all') { lisTopPrintBtn(ALL_URL, 'طباعة النتائج المكتملة'); }
       else { lisTopPrintBtn(PANEL_URL, 'اللوحة المجمّعة'); }
@@ -667,6 +723,14 @@
     document.getElementById('lisCtrlPCancel').addEventListener('click', closeDlg);
     ov.addEventListener('click', function (e) { if (e.target === ov) closeDlg(); });
     window.addEventListener('keydown', function (e) {
+      // v208: Ctrl+Enter = طباعة سريعة بآخر نوع استُخدم (الافتراضي: النتائج المكتملة) مباشرة PDF
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
+        e.preventDefault(); e.stopPropagation();
+        if (isOpen()) { go(); return; }
+        var m = 'all'; try { m = localStorage.getItem('lisCtrlEnterMode') || 'all'; } catch (x) {}
+        if (m === 'panel') lisTopPrintBtn(PANEL_URL, 'اللوحة المجمّعة'); else lisTopPrintBtn(ALL_URL, 'طباعة النتائج المكتملة');
+        return;
+      }
       // e.code = مفتاح P الفيزيائي، فيشتغل حتى لو لوحة المفاتيح عربية (e.key يرجع "ح")
       var isP = e.code === 'KeyP' || (e.key && e.key.toLowerCase() === 'p');
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && isP) {

@@ -2878,7 +2878,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v203", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v208", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -2900,7 +2900,9 @@ def print_visit_full_report(visit_id):
             _v86_html_to_pdf(html_content, request.url_root, pdf_path)
             if os.path.exists(pdf_path):
                 if request.args.get("inline") != "1" and _v88_is_local_request():
-                    _v88_launch_pdf(pdf_path)
+                    _v208_open_pdf(pdf_path)
+                    if request.args.get("topdf") == "1":
+                        return jsonify(ok=True, opened=True)
                     return ("<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>PDF</title>"
                             "<body style='font:16px Tahoma,Arial,sans-serif;text-align:center;padding:40px;color:#0f766e'>"
                             "✅ فُتح التقرير ببرنامج الـPDF…<script>setTimeout(function(){try{window.close();}catch(e){}},500);</script></body></html>")
@@ -24081,6 +24083,59 @@ def api_catalog_sync_run():
     set_setting(db, "catalog_pack_applied", catalog_sync.pack_hash(p))
     db.commit()
     return jsonify(ok=True, **r)
+
+
+# ---------------------------------------------------------------- v208: PDF مباشر بدون نافذة متصفح
+_V208_LAST_PDF = {"path": ""}
+
+
+def _v208_open_pdf(path):
+    _V208_LAST_PDF["path"] = path
+    _v88_launch_pdf(path)
+
+
+@app.after_request
+def _v208_topdf(resp):
+    """أي رابط طباعة (اللوحة المجمّعة / تقرير تحليل / التقرير الشامل) مع topdf=1 يتحوّل لـPDF:
+    من جهاز السيرفر يُفتح ببرنامج الـPDF ويرجع JSON، ومن جهاز آخر يرجع ملف PDF نفسه."""
+    try:
+        if request.args.get("topdf") != "1" or request.endpoint not in ("print_combined_panel", "print_report"):
+            return resp
+        if resp.status_code != 200 or "text/html" not in (resp.mimetype or ""):
+            return resp
+        html = resp.get_data(as_text=True)
+        if "<body" not in html.lower() or len(html) < 200:
+            return resp
+        import pdf_export
+        pdf_path = pdf_export.make_temp_pdf_path("rep%s" % (request.view_args or {}).get("order_test_id", (request.view_args or {}).get("visit_id", "")))
+        _v86_html_to_pdf(html, request.url_root, pdf_path)
+        if not os.path.exists(pdf_path):
+            return resp
+        if _v88_is_local_request():
+            _v208_open_pdf(pdf_path)
+            return jsonify(ok=True, opened=True)
+        return send_file(pdf_path, mimetype="application/pdf", as_attachment=False, download_name=os.path.basename(pdf_path))
+    except Exception:
+        _v74_log_exc("v208 topdf failed (fallback to html)")
+        return resp
+
+
+@app.route("/api/print-last-pdf", methods=["POST"])
+@login_required
+def v208_print_last_pdf():
+    """Enter بعد فتح الـPDF = طباعة مباشرة على الطابعة الافتراضية (ويندوز: أمر print للملف)."""
+    path = _V208_LAST_PDF.get("path") or ""
+    if not path or not os.path.exists(path) or not _v88_is_local_request():
+        return jsonify(ok=False, message="لا يوجد ملف مفتوح للطباعة")
+    try:
+        if os.name == "nt":
+            os.startfile(path, "print")          # noqa: S606
+        else:
+            subprocess.Popen(["lp", path])
+        return jsonify(ok=True)
+    except Exception as e:
+        return jsonify(ok=False, message="تعذّرت الطباعة المباشرة: %s — اطبع من برنامج الـPDF (Ctrl+P)" % e)
+
 
 
 if __name__ == "__main__":
