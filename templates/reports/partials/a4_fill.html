@@ -24,7 +24,10 @@
     if (!ON) { setT(0); return; }
     setT(0);
     var cs = getComputedStyle(sheet), headerH = (wrap.getBoundingClientRect().top - sheet.getBoundingClientRect().top) - (parseFloat(cs.paddingTop) || 0);
-    var target = (PAGE - PT - PB - Math.max(0, headerH)) * SAFE;
+    // v215: نخصم ارتفاع ما تحت النتائج (ملاحظات/أختام) حتى لا يُدفع تذييل العنوان خارج الصفحة عند التكبير
+    var fb = sheet.querySelector('.footer-block'), extra = 0;
+    if (fb) { for (var k = 0; k < fb.children.length; k++) { var c = fb.children[k]; if (c.classList.contains('footer-address')) continue; var r = c.getBoundingClientRect(); if (r.height) extra += r.height + 8; } }
+    var target = (PAGE - PT - PB - Math.max(0, headerH) - extra - 10 * PX) * SAFE;
     if (target <= 0 || h() <= 0 || h() > target) { return; }       // المحتوى أصلاً أطول من الصفحة → لا نكبّر
     var lo = 0, hi = 1;
     for (var i = 0; i < 9; i++) { var mid = (lo + hi) / 2; setT(mid); if (h() <= target) lo = mid; else hi = mid; }

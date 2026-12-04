@@ -159,6 +159,9 @@ def _translit_word_fallback(word):
             chunks.append(word[i])
             i += 1
 
+    if len(chunks) > 1 and chunks[0] == "'":     # v216: ع بأول الكلمة = A (عنتاب → Antab) بدل 'natab
+        chunks[0] = "A"
+
     def has_vowel(chunk):
         return any(c in "aeiou" for c in chunk.lower())
 
@@ -189,16 +192,30 @@ def transliterate_arabic_name(name, db=None):
         except Exception:
             db = None
     overrides = get_name_translit_overrides(db) if db is not None else {}
+
+    def _lookup(w):
+        for k in (w, w.replace("ى", "ي"), w.replace("أ", "ا").replace("إ", "ا"), w.replace("ى", "ي").replace("أ", "ا").replace("إ", "ا")):
+            if k in overrides:
+                return overrides[k]
+            if k in COMMON_NAME_TRANSLITERATIONS:
+                return COMMON_NAME_TRANSLITERATIONS[k]
+        return None
+
+    def _word(w):
+        t_ = _lookup(w)
+        return t_ if t_ else _translit_word_fallback(w.replace("ى", "ي") if len(w) > 1 else w).capitalize()
+
+    words = [w for w in name.strip().split(" ") if w]
     words_out = []
-    for word in name.strip().split(" "):
-        if not word:
-            continue
-        if word in overrides:
-            words_out.append(overrides[word])
-        elif word in COMMON_NAME_TRANSLITERATIONS:
-            words_out.append(COMMON_NAME_TRANSLITERATIONS[word])
-        else:
-            words_out.append(_translit_word_fallback(word).capitalize())
+    i = 0
+    while i < len(words):
+        w = words[i]
+        # v216: عبد الحسين / عبدالحسين → "Abd alhusein" (عبد + ال + الاسم) ما عدا ما له ترجمة جاهزة (عبدالله...)
+        if w == "عبد" and i + 1 < len(words) and words[i + 1].startswith("ال") and len(words[i + 1]) > 2 and _lookup(w + words[i + 1]) is None:
+            words_out.append("Abd"); words_out.append("al" + _word(words[i + 1][2:]).lower()); i += 2; continue
+        if w.startswith("عبدال") and len(w) > 5 and _lookup(w) is None:
+            words_out.append("Abd"); words_out.append("al" + _word(w[5:]).lower()); i += 1; continue
+        words_out.append(_word(w)); i += 1
     return " ".join(words_out)
 
 
@@ -2878,7 +2895,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v208", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v216", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -2896,7 +2913,7 @@ def print_visit_full_report(visit_id):
     if request.args.get("fmt") != "html":
         try:
             import pdf_export
-            pdf_path = pdf_export.make_temp_pdf_path("visit%d" % visit_id)
+            pdf_path = _v210_pdf_path(_v209_pdf_prefix(visit_id=visit_id))
             _v86_html_to_pdf(html_content, request.url_root, pdf_path)
             if os.path.exists(pdf_path):
                 if request.args.get("inline") != "1" and _v88_is_local_request():
@@ -8598,8 +8615,12 @@ def culture_antibiotic_list(db):
 # v179: «د.» قبل اسم الطبيب بحقل Consultant — فقط إذا الاسم اسم طبيب فعلاً (ليس فارغاً/شرطة/«لا يوجد»، وليس مختبراً/مركزاً، والتحليل ليس وارداً من مختبر آخر)
 def _dr_label(name, center=""):
     n = re.sub(r"\s+", " ", str(name or "")).strip()
-    if not n or str(center or "").strip():
+    if not n:
         return n
+    # v216: اسم المختبر/المستشفى المُرسِل لا يظهر بحقل Consultant — يظهر اسم الطبيب المُرسِل فقط
+    if str(center or "").strip():
+        if n == str(center).strip() or re.search(r"(مختبر|مركز|عيادة|مستشفى|مجمع|صيدلية|lab\b|laborator|clinic|center|centre|hospital)", n, re.I):
+            return ""
     low = n.lower()
     if re.fullmatch(r"[-–—_.\s/\\]+", n) or low in ("none", "n/a", "na", "self", "no doctor", "nil", "no") \
             or n in ("لا يوجد", "بدون", "بلا", "لايوجد", "مراجعة", "راجع", "راجعة", "بدون طبيب", "لا طبيب"):
@@ -8612,6 +8633,41 @@ def _dr_label(name, center=""):
 
 
 app.jinja_env.globals["dr_label"] = _dr_label
+
+
+_CENTER_EN_WORDS = {"الحكيم": "Al-Hakeem", "الزهراء": "Al-Zahraa", "الكرامة": "Al-Karama", "الصدر": "Al-Sadr", "الشهيد": "Al-Shaheed",
+                    "الأهلي": "Al-Ahli", "الاهلي": "Al-Ahli", "التعليمي": "Teaching", "العام": "General", "الجمهوري": "Republican",
+                    "الأمل": "Al-Amal", "الامل": "Al-Amal", "الإمام": "Al-Imam", "الامام": "Al-Imam", "التخصصي": "Specialized",
+                    "الحسين": "Al-Hussein", "العزيزية": "Al-Aziziyah", "الكوت": "Al-Kut", "واسط": "Wasit", "الأطفال": "Children",
+                    "الاطفال": "Children", "النسائية": "Maternity", "الولادة": "Maternity", "القمة": "Al-Qimma"}
+
+
+def _center_en(name):
+    """v216: اسم المستشفى/المركز بالإنكليزية (للعبارة تحت التقرير). قابل للتعديل بالنقر على العبارة، وتصحيحات الكلمات من إعدادات الأسماء."""
+    n = re.sub(r"\s+", " ", str(name or "")).strip()
+    if not n or re.fullmatch(r"[A-Za-z0-9 .,&'()\-]+", n):
+        return n
+    kind = ""
+    out = []
+    ov = {}
+    try:
+        ov = get_name_translit_overrides(get_db())
+    except Exception:
+        pass
+    for w in n.split(" "):
+        if w in ("مستشفى", "مستشفي"):
+            kind = "Hospital"; continue
+        if w in ("مركز",):
+            kind = "Center"; continue
+        if w in ("مختبر", "مختبرات"):
+            kind = "Lab"; continue
+        if w == "عيادة":
+            kind = "Clinic"; continue
+        out.append(ov.get(w) or _CENTER_EN_WORDS.get(w) or transliterate_arabic_name(w))
+    return (" ".join(out) + (" " + kind if kind else "")).strip()
+
+
+app.jinja_env.globals["center_en"] = _center_en
 
 app.jinja_env.globals["ot_culture"] = lambda ot_id: culture_for(get_db(), ot_id)
 
@@ -18683,6 +18739,17 @@ def _v86_html_to_pdf(html_content, url_root, pdf_path):
     (2) توليد واحد فقط بنفس الوقت (حارس)، (3) مهلة — لو علق ينهيه ويرمي خطأ بدل ما يجمّد البرنامج كله."""
     import pdf_export as _pe
     from flask import copy_current_request_context
+    try:   # v211: عنوان الصفحة = اسم الملف (وإلا يظهر about:blank ببرنامج الـPDF)
+        _tt = os.path.splitext(os.path.basename(pdf_path))[0]
+        _tt = re.sub(r"\s*\(\d+\)$", "", _tt)
+        if _tt and isinstance(html_content, str):
+            _te = escape(_tt)
+            if re.search(r"<title>.*?</title>", html_content, re.S | re.I):
+                html_content = re.sub(r"<title>.*?</title>", lambda m: "<title>%s</title>" % _te, html_content, count=1, flags=re.S | re.I)
+            elif "<head>" in html_content:
+                html_content = html_content.replace("<head>", "<head><title>%s</title>" % _te, 1)
+    except Exception:
+        pass
     try:
         get_db().commit()
     except Exception:
@@ -24086,6 +24153,39 @@ def api_catalog_sync_run():
 
 
 # ---------------------------------------------------------------- v208: PDF مباشر بدون نافذة متصفح
+def _v210_pdf_path(prefix):
+    """v210: نفس المريض بنفس التاريخ = نفس اسم الملف. لو الملف القديم لسا مفتوح ببرنامج الـPDF (ويندوز يقفله)
+    ما نقدر نكتب فوقه — فنحذفه إن أمكن، وإلا نضيف رقماً (2) (3)... حتى تنجح الطباعة كل مرة."""
+    import pdf_export
+    p = pdf_export.make_temp_pdf_path(prefix)
+    for n in range(2, 40):
+        if not os.path.exists(p):
+            return p
+        try:
+            os.remove(p)
+            return p
+        except Exception:
+            p = pdf_export.make_temp_pdf_path("%s (%d)" % (prefix, n))
+    return p
+
+
+def _v209_pdf_prefix(visit_id=None, order_test_id=None):
+    """v209: اسم ملف الـPDF = اسم المريض + تاريخ إدخال النتائج (آخر إدخال)."""
+    try:
+        db = get_db()
+        if not visit_id and order_test_id:
+            r = db.execute("SELECT o.visit_id FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE ot.id=?", (order_test_id,)).fetchone()
+            visit_id = r["visit_id"] if r else None
+        r = db.execute("SELECT p.full_name AS n FROM visits v JOIN patients p ON p.id=v.patient_id WHERE v.id=?", (visit_id,)).fetchone()
+        name = _safe_pdf_name_part(r["n"]) if r and r["n"] else "تقرير"
+        d = db.execute("SELECT MAX(r.entered_at) AS d FROM results r JOIN order_tests ot ON ot.id=r.order_test_id "
+                       "JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=?", (visit_id,)).fetchone()
+        ds = (str(d["d"])[:10] if d and d["d"] else "") or datetime.now().strftime("%Y-%m-%d")
+        return "%s %s" % (name, ds)
+    except Exception:
+        return "تقرير %s" % datetime.now().strftime("%Y-%m-%d")
+
+
 _V208_LAST_PDF = {"path": ""}
 
 
@@ -24107,7 +24207,8 @@ def _v208_topdf(resp):
         if "<body" not in html.lower() or len(html) < 200:
             return resp
         import pdf_export
-        pdf_path = pdf_export.make_temp_pdf_path("rep%s" % (request.view_args or {}).get("order_test_id", (request.view_args or {}).get("visit_id", "")))
+        _va = request.view_args or {}
+        pdf_path = _v210_pdf_path(_v209_pdf_prefix(visit_id=_va.get("visit_id"), order_test_id=_va.get("order_test_id")))
         _v86_html_to_pdf(html, request.url_root, pdf_path)
         if not os.path.exists(pdf_path):
             return resp
@@ -24118,6 +24219,25 @@ def _v208_topdf(resp):
     except Exception:
         _v74_log_exc("v208 topdf failed (fallback to html)")
         return resp
+
+
+@app.after_request
+def _v211_html_title(resp):
+    """v211: صفحات الطباعة تظهر باسم المريض (عنوان التبويب = اسم الملف عند «حفظ كـPDF») بدل «Report/Blank»."""
+    try:
+        if request.endpoint not in ("print_combined_panel", "print_report", "print_visit_full_report", "visit_results_entry"):
+            return resp
+        if resp.status_code != 200 or "text/html" not in (resp.mimetype or "") or resp.direct_passthrough:
+            return resp
+        va = request.view_args or {}
+        pref = _v209_pdf_prefix(visit_id=va.get("visit_id"), order_test_id=va.get("order_test_id"))
+        html = resp.get_data(as_text=True)
+        if "<title>" in html:
+            html = re.sub(r"<title>.*?</title>", lambda m: "<title>%s</title>" % escape(pref), html, count=1, flags=re.S)
+            resp.set_data(html)
+    except Exception:
+        pass
+    return resp
 
 
 @app.route("/api/print-last-pdf", methods=["POST"])

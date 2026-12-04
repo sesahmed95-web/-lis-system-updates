@@ -2958,6 +2958,11 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     var dn = $('doctor_name'); if (r.referring_doctor && !dn.value.trim()) setVal('doctor_name', r.referring_doctor);
     var ti = $('typedTests');
+    r.cbcAuto = false;   // v212: Blood Film بدون CBC → يُضاف CBC تلقائياً (يحذفه المستخدم إن أُجري خارجاً)
+    try {
+      var tl = (r.tests || []).concat([(ti && ti.value) || '']).join(', ');
+      if (/film|(^|[\s,،])b\.?\s*f\.?(?=$|[\s,،])/i.test(tl) && !/cbc|complete\s*blood/i.test(tl)) { r.tests = ['CBC'].concat(r.tests || []); r.cbcAuto = true; }
+    } catch (e) {}
     if (ti && (r.tests||[]).length) {
       var cur = ti.value.trim().replace(/[,،]\s*$/, '');
       ti.value = (cur ? cur + ', ' : '') + r.tests.join(', ');
@@ -2974,7 +2979,7 @@ document.addEventListener('DOMContentLoaded', function () {
     askMore(r);
   }
   function askMore(r){
-    body.innerHTML = '<div style="background:#ECFDF5;border:1px solid #6EE7B7;border-radius:10px;padding:8px 10px;margin-bottom:10px;font-size:13px">✔ تم ملء البيانات: <b>'+esc(r.patient_name||'—')+'</b><div style="color:#475569">'+esc((r.tests||[]).join(', ')||'لا تحاليل مقروءة')+'</div><div style="color:#92400E;margin-top:4px">راجع الحقول قبل الحفظ — قراءة الخط اليدوي قد تخطئ.</div></div>' +
+    body.innerHTML = '<div style="background:#ECFDF5;border:1px solid #6EE7B7;border-radius:10px;padding:8px 10px;margin-bottom:10px;font-size:13px">✔ تم ملء البيانات: <b>'+esc(r.patient_name||'—')+'</b><div style="color:#475569">'+esc((r.tests||[]).join(', ')||'لا تحاليل مقروءة')+'</div>'+(r.cbcAuto?'<div style="color:#B45309;margin-top:4px">⚠ أُضيف CBC تلقائياً (الطبيب كتب Blood Film فقط) — احذفه من التحاليل إن أجراه المريض بمكان آخر.</div>':'')+'<div style="color:#92400E;margin-top:4px">راجع الحقول قبل الحفظ — قراءة الخط اليدوي قد تخطئ.</div></div>' +
       '<div style="font-weight:700;margin:8px 0">هل توجد ورقة أخرى لنفس المريض؟</div>' +
       '<button type="button" id="nvrY" style="'+BTN+'background:#205072;color:#fff">نعم، ورقة أخرى</button>' +
       '<button type="button" id="nvrN" style="'+BTN+'background:#EEF2F6">لا، هذه كل الأوراق</button>';

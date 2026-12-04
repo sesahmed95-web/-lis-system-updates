@@ -94,7 +94,7 @@ function rsHide(key, row) {
 {% endif %}
 
 {% else %}
-<div class="report-heading" style="margin-bottom:16px;">Complete Blood Count (CBC)</div>
+<div class="report-heading" style="margin-top:-6px; margin-bottom:12px;">Complete Blood Count (CBC)</div>
 
 <style>
   /* فاصل بصري بين مجاميع الـCBC الثلاث (كريات الدم البيضاء بكل أنواعها /
@@ -108,7 +108,8 @@ function rsHide(key, row) {
   .flag-badge { font-size: 0.7em; font-weight: bold; margin-inline-start: 5px; }
 </style>
 
-<table class="data-table" style="text-align:center; direction:ltr;{% if row_spacing_px %} --row-pad-override:{{ row_spacing_px }}px;{% endif %}">
+<style>.cbc-main td:not(:first-child), .cbc-main th { text-align:center !important; }</style>
+<table class="data-table cbc-main" style="text-align:center; direction:ltr;{% if row_spacing_px %} --row-pad-override:{{ row_spacing_px }}px;{% endif %}">
   <tr>
     <th rowspan="2">Test</th><th rowspan="2">result</th><th rowspan="2">units</th>
     <th colspan="2">Normal Range (Age and Sex related)</th>

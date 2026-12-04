@@ -3390,3 +3390,6 @@
 [2026-12-03T12:34:22] SLOW 11.4s GET /front-desk/visits/60/print/full-report?autoprint=1&show_prev=1&_ts=1796195187859 (print_visit_full_report)
 [2026-12-03T12:34:27] SLOW 13.4s GET /front-desk/visits/6/print/full-report?autoprint=1&show_prev=1&_ts=1795946167745 (print_visit_full_report)
 [2026-12-03T12:34:32] SLOW 4.6s GET /front-desk/visits/56/print/full-report?autoprint=1&show_prev=1&_ts=1796290467719 (print_visit_full_report)
+[2026-12-03T13:05:46] SLOW 2.2s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-03T13:06:48] SLOW 7.5s GET /front-desk/visits/56/print/full-report?autoprint=1&show_prev=1&_ts=1796292401045&topdf=1 (print_visit_full_report)
+[2026-12-03T13:13:11] SLOW 4.2s GET /front-desk/visits/56/print/full-report?autoprint=1&show_prev=1&_ts=1796292787412&topdf=1 (print_visit_full_report)

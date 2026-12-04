@@ -462,6 +462,7 @@
             .lh .lh-doc .doc-title { color: #14213D; font-weight: 600; }
             .lh .lh-doc .doc-name { color: #14213D; font-weight: 700; }
             .lh .lh-doc .doc-degree, .lh .lh-doc .doc-eng { color: #1F3B7A; }
+            .lh .lh-doc { line-height: 1.18 !important; } .lh .lh-doc > div { margin: 0; padding: 0; }   /* v215: تقليل المسافة بين أسطر الأطباء */
             .lh .lh-bar { height: 8px; background: var(--lh-accent); border-radius: 4px; margin-bottom: 8px; }
             .lh-h1 .lh-top { display: flex; direction: ltr; align-items: center; gap: 10px; }
             .lh-h1 .lh-top .lh-mid { flex: 1; text-align: center; direction: rtl; }
@@ -599,7 +600,7 @@
             <div class="prev-visit-note">زيارة سابقة بتاريخ: {{ previous_visit_date }}</div>
             {% endif %}
             {% if from_other_lab %}
-            <div class="other-lab-note" contenteditable="true" spellcheck="false" style="white-space:nowrap;outline:none;">The sample received from another Lab.</div>
+            <div class="other-lab-note" contenteditable="true" spellcheck="false" style="white-space:nowrap;outline:none;">{% if referral_center_name is defined and referral_center_name and ('مستشفى' in referral_center_name or 'hospital' in referral_center_name|lower) %}The sample was received from {{ center_en(referral_center_name) }}.{% else %}The sample received from another Lab.{% endif %}</div>
             {% if other_lab_visit_id is defined and other_lab_visit_id %}
             {% set _olx = other_lab_extra(other_lab_visit_id) %}
             <div class="other-lab-note" id="olExtra" style="font-style:normal;{% if not _olx %}display:none;{% endif %}">{{ _olx }}</div>
@@ -871,9 +872,30 @@ window.lisTabSpaces = function (back) {
     if (cur && !(e.target.closest && e.target.closest('#rnBar'))) close();
   });
   document.addEventListener('input', function (e) { if (cur && cur.contains(e.target)) dirty = true; });
+  /* v214: Enter يحافظ على حجم/لون/خط السطر الحالي بالسطر الجديد (قبلها كان السطر الجديد يرجع للحجم الافتراضي) */
+  function carryFmt() {
+    var s = window.getSelection(); if (!s.rangeCount || !cur) return;
+    var n = s.anchorNode; if (n && n.nodeType === 3) n = n.parentNode; if (!n || !cur.contains(n)) return;
+    var cs = getComputedStyle(n), bs = getComputedStyle(cur);
+    var st = { fs: cs.fontSize, col: cs.color, fam: cs.fontFamily };
+    if (st.fs === bs.fontSize && st.col === bs.color && st.fam === bs.fontFamily) return;
+    setTimeout(function () {
+      var sel = window.getSelection(); if (!sel.rangeCount || !cur) return;
+      var nd = sel.anchorNode; if (!nd) return;
+      var blk = nd.nodeType === 3 ? nd.parentNode : nd;
+      while (blk && blk !== cur && !/^(DIV|P|LI)$/.test(blk.tagName)) blk = blk.parentNode;
+      if (!blk || blk === cur || (blk.textContent || '').replace(/\u200B/g, '').length) return;   // فقط للسطر الجديد الفارغ
+      var sp = document.createElement('span');
+      sp.style.fontSize = st.fs; sp.style.color = st.col; sp.style.fontFamily = st.fam; sp.textContent = '\u200B';
+      blk.innerHTML = ''; blk.appendChild(sp);
+      var r = document.createRange(); r.setStart(sp.firstChild, 1); r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
+      dirty = true;
+    }, 0);
+  }
   document.addEventListener('keydown', function (e) {
     if (!cur) return;
     if (e.key === 'Escape') { close(); return; }
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.shiftKey) carryFmt();
     if (e.key === 'Tab') { e.preventDefault(); window.lisTabSpaces(e.shiftKey); dirty = true; return; }
     if (e.ctrlKey || e.metaKey) {
       var m = { l: 'justifyLeft', e: 'justifyCenter', r: 'justifyRight', j: 'justifyFull' }[(e.key || '').toLowerCase()];
