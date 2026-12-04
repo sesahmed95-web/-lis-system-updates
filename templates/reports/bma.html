@@ -7,7 +7,7 @@
 {% set o = rs.opts %}
 {% set fixed = ['Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis'] %}
 <style>
-  .bm-blue { direction:ltr; text-align:left; border:1.5px solid {{ o.border }}; font-size:{{ o.font }}px; color:#111; margin-top:6px; }
+  .bm-blue { direction:ltr; text-align:left; border:1.5px solid {{ o.border }}; font-size:{{ result_value_font_size|default(16) }}px; color:#111; margin-top:6px; }
   .bm-blue .bm-bar { background:{{ o.head_bg }}; border-bottom:1.5px solid {{ o.border }}; padding:7px 16px; font-weight:700; }
   .bm-blue .bm-bar + .bm-bar { border-top:0; }
   .bm-blue .bm-body { padding:10px 18px 12px; border-bottom:1.5px solid {{ o.border }}; }
@@ -45,12 +45,12 @@
    حقل Clinical notes بالأعلى، سطر Examiner + تاريخ (يوم/شهر قابلان للكتابة + السنة). بدون Aspirate/Biopsy No. #}
 {% set _yr = ((visit_date or '').split('/')[-1]).strip() %}
 <style>
-  .bm2 { direction:ltr; text-align:left; font-family:'Times New Roman',serif; font-style:italic; font-size:15px; color:#000; margin-top:6px; }
-  .bm2 .bm2-title { text-align:center; font-weight:700; font-size:17px; text-decoration:underline; margin:4px 0 10px; }
+  .bm2 { direction:ltr; text-align:left; font-family:'Times New Roman',serif; font-style:italic; font-size:{{ result_value_font_size|default(16) }}px; color:#000; margin-top:6px; }
+  .bm2 .bm2-title { text-align:center; font-weight:700; font-size:{{ (result_value_font_size|default(16)|int) + 1 }}px; text-decoration:underline; margin:4px 0 10px; }
   .bm2 .bm2-box { border:1.2px solid #000; }
   .bm2 .bm2-row { padding:6px 10px; border-bottom:1.2px solid #000; line-height:1.55; }
   .bm2 .bm2-row:last-child { border-bottom:0; }
-  .bm2 .bm2-h { color:#1F3A7A; font-weight:700; }
+  .bm2 .bm2-h { color:#000; font-weight:700; }   /* v221: عناوين الحقول أسود (كانت أزرق فاتح) */
   .bm2 .bm2-v { font-weight:700; color:#000; }
   .bm2 .bm2-concl { margin-top:2px; font-weight:700; }
   .bm2 .bm2-exam { margin-top:14px; font-weight:700; }

@@ -30,7 +30,7 @@
 
   .lab-title-box {
     text-align: center;
-    margin: 0 auto 10px auto;
+    margin: 0 auto 4px auto;
     border: 2px solid #26529C;
     border-radius: 20px;
     padding: 5px 14px;
@@ -48,8 +48,8 @@
     align-items: flex-start;
     justify-content: space-between;
     border-bottom: 2px solid #333;
-    padding-bottom: 8px;
-    margin-bottom: 10px;
+    padding-bottom: 6px;
+    margin-bottom: 8px;
     gap: 4px;
   }
   /* شبكة الدكاترة: عمود ثابت بـ 3 خانات دائمًا — إذا زاد عددهم عن 3
@@ -64,7 +64,7 @@
   }
   .doc-col {
     text-align: center;
-    font-size: {{ letterhead_font_size|default(14) }}px;
+    font-size: {{ letterhead_font_size|default(12) }}px;
     font-family: {{ letterhead_font_family|default("'Segoe UI', Tahoma, Arial, sans-serif")|safe }};
     line-height: 1.4;
   }
@@ -88,7 +88,7 @@
     border: 1.5px solid #333;
     padding: 10px 18px;
     vertical-align: middle;
-    font-size: 1em;
+    font-size: {{ patient_info_font_size|default(12) }}px;
   }
   table.meta-table td.meta-mid { text-align: center; width: 18%; }
   table.meta-table td.meta-label { width: 62%; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -319,6 +319,9 @@
       left: 10mm;
       right: 10mm;
       margin-top: 0;
+      background: #fff;
+      z-index: 9999;
+      overflow: visible;
     }
   }
 
@@ -458,7 +461,7 @@
             .lh .lh-name { font-weight: 800; font-size: 1.5em; line-height: 1.25; }
             .lh .lh-sub { color: #334155; font-size: .95em; }
             .lh .lh-logo { width: {{ logo_width|default(100) }}px; height: auto; max-width: 100%; }
-            .lh .lh-doc { text-align: center; line-height: 1.4; font-size: {{ letterhead_font_size|default(14) }}px; font-family: {{ letterhead_font_family|default("'Segoe UI', Tahoma, Arial, sans-serif")|safe }}; }
+            .lh .lh-doc { text-align: center; line-height: 1.4; font-size: {{ letterhead_font_size|default(12) }}px; font-family: {{ letterhead_font_family|default("'Segoe UI', Tahoma, Arial, sans-serif")|safe }}; }
             .lh .lh-doc .doc-title { color: #14213D; font-weight: 600; }
             .lh .lh-doc .doc-name { color: #14213D; font-weight: 700; }
             .lh .lh-doc .doc-degree, .lh .lh-doc .doc-eng { color: #1F3B7A; }
@@ -709,19 +712,26 @@
   // النص أعرض من عرض الورقة المتاح (نادراً، حسب طول العنوان/رقم الهاتف)
   // يضغطه أفقياً بأقل قدر ممكن (scaleX) بدل ما يلف لسطر ثاني أو ينكسر.
   (function () {
+    var printing = false;
     function fitAddressLine() {
       var line = document.querySelector('.footer-address .addr-line');
       if (!line) return;
       line.style.transform = 'none';
-      var containerWidth = line.parentElement.clientWidth;
+      var box = line.parentElement;
+      var containerWidth = box.clientWidth;
+      /* v220: عند الطباعة العرض الحقيقي = A4 ناقص الهوامش (190mm)، وليس عرض المعاينة — كان هذا سبب قصّ الإيميل */
+      if (printing) containerWidth = 190 * 96 / 25.4;
+      var pencil = box.querySelector('.edit-pencil');
+      if (!printing && pencil) containerWidth -= (pencil.offsetWidth || 0) + 6;
       var lineWidth = line.scrollWidth;
       if (containerWidth > 0 && lineWidth > containerWidth) {
-        var scale = containerWidth / lineWidth;
-        line.style.transform = 'scaleX(' + scale + ')';
+        line.style.transform = 'scaleX(' + ((containerWidth / lineWidth) * 0.985) + ')';
       }
     }
+    window.addEventListener('beforeprint', function () { printing = true; fitAddressLine(); });
+    window.addEventListener('afterprint', function () { printing = false; fitAddressLine(); });
+    try { window.matchMedia('print').addListener(function (m) { printing = m.matches; fitAddressLine(); }); } catch (e) {}
     window.addEventListener('load', fitAddressLine);
-    window.addEventListener('beforeprint', fitAddressLine);
     window.addEventListener('resize', fitAddressLine);
   })();
 </script>
@@ -959,5 +969,33 @@ window.lisTabSpaces = function (back) {
 })();
 </script>
 {% include 'reports/partials/align_results.html' %}
+
+<script>
+/* v221: عبارة «العينة واردة من مختبر آخر» نص واحد فقط، يسار الورقة تحت Conclusion — تُخفى أي نسخة مكررة */
+(function () {
+  var TXT = 'The sample was received from another lab';
+  function run() {
+    var sheet = document.querySelector('.sheet'); if (!sheet) return;
+    var tw = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT), n;
+    while ((n = tw.nextNode())) { if (/Differential\s+Leu[ck]ocyte\s+Count/i.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/Differential\s+Leu[ck]ocyte\s+Count/i, 'Differential WBCs Count'); }
+    var re = /^\s*the sample (was )?received from/i, found = [];
+    sheet.querySelectorAll('div,p,span,td,b,i').forEach(function (el) {
+      if (el.children.length > 0 && !el.classList.contains('other-lab-note')) return;
+      var t = (el.textContent || '').trim();
+      if (t.length < 120 && re.test(t)) found.push(el);
+    });
+    found = found.filter(function (el) { return !found.some(function (o) { return o !== el && el.contains(o); }); });
+    if (!found.length) return;
+    found.forEach(function (el, i) {
+      if (i === 0) {
+        if (el.id !== 'olExtra') { el.textContent = TXT; }
+        el.style.cssText += ';text-align:left;direction:ltr;font-style:normal;font-weight:bold;white-space:nowrap;display:block;';
+      } else if (el.id !== 'olExtra') { el.style.display = 'none'; }
+    });
+  }
+  window.addEventListener('load', function () { setTimeout(run, 50); });
+  window.addEventListener('beforeprint', run);
+})();
+</script>
 </body>
 </html>

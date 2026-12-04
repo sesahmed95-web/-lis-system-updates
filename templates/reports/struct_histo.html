@@ -4,10 +4,10 @@
 {% set sd = ot_struct(ot['id'] or 0, ot['test_code']) %}
 {% set ff = {'serif': "'Times New Roman', Georgia, serif", 'mono': "'Courier New', monospace", 'sans': "Arial, sans-serif"}[sd.font or 'serif'] %}
 <style>
-  .hp { direction:ltr; text-align:left; font-family:{{ ff }}; font-size:16px; line-height:1.6; }
-  .hp h4 { margin:14px 0 3px; font-size:16px; text-decoration:underline; font-weight:700; }
+  .hp { direction:ltr; text-align:left; font-family:{{ ff }}; font-size:{{ result_value_font_size|default(16) }}px; line-height:1.6; }
+  .hp h4 { margin:14px 0 3px; font-size:{{ result_value_font_size|default(16) }}px; text-decoration:underline; font-weight:700; }
   .hp .t { white-space:pre-wrap; }
-  .hp .title { font-size:17px; font-weight:700; text-decoration:underline; margin-top:8px; text-transform:uppercase; }
+  .hp .title { font-size:{{ (result_value_font_size|default(16)|int) + 1 }}px; font-weight:700; text-decoration:underline; margin-top:8px; text-transform:uppercase; }
   .hp .ihc { margin:2px 0; }
   .hp .ihc td { vertical-align:top; padding:1px 0; }
   .hp .ihc { border-collapse:collapse; }

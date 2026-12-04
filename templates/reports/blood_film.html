@@ -87,7 +87,7 @@
 {% endfor %}
 {% set nrows = [L|length, R|length]|max %}
 <style>
-  .bf-box { width:100%; border-collapse:collapse; direction:ltr; font-size:{{ o.font }}px; color:#111; }
+  .bf-box { width:100%; border-collapse:collapse; direction:ltr; font-size:{{ result_value_font_size|default(16) }}px; color:#111; }
   .bf-box td { border:1.5px solid {{ o.border }}; padding:6px 9px; vertical-align:middle; }
   .bf-box td.l { font-weight:700; background:{{ o.label_bg }}; white-space:nowrap; }
   .bf-box td.v { text-align:center; }
@@ -106,9 +106,12 @@
   /* v32: ستايل «مؤطّر» بنفس صورة المطلوب — خطوط جدول حقيقية (كان base_report يمسحها بقاعدة table.page-repeat-table td) + خط Arial + عناوين بالوسط */
   table.bf-box.bf-fr, table.page-repeat-table table.bf-box.bf-fr { font-family:Arial, Helvetica, sans-serif; border-collapse:collapse; }
   table.bf-box.bf-fr td, table.page-repeat-table table.bf-box.bf-fr td { border:1px solid {{ o.border }}; padding:4px 8px; line-height:1.35; }
-  table.bf-box.bf-fr td.l, table.bf-box.bf-fr td.cap { font-size:.92em; }
-  table.bf-box.bf-fr td.sec, table.page-repeat-table table.bf-box.bf-fr td.sec { text-align:center; background:#fff; font-family:Arial, Helvetica, sans-serif; font-size:.95em; }
+  table.bf-box.bf-fr td.l, table.bf-box.bf-fr td.cap { font-size:1em; }
+  table.bf-box.bf-fr td.sec, table.page-repeat-table table.bf-box.bf-fr td.sec { text-align:center; background:#fff; font-family:Arial, Helvetica, sans-serif; font-size:1em; }
   table.bf-box.bf-fr td.u { font-weight:700; }
+  /* v221: كل خطوط تقرير BF بحجم واحد (الافتراضي 16 أو إعداد حجم النتيجة العام) */
+  table.bf-box td, table.bf-box td *:not(sup):not(button):not(.rs-t):not(.rs-t *) { font-size:{{ result_value_font_size|default(16) }}px !important; }
+  table.bf-box td sup { font-size:.7em !important; }
 </style>
 <table class="bf-box{{ ' bf-fr' if fr else '' }}">
   <tr data-grp="cbc">
@@ -123,7 +126,7 @@
     {% if 'hct' not in _hid %}{{ labtd('HCT:', sm, edit, rn=rn) }}<td class="v">{{ hct }}</td><td class="u">{{ un(u_hct) }}</td>
     {% else %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}
   </tr>
-  {% if 'differential leucocyte count' not in _hid %}<tr data-grp="diff">{{ labtd('Differential Leucocyte Count:', sm, edit, false, 'sec', '', 6, rn=rn) }}</tr>{% endif %}
+  {% if 'differential leucocyte count' not in _hid and 'differential wbcs count' not in _hid %}<tr data-grp="diff">{{ labtd('Differential WBCs Count:', sm, edit, false, 'sec', '', 6, rn=rn) }}</tr>{% endif %}
   {% for i in range(nrows) %}
   <tr data-grp="diff">
     {% if i < L|length %}{{ labtd(L[i].label, sm, edit, L[i].ex, rn=rn) }}<td class="v">{{ L[i].val }}</td><td class="u">{{ un(L[i].unit) }}</td>

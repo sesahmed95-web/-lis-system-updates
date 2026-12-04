@@ -11,7 +11,7 @@
      onclick="lisRs.open()"
      title="اختيار أسلوب جدول النتائج للتقارير (يسري على كل المرضى)">🎨 أسلوب التقارير</button>
   <button type="button" class="btn small secondary" style="border-color:#1d4ed8;color:#1d4ed8;"
-     onclick="window.open('/front-desk/import-image', '_blank')"
+     onclick="lisOpenInApp('/front-desk/import-image', 'مريض جديد من صورة نتيجة')"
      title="مريض ما عنده بيانات بالـLIS: ارفع صورة نتيجته (مطبوعة بالوورد مثلاً) فتُقرأ بياناته ونتائجه ويُنشأ له زيارة وتحليل ويظهر بسجل المرضى">📷 مريض جديد من صورة نتيجة</button>
   <button type="button" class="btn small secondary" 
   <button type="button" class="btn small secondary print-link" id="printAllLink"
@@ -146,6 +146,32 @@
     document.getElementById('reportModalTitle').textContent = title ? ('🖨 ' + title) : '🖨 معاينة الطباعة';
     document.getElementById('reportModalOverlay').style.display = 'flex';
   }
+  /* v217: صفحات تُفتح داخل نافذة البرنامج نفسها (iframe) بدل تبويب متصفح خارجي */
+  window.lisOpenInApp = function (url, title) {
+    var ov = document.getElementById('lisInAppOv');
+    if (ov) ov.remove();
+    ov = document.createElement('div'); ov.id = 'lisInAppOv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:100060;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px';
+    ov.innerHTML = '<div style="background:#fff;border-radius:12px;width:min(1100px,100%);height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.4)">' +
+      '<div dir="rtl" style="display:flex;align-items:center;gap:10px;padding:8px 14px;background:#0f172a;color:#fff;font:600 14px Tahoma,Arial,sans-serif"><span style="flex:1"></span>' +
+      '<button type="button" id="lisInAppX" style="border:0;border-radius:8px;padding:5px 12px;background:#dc2626;color:#fff;cursor:pointer;font:600 13px Tahoma">✕ إغلاق (Esc)</button></div>' +
+      '<iframe id="lisInAppFr" style="flex:1;border:0;width:100%;background:#f1f5f9"></iframe></div>';
+    ov.firstChild.firstChild.firstChild.textContent = title || '';
+    document.body.appendChild(ov);
+    var fr = document.getElementById('lisInAppFr'), base = url.split('?')[0];
+    function close() { document.removeEventListener('keydown', onk, true); if (ov.parentNode) ov.remove(); }
+    function onk(e) { if (e.key === 'Escape') { e.preventDefault(); close(); } }
+    document.addEventListener('keydown', onk, true);
+    document.getElementById('lisInAppX').onclick = close;
+    fr.onload = function () {   // إذا انتقلت الصفحة لمكان آخر (بعد الحفظ → زيارة/طباعة) ننقل نافذة البرنامج كلها إليه
+      try {
+        var l = fr.contentWindow.location;
+        if (l.pathname !== base && l.pathname !== '/' && l.pathname !== '/dashboard') { var t = l.pathname + l.search; close(); window.location.href = t; }
+        else if (l.pathname === '/' || l.pathname === '/dashboard') { close(); }
+      } catch (e) {}
+    };
+    fr.src = url;
+  };
   function lisDirectPdf(bust, title, fallback) {
     var u = bust + (bust.indexOf('?') === -1 ? '?' : '&') + 'topdf=1';
     fetch(u, { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }).then(function (r) {
@@ -675,10 +701,10 @@
     <h3 style="margin:0 0 12px;">🖨 طباعة النتائج</h3>
     <label style="display:flex; gap:8px; align-items:flex-start; margin-bottom:10px; cursor:pointer;">
       <input type="radio" name="lisCtrlPMode" value="test" checked style="margin-top:5px;">
-      <span style="flex:1;">تحليل محدد <small class="muted">(1)</small>
-        <select id="lisCtrlPTest" style="width:100%; margin-top:4px;" onfocus="document.querySelector('input[name=lisCtrlPMode][value=test]').checked=true;">
-          {% for box in boxes %}<option value="{{ box.ot['id'] }}">{{ box.ot['test_name'] }}</option>{% endfor %}
-        </select>
+      <span style="flex:1;">تحاليل محددة <small class="muted">(1)</small>
+        <div id="lisCtrlPList" style="max-height:190px; overflow:auto; border:1px solid #e2e8f0; border-radius:8px; margin-top:4px; padding:4px 8px;" onclick="document.querySelector('input[name=lisCtrlPMode][value=test]').checked=true;">
+          {% for box in boxes %}<label style="display:flex; gap:6px; align-items:center; padding:3px 0; cursor:pointer;"><input type="checkbox" class="lisCtrlPChk" value="{{ box.ot['id'] }}"{% if box.ot['status'] not in ('Completed','Verified') %} disabled{% endif %}> <span>{{ box.ot['test_name'] }}{% if box.ot['status'] not in ('Completed','Verified') %} <small class="muted">(غير مكتمل)</small>{% endif %}</span> <small class="lisCtrlPMark" data-id="{{ box.ot['id'] }}" style="margin-inline-start:auto;"></small></label>{% endfor %}
+        </div>
       </span>
     </label>
     <label style="display:flex; gap:8px; align-items:center; margin-bottom:10px; cursor:pointer;">
@@ -686,6 +712,9 @@
     </label>
     <label style="display:flex; gap:8px; align-items:center; margin-bottom:16px; cursor:pointer;">
       <input type="radio" name="lisCtrlPMode" value="panel"> <span>🧾 طباعة اللوحة المجمّعة <small class="muted">(3)</small></span>
+    </label>
+    <label style="display:flex; gap:8px; align-items:center; margin-bottom:14px; cursor:pointer; background:#f0fdfa; border-radius:8px; padding:6px 8px;">
+      <input type="checkbox" id="lisCtrlPNew"> <span>الجديدة فقط <small class="muted">(التي لم تُطبع سابقًا 🖨)</small></span>
     </label>
     <div style="display:flex; gap:8px; justify-content:flex-start;">
       <button type="button" class="btn" id="lisCtrlPGo">Print (Enter)</button>
@@ -697,27 +726,42 @@
   (function () {
     var ALL_URL = "{{ url_for('print_visit_full_report', visit_id=visit['id']) }}?autoprint=1";
     var PANEL_URL = "{{ url_for('print_combined_panel', visit_id=visit['id']) }}";
+    var PRINTED_URL = "{{ url_for('v219_printed_status', visit_id=visit['id']) }}";
+    function withQ(u, q) { return q ? u + (u.indexOf('?') < 0 ? '?' : '&') + q : u; }
     var ov = document.getElementById('lisCtrlPOverlay');
     function radio(v) { return document.querySelector('input[name=lisCtrlPMode][value=' + v + ']'); }
     function isOpen() { return ov.style.display === 'flex'; }
     function openDlg() {
       // لو المؤشر داخل بطاقة تحليل، نحدد هذا التحليل تلقائيًا
       var box = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.rb-box') : null;
-      var sel = document.getElementById('lisCtrlPTest');
-      if (box && box.id && sel) { sel.value = box.id.replace('rbox_', ''); }
-      radio('test').checked = true;
+      var chks = document.querySelectorAll('.lisCtrlPChk');
+      for (var i = 0; i < chks.length; i++) chks[i].checked = false;
+      if (box && box.id) { var c0 = document.querySelector('.lisCtrlPChk[value="' + box.id.replace('rbox_', '') + '"]'); if (c0 && !c0.disabled) c0.checked = true; }
+      try { document.getElementById('lisCtrlPNew').checked = localStorage.getItem('lisCtrlNew') === '1'; } catch (e) {}
+      fetch(PRINTED_URL).then(function (r) { return r.json(); }).then(function (m) {
+        var marks = document.querySelectorAll('.lisCtrlPMark');
+        for (var i = 0; i < marks.length; i++) { var x = m[marks[i].getAttribute('data-id')]; marks[i].textContent = x && x.printed ? '🖨 طُبع' : (x && x.done ? '🆕 جديد' : ''); }
+      }).catch(function () {});
+      radio('test').checked = !!document.querySelector('.lisCtrlPChk:checked') || !localStorage.getItem('lisCtrlEnterMode');
+      if (!radio('test').checked) radio('all').checked = true;
       ov.style.display = 'flex';
       radio('test').focus();          // الأسهم ↑↓ تنقّل بين الخيارات الثلاثة، Enter = طباعة
     }
     function closeDlg() { ov.style.display = 'none'; }
     function go() {
       var mode = document.querySelector('input[name=lisCtrlPMode]:checked').value;
-      var testId = parseInt(document.getElementById('lisCtrlPTest').value, 10);
+      var ids = [].map.call(document.querySelectorAll('.lisCtrlPChk:checked'), function (c) { return c.value; });
+      var onlyNew = document.getElementById('lisCtrlPNew').checked;
+      if (mode === 'test' && !ids.length) { alert('اختر تحليلاً واحداً على الأقل'); return; }
       closeDlg();
-      try { localStorage.setItem('lisCtrlEnterMode', mode === 'test' ? 'all' : mode); } catch (e) {}
-      if (mode === 'test') { lisPrintOne(testId); }
-      else if (mode === 'all') { lisTopPrintBtn(ALL_URL, 'طباعة النتائج المكتملة'); }
-      else { lisTopPrintBtn(PANEL_URL, 'اللوحة المجمّعة'); }
+      try { localStorage.setItem('lisCtrlNew', onlyNew ? '1' : '0'); localStorage.setItem('lisCtrlEnterMode', mode === 'test' ? 'all' : mode); } catch (e) {}
+      var q = onlyNew ? 'new=1' : '';
+      if (mode === 'test') {
+        if (ids.length === 1 && !onlyNew) { lisPrintOne(parseInt(ids[0], 10)); return; }
+        lisTopPrintBtn(withQ(ALL_URL, 'ots=' + ids.join(',') + (onlyNew ? '&new=1' : '')), 'طباعة التحاليل المحددة');
+      }
+      else if (mode === 'all') { lisTopPrintBtn(withQ(ALL_URL, q), onlyNew ? 'طباعة الجديد فقط' : 'طباعة النتائج المكتملة'); }
+      else { lisTopPrintBtn(withQ(PANEL_URL, q), 'اللوحة المجمّعة'); }
     }
     document.getElementById('lisCtrlPGo').addEventListener('click', go);
     document.getElementById('lisCtrlPCancel').addEventListener('click', closeDlg);
@@ -727,8 +771,8 @@
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
         e.preventDefault(); e.stopPropagation();
         if (isOpen()) { go(); return; }
-        var m = 'all'; try { m = localStorage.getItem('lisCtrlEnterMode') || 'all'; } catch (x) {}
-        if (m === 'panel') lisTopPrintBtn(PANEL_URL, 'اللوحة المجمّعة'); else lisTopPrintBtn(ALL_URL, 'طباعة النتائج المكتملة');
+        var m = 'all', nw = ''; try { m = localStorage.getItem('lisCtrlEnterMode') || 'all'; if (localStorage.getItem('lisCtrlNew') === '1') nw = 'new=1'; } catch (x) {}
+        if (m === 'panel') lisTopPrintBtn(withQ(PANEL_URL, nw), 'اللوحة المجمّعة'); else lisTopPrintBtn(withQ(ALL_URL, nw), 'طباعة النتائج المكتملة');
         return;
       }
       // e.code = مفتاح P الفيزيائي، فيشتغل حتى لو لوحة المفاتيح عربية (e.key يرجع "ح")
@@ -746,7 +790,7 @@
       }
       if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' ||
           e.code === 'Numpad1' || e.code === 'Numpad2' || e.code === 'Numpad3') {
-        if (e.target && e.target.tagName === 'SELECT') return;
+        if (e.target && (e.target.tagName === 'SELECT' || e.target.type === 'checkbox')) return;
         var n = e.code.slice(-1);
         var r = radio(n === '1' ? 'test' : (n === '2' ? 'all' : 'panel'));
         r.checked = true; r.focus(); e.preventDefault();
@@ -1183,11 +1227,9 @@
       nrbcLabel.appendChild(nrbcCheck);
       nrbcLabel.appendChild(document.createTextNode("عدّ NRBC؟ (لا تدخل ضمن مجموع الـ100 خلية)"));
       panel.appendChild(nrbcLabel);
-      nrbcInput.disabled = !nrbcCheck.checked;
-      nrbcCheck.addEventListener("change", function () {
-        nrbcInput.disabled = !nrbcCheck.checked;
-        if (!nrbcCheck.checked) nrbcInput.value = "";
-      });
+      /* v221: حقل NRBC يبقى مفعّلاً دائماً (كان معطّلاً حتى يُعلَّم المربع)؛ المربع يُخفى */
+      nrbcInput.disabled = !!readOnly;
+      nrbcLabel.style.display = "none";
     }
 
     var atypicalCheck = null;
@@ -2341,6 +2383,60 @@ window.lisRs = (function () {
 </script>
 
 <script>
+/* v218: التقاط صورة بكاميرا الجهاز (حاسبة/موبايل) داخل نافذة البرنامج — تعاينها ثم «استخدام» فتُرسل لقراءة النتائج */
+window.lisCamShoot = window.lisCamShoot || function (onFile) {
+  var ov = document.createElement('div'), stream = null, rot = 0, shot = null;
+  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(2,6,23,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;direction:rtl;font-family:Tahoma,Arial,sans-serif';
+  ov.innerHTML = '<div id="lcMsg" style="color:#fde68a;font-size:14px;min-height:20px;text-align:center"></div>' +
+    '<video id="lcV" autoplay playsinline muted style="max-width:96vw;max-height:70vh;background:#000;border-radius:10px"></video>' +
+    '<canvas id="lcC" style="display:none;max-width:96vw;max-height:70vh;border-radius:10px"></canvas>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">' +
+    '<button type="button" id="lcShot" style="padding:10px 20px;border:0;border-radius:10px;background:#16a34a;color:#fff;font:700 15px Tahoma;cursor:pointer">📸 التقاط (Enter)</button>' +
+    '<button type="button" id="lcRot" style="padding:10px 14px;border:0;border-radius:10px;background:#475569;color:#fff;font:600 14px Tahoma;cursor:pointer">↻ تدوير</button>' +
+    '<button type="button" id="lcUse" style="display:none;padding:10px 20px;border:0;border-radius:10px;background:#0e7490;color:#fff;font:700 15px Tahoma;cursor:pointer">✔ استخدام الصورة</button>' +
+    '<button type="button" id="lcRe" style="display:none;padding:10px 14px;border:0;border-radius:10px;background:#92400e;color:#fff;font:600 14px Tahoma;cursor:pointer">إعادة</button>' +
+    '<button type="button" id="lcX" style="padding:10px 14px;border:0;border-radius:10px;background:#b91c1c;color:#fff;font:600 14px Tahoma;cursor:pointer">✕ إلغاء (Esc)</button></div>';
+  document.body.appendChild(ov);
+  var $ = function (i) { return ov.querySelector('#' + i); }, v = $('lcV'), c = $('lcC');
+  function stop() { try { stream && stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
+  function close() { document.removeEventListener('keydown', onk, true); stop(); ov.remove(); }
+  function onk(e) {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (shot) $('lcUse').click(); else $('lcShot').click(); }
+  }
+  document.addEventListener('keydown', onk, true);
+  function draw() {
+    var w = shot ? shot.width : v.videoWidth, h = shot ? shot.height : v.videoHeight; if (!w) return null;
+    var cv = document.createElement('canvas'), r = rot % 180 !== 0;
+    cv.width = r ? h : w; cv.height = r ? w : h;
+    var x = cv.getContext('2d'); x.translate(cv.width / 2, cv.height / 2); x.rotate(rot * Math.PI / 180);
+    x.drawImage(shot || v, -w / 2, -h / 2, w, h); return cv;
+  }
+  $('lcRot').onclick = function () {
+    rot = (rot + 90) % 360;
+    if (shot) { var cv = draw(); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); }
+    else { v.style.transform = 'rotate(' + rot + 'deg)'; }
+  };
+  $('lcShot').onclick = function () {
+    if (!v.videoWidth) { $('lcMsg').textContent = 'الكاميرا لم تبدأ بعد…'; return; }
+    var cv = draw(); shot = null; rot = 0; v.style.transform = '';
+    c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0);
+    shot = cv; v.style.display = 'none'; c.style.display = 'block';
+    $('lcShot').style.display = 'none'; $('lcUse').style.display = ''; $('lcRe').style.display = '';
+    $('lcMsg').textContent = 'تأكد أن الورقة واضحة ومقروءة (دوّرها ↻ إذا كانت جانبية) ثم «استخدام الصورة»';
+  };
+  $('lcRe').onclick = function () { shot = null; rot = 0; c.style.display = 'none'; v.style.display = ''; v.style.transform = ''; $('lcShot').style.display = ''; $('lcUse').style.display = 'none'; $('lcRe').style.display = 'none'; $('lcMsg').textContent = ''; };
+  $('lcUse').onclick = function () {
+    c.toBlob(function (b) { close(); if (b) onFile(new File([b], 'camera_' + Date.now() + '.jpg', { type: 'image/jpeg' })); }, 'image/jpeg', 0.92);
+  };
+  $('lcX').onclick = close;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('lcMsg').textContent = 'هذا المتصفح لا يدعم الكاميرا — استخدم «اختر صورة».'; return; }
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
+    .then(function (s) { stream = s; v.srcObject = s; $('lcMsg').textContent = 'وجّه الكاميرا للورقة ثم اضغط التقاط'; })
+    .catch(function () { $('lcMsg').textContent = 'تعذّر تشغيل الكاميرا — اسمح للمتصفح باستخدامها (أيقونة 🔒 بجانب العنوان) أو استخدم «اختر صورة».'; });
+};
+</script>
+<script>
 /* ===== 📎 صورة/لقطة نتيجة الجهاز + ملاحظة التقرير (Hb Electrophoresis، CBC...) ===== */
 (function () {
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -2357,6 +2453,7 @@ window.lisRs = (function () {
       '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">' +
         '<select class="lm-mode"><option value="paper">ورقة / وصل مطبوع من الجهاز (تنظيف + قص)</option><option value="screen">لقطة شاشة الجهاز</option></select>' +
         '<label class="btn small lm-pick" style="cursor:pointer;margin:0;">📁 اختر صورة<input type="file" class="lm-file" accept="image/*,.jpg,.jpeg,.png,.webp,.bmp" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;"></label>' +
+        '<button type="button" class="btn small secondary lm-cam" title="التقاط الورقة بكاميرا الحاسبة (ثم تُقرأ النتائج تلقائياً)">📷 كاميرا</button>' +
         '<button type="button" class="btn small secondary lm-paste" title="الصق لقطة شاشة/صورة منسوخة (أو اضغط Ctrl+V داخل هذا المربع)">📋 لصق صورة</button>' +
         '<span class="lm-fname muted" style="font-size:12px;"></span>' +
         '<button type="button" class="btn small lm-up">⬆ رفع</button>' +
@@ -2394,6 +2491,7 @@ window.lisRs = (function () {
       if (!f.name || f.name === 'image.png') { try { f = new File([f], 'pasted_' + Date.now() + '.png', { type: f.type || 'image/png' }); } catch (e) {} }
       setPicked(f); setTimeout(function () { q('.lm-up').click(); }, 50); return true;
     }
+    q('.lm-cam').onclick = function () { window.lisCamShoot(function (f) { takeImage(f); }); };
     box.tabIndex = 0;
     box.addEventListener('paste', function (e) { var f = fromClipboardItems(e.clipboardData && e.clipboardData.items); if (f) { e.preventDefault(); takeImage(f); } });
     ['dragover', 'dragenter'].forEach(function (ev) { box.addEventListener(ev, function (e) { e.preventDefault(); box.style.background = 'rgba(15,118,110,.15)'; }); });
@@ -2877,4 +2975,78 @@ window.__aiSymResolve = function (values) {
 <script>/* ?img=1 من نافذة المريض: يفتح قسم رفع الصورة بأول تحليل يدعمه (CBC/الهيموغلوبين) */
 (function(){ if(!/[?&]img=1/.test(location.search)) return;
  window.addEventListener('load', function(){ setTimeout(function(){ var b=document.querySelector('.lm-open'); if(b){ try{ b.click(); }catch(e){} } }, 1500); }); })();</script>
+<script>/* v221: قاموس الاختصارات — اقتراحات أثناء الكتابة + توسيع الكود المعروف بالمسافة */
+(function () {
+  var D = [], pop = null, list = [], sel = 0, tgt = null, tok = null;
+  function load() { fetch('/api/abbr', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) { D = j.items || []; }).catch(function () {}); }
+  load();
+  function ok(el) { return el && el.tagName === 'TEXTAREA' && (el.hasAttribute('data-param-name') || /lm-note|st-note|st-v|st-stx/.test(el.className)); }
+  function fieldOK(e, el) {
+    var f = String(e.field || '*').toLowerCase().trim(); if (f === '*') return true;
+    var n = (el.getAttribute('data-param-name') || '').toLowerCase();
+    return f.split(/[,|]/).some(function (x) { x = x.trim(); return x && n.indexOf(x) >= 0; });
+  }
+  function token(el, upto) {
+    var s = el.value.slice(0, upto), m = s.match(/[^\s,;→]+$/);
+    return m ? { t: m[0], a: upto - m[0].length, b: upto } : null;
+  }
+  function hit(e, t) {
+    var l = t.toLowerCase();
+    return (e.code && e.code.toLowerCase().indexOf(l) === 0) || (e.glyph && e.glyph === t) || e.meaning.toLowerCase().indexOf(l) === 0;
+  }
+  function close() { if (pop) { pop.remove(); pop = null; } list = []; }
+  function put(el, a, b, txt) {
+    el.value = el.value.slice(0, a) + txt + el.value.slice(b);
+    var p = a + txt.length; el.setSelectionRange(p, p);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function accept(i) {
+    var e = list[i]; if (!e || !tgt || !tok) return;
+    put(tgt, tok.a, tok.b, e.meaning); close();
+    fetch('/api/abbr/use', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: e.id }) }).catch(function () {});
+    e.uses = (e.uses || 0) + 1;
+  }
+  function render(el) {
+    if (!pop) { pop = document.createElement('div'); pop.className = 'no-print'; pop.style.cssText = 'position:fixed;z-index:99999;background:#fff;border:1px solid #26529C;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.2);font:13px Arial;direction:ltr;max-width:420px;overflow:hidden'; document.body.appendChild(pop); }
+    var r = el.getBoundingClientRect(); pop.style.left = Math.max(4, r.left) + 'px'; pop.style.top = (r.bottom + 2) + 'px';
+    pop.innerHTML = '';
+    list.forEach(function (e, i) {
+      var d = document.createElement('div'); d.style.cssText = 'padding:5px 10px;cursor:pointer;white-space:pre-line;' + (i === sel ? 'background:#26529C;color:#fff' : '');
+      d.textContent = (e.glyph ? e.glyph + '  ' : '') + (e.code ? e.code + '  —  ' : '') + e.meaning.replace(/\n/g, ' ');
+      d.addEventListener('mousedown', function (ev) { ev.preventDefault(); accept(i); });
+      pop.appendChild(d);
+    });
+  }
+  document.addEventListener('input', function (ev) {
+    var el = ev.target; if (!ok(el)) return;
+    if (ev.inputType === 'insertText' && (ev.data === ' ' || ev.data === ',')) {      // توسيع كود معروف تماماً (حرفان فأكثر)
+      var p = el.selectionStart, t0 = token(el, p - 1);
+      if (t0 && (t0.t.length >= 2)) {
+        var ex = D.filter(function (e) { return fieldOK(e, el) && ((e.code && e.code.toLowerCase() === t0.t.toLowerCase() && e.code.length >= 2) || (e.glyph && e.glyph === t0.t)); })[0];
+        if (ex) { put(el, t0.a, p - 1, ex.meaning); fetch('/api/abbr/use', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ex.id }) }).catch(function () {}); close(); return; }
+      }
+    }
+    tgt = el; tok = token(el, el.selectionStart);
+    if (!tok) { close(); return; }
+    list = D.filter(function (e) { return fieldOK(e, el) && hit(e, tok.t); }).sort(function (a, b) { return (b.uses || 0) - (a.uses || 0); }).slice(0, 8);
+    if (!list.length) { close(); return; }
+    sel = 0; render(el);
+  }, true);
+  document.addEventListener('keydown', function (ev) {
+    if (!pop || !list.length || !ok(ev.target)) return;
+    if (ev.key === 'ArrowDown') { sel = (sel + 1) % list.length; render(ev.target); }
+    else if (ev.key === 'ArrowUp') { sel = (sel + list.length - 1) % list.length; render(ev.target); }
+    else if (ev.key === 'Enter' || ev.key === 'Tab') { accept(sel); }
+    else if (ev.key === 'Escape') { close(); return; }
+    else return;
+    ev.preventDefault(); ev.stopPropagation();
+  }, true);
+  document.addEventListener('focusout', function () { setTimeout(close, 150); }, true);
+  window.addEventListener('load', function () {
+    var a = document.createElement('a'); a.href = '/abbr-dictionary'; a.target = '_blank'; a.className = 'no-print'; a.textContent = '📖 قاموس الاختصارات';
+    a.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:9000;background:#26529C;color:#fff;padding:6px 12px;border-radius:16px;font:12px Tahoma;text-decoration:none';
+    document.body.appendChild(a);
+  });
+})();
+</script>
 {% endblock %}

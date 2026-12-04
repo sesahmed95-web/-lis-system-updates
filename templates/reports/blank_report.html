@@ -3,7 +3,7 @@
 {# تقرير بلانك: ترويسة + بيانات المريض (من base_report) + عنوان حر + نص منسّق وجداول + قوالب محفوظة. يُحفظ لكل تحليل لحاله. #}
 {% set bl = ot_blank(ot['id'] or 0) %}
 <style>
-  .bl-body { min-height:150mm; font-size:16px; line-height:1.7; padding:4px 2px; }
+  .bl-body { min-height:150mm; font-size:{{ result_value_font_size|default(16) }}px; line-height:1.7; padding:4px 2px; }
   .bl-body table { border-collapse:collapse; width:100%; margin:8px 0; }
   .bl-body td, .bl-body th { border:1px solid #000; padding:5px 8px; min-width:40px; }
   .bl-bar { margin:8px 0; display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:13px; }

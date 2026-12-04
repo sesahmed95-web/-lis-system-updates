@@ -1555,7 +1555,8 @@ def inject_globals():
     # حتى تنعرض بترويسة أي تقرير مطبوع (reports/*.html) بدون تمريرها يدويًا
     # من كل route. راجع Management → الإعدادات → إدارة قائمة الدكاترة.
     letterhead_doctors = get_letterhead_doctors(db)
-    letterhead_font_size = get_setting(db, "letterhead_font_size", "14")
+    letterhead_font_size = get_setting(db, "letterhead_font_size", "12")
+    patient_info_font_size = get_setting(db, "patient_info_font_size", "12")
     letterhead_font_family = get_setting(db, "letterhead_font_family", "Segoe UI, Tahoma, Arial, sans-serif")
     # حجم خط اسم التحليل وحجم خط النتيجة بكل التقارير المطبوعة — نفس أسلوب
     # letterhead_font_size أعلاه: محقونة هنا مرة وحدة فتنطبق تلقائيًا على كل
@@ -1679,6 +1680,7 @@ def inject_globals():
                 report_underline_style=report_underline_style,
                 letterhead_doctors=letterhead_doctors,
                 letterhead_font_size=letterhead_font_size,
+                patient_info_font_size=patient_info_font_size,
                 letterhead_font_family=letterhead_font_family,
                 test_name_font_size=test_name_font_size,
                 result_value_font_size=result_value_font_size,
@@ -2895,7 +2897,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v216", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v221", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -2908,7 +2910,7 @@ def print_visit_full_report(visit_id):
         return (
             "<div dir='rtl' style='padding:40px;text-align:center;"
             "font-family:Tahoma,Arial,sans-serif;color:#64748B;'>"
-            "لا توجد نتائج مكتملة بهذي الزيارة بعد لعرضها أو طباعتها.</div>"
+            "لا توجد نتائج مطابقة للطباعة (إما غير مكتملة أو سبقت طباعتها لو اخترت «الجديدة فقط»).</div>"
         )
     if request.args.get("fmt") != "html":
         try:
@@ -2916,6 +2918,7 @@ def print_visit_full_report(visit_id):
             pdf_path = _v210_pdf_path(_v209_pdf_prefix(visit_id=visit_id))
             _v86_html_to_pdf(html_content, request.url_root, pdf_path)
             if os.path.exists(pdf_path):
+                _v219_mark_printed(visit_id)
                 if request.args.get("inline") != "1" and _v88_is_local_request():
                     _v208_open_pdf(pdf_path)
                     if request.args.get("topdf") == "1":
@@ -3363,6 +3366,9 @@ def sections_manage():
                     tid = key[8:]
                     if tid.isdigit():
                         req = (request.form.get("requires_" + tid) or "").strip()
+                        _c = db.execute("SELECT code FROM test_definitions WHERE id=?", (int(tid),)).fetchone()
+                        if _c and str(_c["code"] or "").strip().upper() == "CBC":
+                            req = ""   # v222: CBC لا يتطلب أي تحليل (الارتباط باتجاه واحد)
                         db.execute("UPDATE test_definitions SET aliases=?, requires_codes=? WHERE id=?",
                                    (val.strip(), req, int(tid)))
                         n += 1
@@ -7669,13 +7675,62 @@ def _collect_report_bodies(order_test_ids):
     return head_html, body_sections
 
 
+# ---- v219: طباعة انتقائية (ots=1,2,3 | new=1 = غير المطبوع فقط) + تتبّع ما طُبع ----
+def _v219_ensure_printed(db):
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS ot_printed (order_test_id INTEGER PRIMARY KEY, printed_at TEXT)")
+    except Exception:
+        pass
+
+
+def _v219_sel_sql(only_ots=False):
+    """جزء SQL إضافي يُضاف لاستعلامات الطباعة حسب ?ots= و ?new=1 (أرقام فقط → آمن)."""
+    try:
+        frag = ""
+        ots = (request.args.get("ots") or "").strip()
+        if ots:
+            ids = [str(int(x)) for x in ots.split(",") if x.strip().isdigit()]
+            if ids:
+                frag += " AND ot.id IN (%s)" % ",".join(ids)
+        if request.args.get("new") == "1" and not only_ots:
+            _v219_ensure_printed(get_db())
+            frag += " AND ot.id NOT IN (SELECT order_test_id FROM ot_printed)"
+        return frag
+    except Exception:
+        return ""
+
+
+def _v219_mark_printed(visit_id):
+    try:
+        db = get_db()
+        _v219_ensure_printed(db)
+        rows = db.execute(
+            "SELECT ot.id FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+            "WHERE o.visit_id=? AND ot.status IN ('Completed','Verified')" + _v219_sel_sql(True), (visit_id,)).fetchall()
+        for r in rows:
+            db.execute("INSERT OR REPLACE INTO ot_printed(order_test_id, printed_at) VALUES(?, datetime('now','localtime'))", (r["id"],))
+        db.commit()
+    except Exception:
+        _v74_log_exc("v219 mark printed")
+
+
+@app.route("/visit/<int:visit_id>/printed-status")
+def v219_printed_status(visit_id):
+    db = get_db()
+    _v219_ensure_printed(db)
+    rows = db.execute(
+        "SELECT ot.id, ot.status, (SELECT 1 FROM ot_printed p WHERE p.order_test_id=ot.id) AS pr "
+        "FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=?", (visit_id,)).fetchall()
+    return jsonify({str(r["id"]): {"done": r["status"] in ("Completed", "Verified"), "printed": bool(r["pr"])} for r in rows})
+
+
 def _build_combined_designed_reports_html(visit_id):
     db = get_db()
     order_tests = db.execute(
         "SELECT ot.id, ot.status, td.code as test_code, td.name as test_name, td.department as test_department "
         "FROM order_tests ot JOIN orders o ON o.id = ot.order_id "
         "JOIN test_definitions td ON td.id = ot.test_definition_id "
-        "WHERE o.visit_id=? AND ot.status IN ('Completed', 'Verified') ORDER BY ot.id",
+        "WHERE o.visit_id=? AND ot.status IN ('Completed', 'Verified')" + _v219_sel_sql() + " ORDER BY ot.id",
         (visit_id,),
     ).fetchall()
     order_pref_raw = get_setting(db, "results_entry_test_order", "")
@@ -11058,7 +11113,7 @@ def _print_combined_panel_core(visit_id):
         "td.panel_color as panel_color, td.panel_page_break as panel_page_break "
         "FROM order_tests ot JOIN test_definitions td ON td.id = ot.test_definition_id "
         "JOIN orders o ON o.id = ot.order_id "
-        "WHERE o.visit_id=? AND ot.status IN ('Completed', 'Verified') "
+        "WHERE o.visit_id=? AND ot.status IN ('Completed', 'Verified') " + _v219_sel_sql() + " "
         "ORDER BY COALESCE(NULLIF(TRIM(td.report_group), ''), td.department), td.name",
         (visit_id,),
     ).fetchall()
@@ -11277,7 +11332,7 @@ def print_combined_panel(visit_id):
     rows = db.execute(
         "SELECT ot.id, td.code AS code, td.name AS name, td.department AS dept "
         "FROM order_tests ot JOIN test_definitions td ON td.id = ot.test_definition_id "
-        "JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=? AND ot.status IN ('Completed','Verified') ORDER BY ot.id",
+        "JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=? AND ot.status IN ('Completed','Verified')" + _v219_sel_sql() + " ORDER BY ot.id",
         (visit_id,),
     ).fetchall()
     if any((_r["code"] or "") == "CBC" for _r in rows):   # v80: ESR يطلع داخل تقرير CBC
@@ -11436,6 +11491,29 @@ def _auto_report_template(db, test_definition_id, test_name):
         "heading": test_name or "", "heading_align": "center", "rows_align": "right",
         "rows_json": json.dumps([{"param_name": p["name"]} for p in params], ensure_ascii=False),
     }
+
+
+
+_V221_DUMMY_VALUES = {"—", "0000", "-"}
+
+
+def _v221_clean_layout(layout):
+    """v221: تصاميم حُفظت من «معاينة التصميم» حملت معها بيانات المريض الوهمية (اسم المريض — معاينة تصميم فقط، —، 0000، تاريخ)
+    وصارت تغطي بيانات المريض الحقيقية بالطباعة (ظهر هذا بتقرير BF). نحذف هذي القيم الوهمية من text_overrides فقط."""
+    try:
+        if isinstance(layout, dict) and isinstance(layout.get("text_overrides"), dict):
+            clean = {}
+            for k, v in layout["text_overrides"].items():
+                sv = str(v).strip() if isinstance(v, str) else None
+                if sv is not None and "footer" not in str(k).lower() and (
+                        "معاينة تصميم" in sv or sv in _V221_DUMMY_VALUES or re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", sv)):
+                    continue
+                clean[k] = v
+            layout = dict(layout)
+            layout["text_overrides"] = clean
+    except Exception:
+        pass
+    return layout
 
 
 def _print_report_impl_v79(order_test_id):
@@ -11813,6 +11891,7 @@ def _print_report_impl_v79(order_test_id):
     report_layout, report_layout_has_patient_override = get_report_layout(
         db, ot["test_definition_id"], order_test_id
     )
+    report_layout = _v221_clean_layout(report_layout)
     # ملاحظة: تُمرَّر "parameters" هنا (قائمة صفوف test_parameters الخام) —
     # وليس "params" (dict بصيغة name→value المبني أعلاه بسطر 3710 للقوالب
     # القديمة CBC/custom). كان بالخطأ يُمرَّر params هنا، فـ Python يتكرّر
@@ -12041,6 +12120,7 @@ def api_report_layout_save():
         return jsonify({"error": "scope_id غير صالح"}), 400
     if not isinstance(layout, dict):
         return jsonify({"error": "layout غير صالح"}), 400
+    layout = _v221_clean_layout(layout)
     save_report_layout(db, scope, scope_id, layout, user_id=session.get("user_id"))
     log_action("SaveReportLayout", scope, scope_id)
     return jsonify({"ok": True})
@@ -15586,6 +15666,13 @@ def app_settings():
                 set_setting(db, "letterhead_font_size", str(lh_size))
             except ValueError:
                 pass
+        # v222: حجم خط معلومات المريض (Patient Name/Age/Sex...) — إعداد عام واحد لكل التقارير
+        pi_size_raw = request.form.get("patient_info_font_size", "").strip()
+        if pi_size_raw:
+            try:
+                set_setting(db, "patient_info_font_size", str(max(8, min(30, int(pi_size_raw)))))
+            except ValueError:
+                pass
         lh_family_raw = request.form.get("letterhead_font_family", "").strip()
         if lh_family_raw:
             set_setting(db, "letterhead_font_family", lh_family_raw)
@@ -15946,7 +16033,8 @@ def app_settings():
         "report_col_pad": get_setting(db, "report_col_pad", "12"),
         "whatsapp_country_code": get_setting(db, "whatsapp_country_code", "964"),
         "pdf_archive_dir": get_setting(db, "pdf_archive_dir", ""),
-        "letterhead_font_size": get_setting(db, "letterhead_font_size", "14"),
+        "letterhead_font_size": get_setting(db, "letterhead_font_size", "12"),
+        "patient_info_font_size": get_setting(db, "patient_info_font_size", "12"),
         "letterhead_font_family": get_setting(db, "letterhead_font_family", "Segoe UI, Tahoma, Arial, sans-serif"),
         "test_name_font_size": get_setting(db, "test_name_font_size", "16"),
         "result_value_font_size": get_setting(db, "result_value_font_size", "16"),
@@ -22643,6 +22731,7 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
             "For analyzer printouts: name_en = First Name + Last Name as printed; name_ar = the Arabic patient name if it is written anywhere on the sheet (header line after the Arabic words for patient name); "
             "sex and age as printed (for example 'Male', '32 Years')."
         )
+        prompt += _v221_prompt_hint()
         data = {}
         _tries = [0] if (im.width <= im.height) else [0, 90, 270]    # صورة أفقية: غالباً ورقة مقلوبة → جرّب التدوير تلقائياً
         for _ri, _rr in enumerate(_tries):
@@ -24256,6 +24345,159 @@ def v208_print_last_pdf():
     except Exception as e:
         return jsonify(ok=False, message="تعذّرت الطباعة المباشرة: %s — اطبع من برنامج الـPDF (Ctrl+P)" % e)
 
+
+
+# ---- v221: قاموس الاختصارات والرموز (إكمال تلقائي بحقول النتائج + قراءة خط الطبيب) ----
+_V221_SEED = [
+    ("RBC", "N", "", "Normochromic normocytic"), ("RBC", "HC", "", "Hypochromic"), ("RBC", "MC", "", "Microcytic"),
+    ("RBC", "G/NC", "", "Generally normochromic"), ("RBC", "anisochromia", "", "anisochromia"),
+    ("WBC", "N", "", "Normal count and morphology (for his age)"),
+    ("Platelet", "N", "", "Within normal limits"), ("Platelet", "W", "", "Within normal limits"),
+    ("Conclusion", "mca", "", "Microcytic anemia\n→ blood loss?\n→ Family history of anemia?"),
+    ("Conclusion", "cis", "", "→ Check iron study"),
+    ("Conclusion", "nca", "", "Normocytic anemia"),
+    ("*", "tc", "⊙", "Target cells"), ("*", "cg", "⬭", "Cigar cells"), ("*", "td", "💧", "Tear drop cells"),
+    ("*", "frag", "⌇", "Fragmented RBCs"), ("*", "nrbc", "", "few nucleated RBCs"),
+]
+
+
+def _v221_db():
+    db = get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS abbr_dict (id INTEGER PRIMARY KEY AUTOINCREMENT, field TEXT NOT NULL DEFAULT '*', "
+               "code TEXT NOT NULL DEFAULT '', glyph TEXT NOT NULL DEFAULT '', meaning TEXT NOT NULL, image TEXT, "
+               "uses INTEGER NOT NULL DEFAULT 0, UNIQUE(field, code, glyph))")
+    if not db.execute("SELECT 1 FROM abbr_dict LIMIT 1").fetchone():
+        for f, c, g, m in _V221_SEED:
+            db.execute("INSERT OR IGNORE INTO abbr_dict(field, code, glyph, meaning) VALUES(?,?,?,?)", (f, c, g, m))
+        db.commit()
+    return db
+
+
+@app.route("/api/abbr")
+@login_required
+def v221_abbr_list():
+    db = _v221_db()
+    rows = db.execute("SELECT id, field, code, glyph, meaning, image, uses FROM abbr_dict ORDER BY uses DESC, id").fetchall()
+    return jsonify(ok=True, items=[dict(r) for r in rows])
+
+
+@app.route("/api/abbr/save", methods=["POST"])
+@login_required
+def v221_abbr_save():
+    d = request.get_json(silent=True) or {}
+    field = (d.get("field") or "*").strip() or "*"
+    code = (d.get("code") or "").strip()
+    glyph = (d.get("glyph") or "").strip()
+    meaning = (d.get("meaning") or "").strip()
+    image = d.get("image") or None
+    if image and (not str(image).startswith("data:image/") or len(str(image)) > 400000):
+        image = None
+    if not meaning or not (code or glyph or image):
+        return jsonify(ok=False, error="اكتب المعنى مع كود أو رمز أو صورة."), 400
+    db = _v221_db()
+    try:
+        if d.get("id"):
+            db.execute("UPDATE abbr_dict SET field=?, code=?, glyph=?, meaning=?, image=? WHERE id=?",
+                       (field, code, glyph, meaning, image, int(d["id"])))
+        else:
+            db.execute("INSERT INTO abbr_dict(field, code, glyph, meaning, image) VALUES(?,?,?,?,?)",
+                       (field, code, glyph, meaning, image))
+        db.commit()
+    except Exception as exc:
+        return jsonify(ok=False, error="موجود مسبقاً بنفس الحقل والكود: %s" % exc), 400
+    return jsonify(ok=True)
+
+
+@app.route("/api/abbr/delete", methods=["POST"])
+@login_required
+def v221_abbr_delete():
+    d = request.get_json(silent=True) or {}
+    db = _v221_db()
+    db.execute("DELETE FROM abbr_dict WHERE id=?", (int(d.get("id") or 0),))
+    db.commit()
+    return jsonify(ok=True)
+
+
+@app.route("/api/abbr/use", methods=["POST"])
+@login_required
+def v221_abbr_use():
+    d = request.get_json(silent=True) or {}
+    db = _v221_db()
+    db.execute("UPDATE abbr_dict SET uses = uses + 1 WHERE id=?", (int(d.get("id") or 0),))
+    db.commit()
+    return jsonify(ok=True)
+
+
+def _v221_prompt_hint():
+    """يُضاف لتعليمات قراءة الصور حتى يفهم الذكاء رموز الطبيب الفاحص."""
+    try:
+        rows = _v221_db().execute("SELECT field, code, glyph, meaning FROM abbr_dict").fetchall()
+    except Exception:
+        return ""
+    parts = []
+    for r in rows:
+        key = " / ".join(x for x in (r["code"], r["glyph"]) if x)
+        if key:
+            parts.append("%s [%s] = %s" % (key, r["field"], str(r["meaning"]).replace("\n", " ; ")))
+    if not parts:
+        return ""
+    return (" The examining doctor writes abbreviations and hand-drawn symbols. Expand them to the full meaning using this dictionary "
+            "(format: written form [field] = meaning): " + " | ".join(parts[:80]) + ". "
+            "A circle with a dot in the middle = Target cells; a long thin ellipse = Cigar cells; a teardrop shape = Tear drop cells; "
+            "a jagged torn shape = Fragmented RBCs. Differential counts like N14 L78 M3 E4 b1 mean Neutrophils 14, Lymphocytes 78, "
+            "Monocytes 3, Eosinophils 4, Basophils 1. Do not invent a meaning for a symbol that is not in this dictionary: copy it as printed.")
+
+
+_V221_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>قاموس الاختصارات</title><style>
+body{font:15px Tahoma,Arial,sans-serif;background:#f1f5f9;margin:0;padding:16px;color:#14213D}
+.c{max-width:900px;margin:0 auto 14px;background:#fff;border-radius:12px;padding:14px}
+h2{margin:0 0 10px;font-size:18px;color:#26529C}
+input,textarea,select{font:14px Arial;padding:7px;border:1px solid #94a3b8;border-radius:8px;box-sizing:border-box}
+.r{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:flex-start}
+button{padding:7px 14px;border:0;border-radius:8px;background:#26529C;color:#fff;cursor:pointer;font-weight:700}
+button.g{background:#e2e8f0;color:#14213D}button.x{background:#b91c1c}
+.pal button{font-size:20px;padding:4px 10px;background:#f1f5f9;color:#14213D;border:1px solid #cbd5e1}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #e2e8f0;padding:6px;text-align:right;vertical-align:top;font-size:13px}
+td img{height:34px;border:1px solid #cbd5e1;border-radius:4px}
+#cv{max-width:100%;border:1px dashed #64748b;cursor:crosshair;display:none}
+</style></head><body>
+<div class="c"><a href="/" style="text-decoration:none">🔙 الرئيسية</a></div>
+<div class="c"><h2>إضافة / تعديل</h2>
+<div class="r"><input id="f" placeholder="الحقل: RBC أو WBC أو Conclusion أو * للكل" style="width:260px" value="*">
+<input id="c" placeholder="كود قصير (مثلاً tc)" dir="ltr" style="width:170px">
+<input id="g" placeholder="الرمز" style="width:90px;font-size:18px;text-align:center">
+<textarea id="m" rows="2" placeholder="المعنى الكامل (يقبل عدة أسطر)" dir="ltr" style="flex:1;min-width:240px"></textarea></div>
+<div class="pal r" id="pal"></div>
+<div class="r"><label>📷 رمز من صورة: <input type="file" id="fi" accept="image/*"></label><span style="color:#64748b">حدّد بالماوس الجزء المطلوب من الرسمة</span></div>
+<canvas id="cv"></canvas><div class="r"><img id="pv" style="height:50px;display:none;border:1px solid #cbd5e1">
+<button id="sv">حفظ</button><button class="g" id="cl">جديد</button></div><div id="msg" style="color:#b91c1c"></div></div>
+<div class="c"><h2>القاموس</h2><table><thead><tr><th>الحقل</th><th>الكود</th><th>الرمز</th><th>المعنى</th><th>صورة</th><th>الاستعمال</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+<script>
+var items=[],cur=0,img='';
+['⊙','◯','⬭','⬯','💧','⌇','●','○','▲','✚','✱','⇒','▶','↓','↑'].forEach(function(s){var b=document.createElement('button');b.type='button';b.textContent=s;b.onclick=function(){document.getElementById('g').value=s};document.getElementById('pal').appendChild(b)});
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function load(){fetch('/api/abbr',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){items=j.items||[];var h='';items.forEach(function(e,i){h+='<tr><td>'+esc(e.field)+'</td><td dir="ltr">'+esc(e.code)+'</td><td style="font-size:20px">'+esc(e.glyph)+'</td><td dir="ltr" style="white-space:pre-line">'+esc(e.meaning)+'</td><td>'+(e.image?'<img src="'+e.image+'">':'')+'</td><td>'+e.uses+'</td><td><button class="g" onclick="ed('+i+')">تعديل</button> <button class="x" onclick="del('+e.id+')">حذف</button></td></tr>'});document.getElementById('tb').innerHTML=h})}
+function ed(i){var e=items[i];cur=e.id;img=e.image||'';f.value=e.field;c.value=e.code;g.value=e.glyph;m.value=e.meaning;pv.src=img;pv.style.display=img?'':'none';scrollTo(0,0)}
+function del(id){if(!confirm('حذف هذا السطر؟'))return;fetch('/api/abbr/delete',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).then(load)}
+function clr(){cur=0;img='';f.value='*';c.value='';g.value='';m.value='';pv.style.display='none';cv.style.display='none';msg.textContent=''}
+document.getElementById('cl').onclick=clr;
+document.getElementById('sv').onclick=function(){fetch('/api/abbr/save',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:cur||null,field:f.value,code:c.value,glyph:g.value,meaning:m.value,image:img})}).then(function(r){return r.json()}).then(function(j){if(j.ok){clr();load()}else msg.textContent=j.error||'تعذر الحفظ'})};
+var im0=null,sx=0,sy=0,dr=false,ctx=cv.getContext('2d');
+fi.onchange=function(){var fl=fi.files[0];if(!fl)return;var u=URL.createObjectURL(fl);im0=new Image();im0.onload=function(){var k=Math.min(1,700/im0.width);cv.width=im0.width*k;cv.height=im0.height*k;ctx.drawImage(im0,0,0,cv.width,cv.height);cv.style.display='block'};im0.src=u};
+function pos(e){var r=cv.getBoundingClientRect(),t=e.touches?e.touches[0]:e;return[(t.clientX-r.left)*cv.width/r.width,(t.clientY-r.top)*cv.height/r.height]}
+cv.onmousedown=function(e){var p=pos(e);sx=p[0];sy=p[1];dr=true};
+cv.onmousemove=function(e){if(!dr)return;var p=pos(e);ctx.drawImage(im0,0,0,cv.width,cv.height);ctx.strokeStyle='#dc2626';ctx.lineWidth=2;ctx.strokeRect(sx,sy,p[0]-sx,p[1]-sy)};
+cv.onmouseup=function(e){if(!dr)return;dr=false;var p=pos(e),x=Math.min(sx,p[0]),y=Math.min(sy,p[1]),w=Math.abs(p[0]-sx),h=Math.abs(p[1]-sy);if(w<8||h<8)return;var o=document.createElement('canvas'),k=Math.min(1,160/Math.max(w,h));o.width=w*k;o.height=h*k;ctx.drawImage(im0,0,0,cv.width,cv.height);o.getContext('2d').drawImage(cv,x,y,w,h,0,0,o.width,o.height);img=o.toDataURL('image/png');pv.src=img;pv.style.display=''};
+load();
+</script></body></html>"""
+
+
+@app.route("/abbr-dictionary")
+@login_required
+def v221_abbr_page():
+    _v221_db()
+    return Response(_V221_PAGE, mimetype="text/html")
 
 
 if __name__ == "__main__":

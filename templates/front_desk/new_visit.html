@@ -993,11 +993,15 @@
   }
 
   // شرط الارتباط: BF يحتاج CBC. CBC المضاف تلقائيًا يُزال إذا أُلغي BF (إلا إذا اختاره المستخدم بنفسه). CBC لا يجلب BF.
+  // v222: تحليل اسمه «بدون CBC» (مثل Hb Electrophoresis بدون CBC) لا يجلب CBC أبداً. الارتباط باتجاه واحد فقط: BF/Retic/Hb Electro ← CBC، وCBC لا يجلب أي تحليل.
+  function nvIsNoCbc(m) {
+    return /(بدون|بلا|without|w\/o|no)[\s._-]*(cbc|complete\s*blood)/i.test([m.name, m.name_ar, m.code].join(' '));
+  }
   function nvEnforceRequires() {
     const need = {};
     document.querySelectorAll('.test-check:checked').forEach(function (cb) {
       const m = TEST_META[cb.value];
-      if (!m) return;
+      if (!m || nvIsNoCbc(m) || String(m.code || '').toUpperCase() === 'CBC') return;   // v222: CBC نفسه لا يجلب أي تحليل أبداً
       m.requires.forEach(function (rid) { (need[rid] = need[rid] || []).push(cb.value); });
     });
     Object.keys(need).forEach(function (rid) {

@@ -15,7 +15,7 @@
 {% endif %}
 {% if rs.id == 'vitek' %}
 <style>
-  .vk { direction:ltr; text-align:left; font-size:{{ rs.opts.font|default(14) }}px; color:#000; }
+  .vk { direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px; color:#000; }
   .vk-t { font-size:1.25em; font-weight:700; margin:6px 0 4px; }
   .vk-hd { margin:4px 0 10px; line-height:1.55; } .vk-hd b { display:inline-block; min-width:140px; }
   .vk-sub { display:flex; align-items:baseline; justify-content:space-between; border:1px solid {{ rs.opts.line|default('#000') }}; border-bottom:0; padding:3px 8px; font-weight:700; }
@@ -69,16 +69,16 @@
 </div>
 {% else %}
 <style>
-  .cs-h { direction:ltr; text-align:left; margin:6px 0; font-size:16px; }
-  .cs-org { margin:14px 0 4px; font-size:17px; font-weight:700; direction:ltr; text-align:left; }
+  .cs-h { direction:ltr; text-align:left; margin:6px 0; font-size:{{ result_value_font_size|default(16) }}px; }
+  .cs-org { margin:14px 0 4px; font-size:{{ (result_value_font_size|default(16)|int) + 1 }}px; font-weight:700; direction:ltr; text-align:left; }
   .cs-org i { font-style:italic; }
-  .cs-tbl { width:100%; border-collapse:collapse; direction:ltr; font-size:15px; margin-top:6px; table-layout:fixed; }
-  .cs-tbl th { padding:6px 8px; border:1px solid #000; color:#fff; font-size:15px; }
+  .cs-tbl { width:100%; border-collapse:collapse; direction:ltr; font-size:{{ result_value_font_size|default(16) }}px; margin-top:6px; table-layout:fixed; }
+  .cs-tbl th { padding:6px 8px; border:1px solid #000; color:#fff; font-size:{{ result_value_font_size|default(16) }}px; }
   .cs-tbl td { padding:6px 10px; border:1px solid #000; vertical-align:top; }
   .cs-tbl .s { background:#15803d; } .cs-tbl .i { background:#b45309; } .cs-tbl .r { background:#b91c1c; }
   .cs-tbl li { margin:0 0 3px 0; }
   .cs-tbl ul { margin:0; padding-left:16px; }
-  .cs-note { direction:ltr; text-align:left; white-space:pre-wrap; margin-top:12px; font-size:15px; }
+  .cs-note { direction:ltr; text-align:left; white-space:pre-wrap; margin-top:12px; font-size:{{ result_value_font_size|default(16) }}px; }
   @media print { .cs-tbl th { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 </style>
 <div class="report-heading" data-keep="1" style="font-style:italic; text-decoration:underline;">Culture &amp; Sensitivity</div>
@@ -106,5 +106,5 @@
 {# v175-media #}
 {% set _m175 = ot_media(ot['id'] or 0) %}
 {% if _m175.images %}<div style="text-align:center;margin:12px 0;">{% for im in _m175.images %}<img src="{{ im.url }}" alt="" style="max-width:100%;max-height:200mm;height:auto;display:block;margin:0 auto 8px;">{% endfor %}</div>{% endif %}
-{% if _m175.comment %}<div class="cs-note" style="direction:ltr;text-align:left;margin-top:10px;font-size:15px;white-space:pre-wrap;">{{ _m175.comment }}</div>{% endif %}
+{% if _m175.comment %}<div class="cs-note" style="direction:ltr;text-align:left;margin-top:10px;font-size:{{ result_value_font_size|default(16) }}px;white-space:pre-wrap;">{{ _m175.comment }}</div>{% endif %}
 {% endblock %}

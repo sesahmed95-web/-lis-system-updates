@@ -1587,9 +1587,15 @@ def expand_required_tests(db, test_ids):
     seen = set(out)
     i = 0
     while i < len(out):
-        row = db.execute("SELECT requires_codes FROM test_definitions WHERE id=?", (out[i],)).fetchone()
+        row = db.execute("SELECT requires_codes, name, name_ar, code FROM test_definitions WHERE id=?", (out[i],)).fetchone()
         i += 1
         if not row or not (row["requires_codes"] or "").strip():
+            continue
+        if str(row["code"] or "").strip().upper() == "CBC":   # v222: CBC نفسه لا يجلب أي تحليل أبداً (حتى لو وُجد شرط ارتباط خاطئ بالبيانات)
+            continue
+        # v222: تحليل اسمه «بدون CBC» (مثل Hb Electrophoresis بدون CBC) لا يجلب CBC أبداً
+        if re.search(r"(بدون|بلا|without|w/o|no)[\s._-]*(cbc|complete\s*blood)",
+                     " ".join(str(row[k] or "") for k in ("name", "name_ar", "code")), re.I):
             continue
         for code in [c.strip() for c in row["requires_codes"].split(",") if c.strip()]:
             r = db.execute("SELECT id FROM test_definitions WHERE UPPER(code)=UPPER(?) AND is_active=1", (code,)).fetchone()
@@ -1836,6 +1842,8 @@ def ensure_sections_schema(conn):
     conn.commit()
     sync_test_sections(conn)
     # بذور مرة وحدة: BF يحتاج CBC + رموز بديلة شائعة (لا تُكتب فوق تعديلك لاحقًا)
+    conn.execute("UPDATE test_definitions SET requires_codes='' WHERE UPPER(code)='CBC' AND COALESCE(requires_codes,'')<>''")   # v222: CBC لا يتطلب أي تحليل
+    conn.commit()
     done = conn.execute("SELECT value FROM settings WHERE key='v54_seeded'").fetchone()
     if not done:
         conn.execute("UPDATE test_definitions SET requires_codes='CBC' WHERE UPPER(code)='BF' AND COALESCE(requires_codes,'')=''")

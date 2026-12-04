@@ -1,0 +1,82 @@
+{% extends "reports/base_report.html" %}
+{% block report_body %}
+{% set rs = report_style('bma') %}
+<style>@media print{.footer-address{bottom:12mm !important}}</style>
+{% if rs.id == 'blue' %}
+{# ===== ستايل أشرطة زرقاء (حسب الصورة) ===== #}
+{% set o = rs.opts %}
+{% set fixed = ['Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis'] %}
+<style>
+  .bm-blue { direction:ltr; text-align:left; border:1.5px solid {{ o.border }}; font-size:{{ o.font }}px; color:#111; margin-top:6px; }
+  .bm-blue .bm-bar { background:{{ o.head_bg }}; border-bottom:1.5px solid {{ o.border }}; padding:7px 16px; font-weight:700; }
+  .bm-blue .bm-bar + .bm-bar { border-top:0; }
+  .bm-blue .bm-body { padding:10px 18px 12px; border-bottom:1.5px solid {{ o.border }}; }
+  .bm-blue .bm-body:last-child { border-bottom:0; }
+  .bm-blue ul.bm-list { list-style:none; margin:0; padding:0; }
+  .bm-blue ul.bm-list > li { margin:3px 0; line-height:1.45; }
+  .bm-blue ul.bm-list > li::before { content:"{{ (o.bullet or '•')|replace('"','')|replace('\\','') }}"; margin-inline-end:6px; font-weight:700; }
+  .bm-blue .bm-list b { color:#111; }
+  .bm-blue .bm-concl { padding-inline-start:26px; }
+  .bm-blue .bm-concl ul { margin:2px 0; padding-inline-start:18px; }
+  .bm-blue .bm-concl li::marker { content:"• "; }
+  .bm-blue .rich-note { display:inline; }
+  .bm-blue .bm-concl .rich-note { display:block; }
+</style>
+<div class="bm-blue">
+  <div class="bm-bar">{{ o.no_label or 'BM aspirate No.:' }} {{ sample_no or '' }}{% if params.get('Biopsy No') %} &nbsp;&nbsp;|&nbsp;&nbsp; Biopsy No.: {{ params.get('Biopsy No') }}{% endif %}</div>
+  <div class="bm-bar">Bone Marrow Aspirate Examination Report:</div>
+  <div class="bm-body">
+    <ul class="bm-list">
+      {% for key in fixed %}
+      <li><b>{{ key }}:</b> {{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</li>
+      {% endfor %}
+      {# أي بارامتر إضافي أضفته للتحليل (M:E ratio, Plasma cells, Iron stain …) يظهر كنقطة تلقائيًا #}
+      {% for p in (params_list or []) %}{% if p['name'] not in fixed and p['name'] not in ('Conclusion', 'Biopsy No') and params.get(p['name']) %}
+      <li><b>{{ p['name'] }}:</b> {{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</li>
+      {% endif %}{% endfor %}
+    </ul>
+  </div>
+  <div class="bm-bar">Conclusion:</div>
+  <div class="bm-body bm-concl">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), bullets=True, style='min-height:50px;') }}</div>
+</div>
+
+{% else %}
+{# v213: تصميم العميل (Bone marrow asp. report): كل حقل بإطاره، العنوان والنتيجة بنفس السطر، كل النصوص قابلة للتعديل والتنسيق،
+   حقل Clinical notes بالأعلى، سطر Examiner + تاريخ (يوم/شهر قابلان للكتابة + السنة). بدون Aspirate/Biopsy No. #}
+{% set _yr = ((visit_date or '').split('/')[-1]).strip() %}
+<style>
+  .bm2 { direction:ltr; text-align:left; font-family:'Times New Roman',serif; font-style:italic; font-size:15px; color:#000; margin-top:6px; }
+  .bm2 .bm2-title { text-align:center; font-weight:700; font-size:17px; text-decoration:underline; margin:4px 0 10px; }
+  .bm2 .bm2-box { border:1.2px solid #000; }
+  .bm2 .bm2-row { padding:6px 10px; border-bottom:1.2px solid #000; line-height:1.55; }
+  .bm2 .bm2-row:last-child { border-bottom:0; }
+  .bm2 .bm2-h { color:#1F3A7A; font-weight:700; }
+  .bm2 .bm2-v { font-weight:700; color:#000; }
+  .bm2 .bm2-concl { margin-top:2px; font-weight:700; }
+  .bm2 .bm2-exam { margin-top:14px; font-weight:700; }
+  .bm2 .bm2-date { margin-top:6px; font-weight:700; }
+  .bm2 .bm2-date .dd { display:inline-block; min-width:34px; border-bottom:1px solid #000; text-align:center; }
+</style>
+<div class="bm2">
+  <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow asp. report', style='display:inline') }}</div>
+  <div class="bm2-box">
+    <div class="bm2-row bm2-note"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical Note:', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), style='display:inline; min-width:120px') }}</span></div>
+    {% for key in ['Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis'] %}
+    <div class="bm2-row"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-' ~ key, key ~ ':', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</span></div>
+    {% endfor %}
+    {% for p in (params_list or []) %}{% if p['name'] not in ['Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis', 'Clinical notes', 'Conclusion', 'Biopsy No'] and params.get(p['name']) %}
+    <div class="bm2-row"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-' ~ (p['name']|replace(' ', '_')), p['name'] ~ ':', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</span></div>
+    {% endif %}{% endfor %}
+    <div class="bm2-row"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline') }}</span>
+      <div class="bm2-concl">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), conclusion=True, style='min-height:40px;') }}</div></div>
+  </div>
+  <div class="bm2-exam">{{ rich_note(order_test_id, 'bm2-examiner', 'Examiner', style='display:inline') }}</div>
+  <div class="bm2-date"><span class="dd">{{ rich_note(order_test_id, 'bm2-day', '', style='display:inline-block; min-width:30px') }}</span> / <span class="dd">{{ rich_note(order_test_id, 'bm2-mon', '', style='display:inline-block; min-width:30px') }}</span> / {{ _yr }}</div>
+</div>
+<script>
+// صف Clinical Note الفارغ لا يُطبع
+(function(){ function f(){ var r=document.querySelector('.bm2-note'); if(!r) return; var t=r.querySelector('.bm2-v'); r.style.display=((t&&t.textContent||'').trim())?'':'none'; }
+  window.addEventListener('beforeprint',function(){ f(); }); window.addEventListener('afterprint',function(){ var r=document.querySelector('.bm2-note'); if(r) r.style.display=''; }); })();
+</script>
+{% endif %}
+{% endblock %}

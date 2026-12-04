@@ -10,7 +10,7 @@
 {% set can_hide = is_design_preview|default(false) %}
 {% set hidden = o.hide or [] %}
 <style>
-  .lt-cbc { width:100%; border-collapse:collapse; direction:ltr; font-family:Arial, Helvetica, sans-serif; font-size:{{ o.font }}px; color:#000; }
+  .lt-cbc { width:100%; border-collapse:collapse; direction:ltr; font-family:Arial, Helvetica, sans-serif; font-size:{{ result_value_font_size|default(16) }}px; color:#000; }
   .lt-cbc thead th { border-top:2px solid {{ o.line }}; border-bottom:2px solid {{ o.line }}; padding:6px 8px; text-align:center; font-weight:700;
                      font-family:"Times New Roman", serif; text-decoration:underline; font-size:1.02em; }
   .lt-cbc thead th.c-name { text-align:left; }
@@ -94,7 +94,7 @@ function rsHide(key, row) {
 {% endif %}
 
 {% else %}
-<div class="report-heading" style="margin-top:-6px; margin-bottom:12px;">Complete Blood Count (CBC)</div>
+<div class="report-heading" style="margin-top:-16px; margin-bottom:8px;">Complete Blood Count (CBC)</div>
 
 <style>
   /* فاصل بصري بين مجاميع الـCBC الثلاث (كريات الدم البيضاء بكل أنواعها /
@@ -125,10 +125,10 @@ function rsHide(key, row) {
     {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and row.flag) else none %}
     <tr{% if row.highlight %} style="background:#FFF59D;"{% endif %}>
       <td class="editable-label" style="text-align:left; font-weight:bold;">{{ row.name }}</td>
-      <td{% if row.value_align %} style="text-align:{{ row.value_align }};"{% endif %}><span{% if auto_color %} style="color:{{ auto_color }};"{% endif %}>{{ row.result }}</span>{% if show_result_flag and row.flag and row.flag != 'Normal' %}<span class="flag-badge" style="{% if auto_color %}color:{{ auto_color }};{% endif %}">{{ row.flag }}</span>{% endif %}{% if show_prev_values and row.previous %}<br><span class="prev-inline">Prev: {{ row.previous }}</span>{% endif %}</td>
+      <td style="text-align:center;"><span{% if auto_color %} style="color:{{ auto_color }};"{% endif %}>{{ row.result }}</span>{% if show_result_flag and row.flag and row.flag != 'Normal' %}<span class="flag-badge" style="{% if auto_color %}color:{{ auto_color }};{% endif %}">{{ row.flag }}</span>{% endif %}{% if show_prev_values and row.previous %}<br><span class="prev-inline">Prev: {{ row.previous }}</span>{% endif %}</td>
       <td>{{ row.unit }}</td>
-      <td>{{ row.low }}</td>
-      <td>{{ row.high }}</td>
+      <td style="text-align:center;">{{ row.low }}</td>
+      <td style="text-align:center;">{{ row.high }}</td>
     </tr>
     {% endfor %}
   {% endfor %}

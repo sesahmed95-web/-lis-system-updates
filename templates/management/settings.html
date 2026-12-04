@@ -164,8 +164,12 @@
   </p>
   <form method="POST">
     <div class="form-field">
-      <label>حجم الخط (بكسل) — القيمة الافتراضية 14</label>
+      <label>حجم خط أسماء الأطباء (بكسل) — القيمة الافتراضية 12</label>
       <input type="number" name="letterhead_font_size" min="8" max="30" value="{{ current.letterhead_font_size }}" style="width:120px;">
+    </div>
+    <div class="form-field">
+      <label>حجم خط معلومات المريض (بكسل) — القيمة الافتراضية 12 — لكل التقارير</label>
+      <input type="number" name="patient_info_font_size" min="8" max="30" value="{{ current.patient_info_font_size }}" style="width:120px;">
     </div>
     <div class="form-field">
       <label>نوع الخط</label>
