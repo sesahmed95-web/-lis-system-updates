@@ -2900,7 +2900,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v224", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v225", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -24389,11 +24389,33 @@ def _v221_db():
     db.execute("CREATE TABLE IF NOT EXISTS abbr_dict (id INTEGER PRIMARY KEY AUTOINCREMENT, field TEXT NOT NULL DEFAULT '*', "
                "code TEXT NOT NULL DEFAULT '', glyph TEXT NOT NULL DEFAULT '', meaning TEXT NOT NULL, image TEXT, "
                "uses INTEGER NOT NULL DEFAULT 0, UNIQUE(field, code, glyph))")
+    # v225: ختم زمني (ms) لكل عنصر + جدول علامات الحذف — حتى يتزامن القاموس مع سجل المرضى بالسحابة
+    try:
+        cols = [r[1] for r in db.execute("PRAGMA table_info(abbr_dict)").fetchall()]
+        if "upd" not in cols:
+            db.execute("ALTER TABLE abbr_dict ADD COLUMN upd INTEGER NOT NULL DEFAULT 0")
+            db.execute("UPDATE abbr_dict SET upd=? WHERE upd=0", (int(time.time() * 1000),))
+        db.execute("CREATE TABLE IF NOT EXISTS abbr_dict_del (k TEXT PRIMARY KEY, t INTEGER NOT NULL)")
+        db.commit()
+    except Exception:
+        pass
     if not db.execute("SELECT 1 FROM abbr_dict LIMIT 1").fetchone():
         for f, c, g, m in _V221_SEED:
-            db.execute("INSERT OR IGNORE INTO abbr_dict(field, code, glyph, meaning) VALUES(?,?,?,?)", (f, c, g, m))
+            db.execute("INSERT OR IGNORE INTO abbr_dict(field, code, glyph, meaning, upd) VALUES(?,?,?,?,?)", (f, c, g, m, int(time.time() * 1000)))
         db.commit()
     return db
+
+
+def _v225_abbr_key(field, code, glyph):
+    return "|".join([(field or "*").strip().lower() or "*", (code or "").strip().lower(), (glyph or "").strip()])
+
+
+def _v225_abbr_kick():
+    try:
+        import ledger_sync
+        ledger_sync.abbr_kick()
+    except Exception:
+        pass
 
 
 @app.route("/api/abbr")
@@ -24418,16 +24440,24 @@ def v221_abbr_save():
     if not meaning or not (code or glyph or image):
         return jsonify(ok=False, error="اكتب المعنى مع كود أو رمز أو صورة."), 400
     db = _v221_db()
+    now_ms = int(time.time() * 1000)
     try:
         if d.get("id"):
-            db.execute("UPDATE abbr_dict SET field=?, code=?, glyph=?, meaning=?, image=? WHERE id=?",
-                       (field, code, glyph, meaning, image, int(d["id"])))
+            old_row = db.execute("SELECT field, code, glyph FROM abbr_dict WHERE id=?", (int(d["id"]),)).fetchone()
+            db.execute("UPDATE abbr_dict SET field=?, code=?, glyph=?, meaning=?, image=?, upd=? WHERE id=?",
+                       (field, code, glyph, meaning, image, now_ms, int(d["id"])))
+            if old_row:
+                ok_ = _v225_abbr_key(old_row["field"], old_row["code"], old_row["glyph"])
+                if ok_ != _v225_abbr_key(field, code, glyph):      # تغيّر المفتاح: الحذف القديم يصل للسحابة
+                    db.execute("INSERT OR REPLACE INTO abbr_dict_del(k, t) VALUES(?,?)", (ok_, now_ms))
         else:
-            db.execute("INSERT INTO abbr_dict(field, code, glyph, meaning, image) VALUES(?,?,?,?,?)",
-                       (field, code, glyph, meaning, image))
+            db.execute("INSERT INTO abbr_dict(field, code, glyph, meaning, image, upd) VALUES(?,?,?,?,?,?)",
+                       (field, code, glyph, meaning, image, now_ms))
+        db.execute("DELETE FROM abbr_dict_del WHERE k=?", (_v225_abbr_key(field, code, glyph),))
         db.commit()
     except Exception as exc:
         return jsonify(ok=False, error="موجود مسبقاً بنفس الحقل والكود: %s" % exc), 400
+    _v225_abbr_kick()
     return jsonify(ok=True)
 
 
@@ -24436,8 +24466,13 @@ def v221_abbr_save():
 def v221_abbr_delete():
     d = request.get_json(silent=True) or {}
     db = _v221_db()
+    row = db.execute("SELECT field, code, glyph FROM abbr_dict WHERE id=?", (int(d.get("id") or 0),)).fetchone()
     db.execute("DELETE FROM abbr_dict WHERE id=?", (int(d.get("id") or 0),))
+    if row:
+        db.execute("INSERT OR REPLACE INTO abbr_dict_del(k, t) VALUES(?,?)",
+                   (_v225_abbr_key(row["field"], row["code"], row["glyph"]), int(time.time() * 1000)))
     db.commit()
+    _v225_abbr_kick()
     return jsonify(ok=True)
 
 

@@ -698,7 +698,8 @@
 <!-- نافذة Ctrl+P: اختيار ماذا تطبع (تحليل محدد / كل النتائج المكتملة / اللوحة المجمّعة) ثم Print -->
 <div id="lisCtrlPOverlay" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,.55); z-index:10002; align-items:center; justify-content:center; padding:20px;">
   <div dir="rtl" style="background:#fff; border-radius:12px; width:100%; max-width:440px; padding:20px 22px; box-shadow:0 20px 60px rgba(0,0,0,.35);">
-    <h3 style="margin:0 0 12px;">🖨 طباعة النتائج</h3>
+    <h3 style="margin:0 0 4px;">🖨 طباعة النتائج</h3>
+    <div class="muted" style="font-size:12px;margin-bottom:10px;">Ctrl+P = يفتح PDF النتائج المكتملة مباشرة · Ctrl+Shift+P = هذه النافذة</div>
     <label style="display:flex; gap:8px; align-items:flex-start; margin-bottom:10px; cursor:pointer;">
       <input type="radio" name="lisCtrlPMode" value="test" checked style="margin-top:5px;">
       <span style="flex:1;">تحاليل محددة <small class="muted">(1)</small>
@@ -777,9 +778,13 @@
       }
       // e.code = مفتاح P الفيزيائي، فيشتغل حتى لو لوحة المفاتيح عربية (e.key يرجع "ح")
       var isP = e.code === 'KeyP' || (e.key && e.key.toLowerCase() === 'p');
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && isP) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && isP) {
         e.preventDefault(); e.stopPropagation();
-        if (!isOpen()) openDlg();
+        // v225: Ctrl+P = يفتح PDF النتائج المكتملة فوراً (بدون نافذة اختيار وبدون Enter). Ctrl+Shift+P = نافذة الخيارات.
+        if (e.shiftKey) { if (!isOpen()) openDlg(); return; }
+        if (isOpen()) { go(); return; }
+        var m2 = 'all', nw2 = ''; try { m2 = localStorage.getItem('lisCtrlEnterMode') || 'all'; if (localStorage.getItem('lisCtrlNew') === '1') nw2 = 'new=1'; } catch (x) {}
+        if (m2 === 'panel') lisTopPrintBtn(withQ(PANEL_URL, nw2), 'اللوحة المجمّعة'); else lisTopPrintBtn(withQ(ALL_URL, nw2), 'طباعة النتائج المكتملة');
         return;
       }
       if (!isOpen()) return;
@@ -2023,6 +2028,9 @@
   if (typeof window.lisPreOpen !== 'function') {
     window.lisPreOpen = function () {                 // نافذة فاضية تنفتح فورًا مع ضغطة المستخدم (قبل الحفظ غير المتزامن)
       try {
+        // v225: على جهاز السيرفر نفسه الـPDF يُفتح مباشرة ببرنامج الـPDF — لا نفتح أي نافذة متصفح فارغة
+        var _h = location.hostname;
+        if (_h === 'localhost' || _h === '127.0.0.1' || _h === '[::1]' || _h === '::1') { window.lisPendingWin = null; return; }
         if (window.lisPendingWin && !window.lisPendingWin.closed) return;
         var w = window.open('about:blank', '_blank');
         if (w) { try { w.document.write('<!doctype html><meta charset="utf-8"><div style="font-family:Tahoma,sans-serif;direction:rtl;padding:24px;color:#334155">جارِ تجهيز التقرير…<\/div>'); } catch (e) {} }
@@ -2610,7 +2618,7 @@ window.__aiSymResolve = function (values) {
     shapes.forEach(function (sh) {
       chain = chain.then(function () {
         if (sh in asked) return;
-        var ans = window.prompt('رمز غير معروف بتقرير الطبيب: ' + sh + '\n\nشنو يقصد به؟ (اكتب المصطلح؛ اتركه فاضياً لحذفه)');
+        var ans = window.prompt('البرنامج قرأ من الورقة رمزاً أو كلمة لم يفهمها: «' + sh + '»\n\nاكتب النص الصحيح الذي يجب أن يظهر مكانها بالنتيجة (مثال: Normal أو Hypochromic أو اسم الخلية الكاملة).\nسيحفظ البرنامج هذا المعنى ويفهمه تلقائياً بالمرات القادمة.\n\nإذا تركت الحقل فاضياً أو ضغطت Cancel يُحذف هذا الرمز من النتيجة.');
         asked[sh] = ans ? String(ans).trim() : '';
         if (!asked[sh]) return;
         return fetch('/ai/api/symbols', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },

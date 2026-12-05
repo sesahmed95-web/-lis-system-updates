@@ -148,6 +148,25 @@ def _find_specimen_order_tests(db, specimen_id):
     return []
 
 
+def _stale_visit_date(db, order_test_id):
+    """v225: يرجع تاريخ الزيارة (YYYY-MM-DD) لو كانت أقدم من المسموح، وإلا None.
+    الإعداد host_stale_guard_days (افتراضي 0 = زيارة اليوم فقط). -1 = تعطيل الحماية."""
+    try:
+        days = int(get_setting(db, "host_stale_guard_days", "0") or 0)
+    except Exception:
+        days = 0
+    if days < 0:
+        return None
+    row = db.execute(
+        "SELECT v.created_at AS c FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+        "JOIN visits v ON v.id=o.visit_id WHERE ot.id=?", (order_test_id,)).fetchone()
+    vd = str(row["c"] or "")[:10] if row else ""
+    if not vd:
+        return None
+    limit = (datetime.now().date() - timedelta(days=days)).isoformat()
+    return vd if vd < limit else None
+
+
 def _patient_for_order_test(db, order_test_id):
     return db.execute(
         "SELECT p.id AS pid, p.full_name, p.full_name_en, p.gender, p.age, p.age_unit, p.birth_date "
@@ -461,6 +480,12 @@ def process_astm_message(records):
             ).fetchone()
             if existing:
                 if existing["value_numeric"] != value_numeric or existing["value_text"] != value_text:
+                    # v225: لا نكتب فوق نتيجة موجودة لزيارة قديمة (سبب ظهور مريض الأمس بتقرير اليوم
+                    # عندما يرسل الجهاز Specimen ID يعود لزيارة سابقة). تُسجَّل كغير مطابقة ولا تُحفظ.
+                    _stale = _stale_visit_date(db, order_test["id"])
+                    if _stale:
+                        unmatched.append(f"{test_field}={value_field} (specimen '{specimen_id}' belongs to old visit {_stale} - NOT saved)")
+                        continue
                     try:
                         db.execute(
                             "INSERT INTO result_history (result_id, order_test_id, test_parameter_id, "

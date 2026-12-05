@@ -639,6 +639,24 @@ def _push_rates(db, c):
         pass
 
 
+def push_ai_key(db, c):
+    """v223: يدفع مفتاح Gemini المضبوط بالـLIS للسحابة (مرة واحدة، وعند تغيّره فقط) ليشتغل المساعد الذكي بسجل المرضى."""
+    try:
+        prov = (_get(db, "ai_vision_provider", "") or _get(db, "ai_provider", "") or "gemini").strip().lower()
+        k = (_get(db, "ai_vision_key", "") or (_get(db, "ai_api_key", "") if prov == "gemini" else "") or "").strip().strip("\"'").strip()
+        if not k or len(k) < 20:
+            return
+        h = hashlib.sha1(("%s|%s" % (c["url"], k)).encode("utf-8")).hexdigest()
+        if h == _get(db, "ledger_aikey_hash", ""):
+            return
+        code, j = _request(c["url"] + "/api/lis/ai-key", c["key"], {"key": k}, 20)
+        if code == 200 and (j or {}).get("ok"):
+            _set(db, "ledger_aikey_hash", h)
+            db.commit()
+    except Exception:
+        pass
+
+
 def _sync(db, days=None, force=False):
     """يدفع آخر N يوم (الافتراضي من الإعداد). يرجع (ok, رسالة, عدد المحدَّث)."""
     c = cfg(db)
@@ -664,6 +682,7 @@ def _sync(db, days=None, force=False):
         marks[d] = (h, ids)
     if not payload:
         _push_rates(db, c)
+        push_ai_key(db, c)
         return True, "لا تغييرات جديدة.", 0
     keys = list(payload)
     up = rm = 0
@@ -684,6 +703,7 @@ def _sync(db, days=None, force=False):
     _set(db, "ledger_last_err", "")
     db.commit()
     _push_rates(db, c)
+    push_ai_key(db, c)
     return True, "تم: %s تحديث، %s حذف (%s يوم)." % (up, rm, len(payload)), up
 
 
@@ -2217,11 +2237,186 @@ if(document.body)mount();else document.addEventListener("DOMContentLoaded",mount
 }catch(e){}})();</script>"""
 
 
+# ------------------------------------------------------------------ v225: مسار سريع مستقل
+# 1) طلبات «تحديث PDF» من سجل المرضى: كانت تُنفَّذ فقط بعد نجاح المزامنة الكاملة في الدورة (30 ث + مدة المزامنة) فتتأخر أو لا تُنفَّذ.
+#    الآن خيط مستقل يفحص الطلبات كل RESEND_POLL ثانية (إعداد ledger_resend_poll، الأدنى 5) ولا يتأثر بفشل بقية المزامنة.
+# 2) قاموس الاختصارات: يتزامن مع السحابة (سجل المرضى) بالاتجاهين، الأحدث يفوز، الحذف يصل بعلامة حذف.
+RESEND_POLL = 10
+_RS = {"lock": threading.Lock(), "err": "", "err_t": 0.0, "ok_t": 0.0, "n": 0}
+_WAKE = threading.Event()
+_AB = {"err": "", "ok_t": 0.0, "n_in": 0, "n_out": 0}
+
+
+def abbr_kick():
+    """يُستدعى بعد أي تعديل محلي على القاموس لرفعه فوراً (بدل انتظار الدورة)."""
+    _WAKE.set()
+
+
+def resend_fast(db):
+    """ينفّذ طلبات «إعادة رفع/تحديث PDF» الواردة من سجل المرضى فوراً. يرجع عدد ما نُفّذ."""
+    c = cfg(db)
+    if not (c["enabled"] and c["url"].startswith("https://") and c["key"]):
+        return 0
+    if not _RS["lock"].acquire(blocking=False):
+        return 0
+    try:
+        try:
+            code, j = _request(c["url"] + "/api/lis/resend", c["key"], None, 15)
+        except Exception as e:
+            _RS["err"], _RS["err_t"] = "تعذّر الاتصال: %s" % _redact(e), time.time()
+            return 0
+        ids = [x for x in (j.get("ids") or []) if re.fullmatch(r"v\d+", str(x))] if code == 200 else []
+        if not ids:
+            return 0
+        done, first_err = [], ""
+        for x in ids[:10]:
+            vid = int(x[1:])
+            if not db.execute("SELECT 1 FROM visits WHERE id=?", (vid,)).fetchone():
+                done.append(x)
+                continue
+            try:
+                portal_mark_revoked(vid, False)
+                ok, msg = _push_visit(db, vid)
+            except Exception as e:
+                ok, msg = False, "%s: %s" % (type(e).__name__, _redact(e))
+            _note_add(db, vid, ok, "" if ok else msg)
+            if ok:
+                done.append(x)
+            else:
+                first_err = first_err or str(msg)
+        if done:
+            try:
+                _request(c["url"] + "/api/lis/resend-done", c["key"], {"ids": done}, 15)
+            except Exception:
+                pass
+            _RS["ok_t"], _RS["n"] = time.time(), _RS["n"] + len(done)
+        if first_err:
+            _RS["err"], _RS["err_t"] = first_err[:200], time.time()
+        else:
+            _RS["err"] = ""
+        return len(done)
+    finally:
+        _RS["lock"].release()
+
+
+def _abbr_tables(db):
+    db.execute("CREATE TABLE IF NOT EXISTS abbr_dict (id INTEGER PRIMARY KEY AUTOINCREMENT, field TEXT NOT NULL DEFAULT '*', "
+               "code TEXT NOT NULL DEFAULT '', glyph TEXT NOT NULL DEFAULT '', meaning TEXT NOT NULL, image TEXT, "
+               "uses INTEGER NOT NULL DEFAULT 0, UNIQUE(field, code, glyph))")
+    cols = [r[1] for r in db.execute("PRAGMA table_info(abbr_dict)").fetchall()]
+    if "upd" not in cols:
+        db.execute("ALTER TABLE abbr_dict ADD COLUMN upd INTEGER NOT NULL DEFAULT 0")
+        db.execute("UPDATE abbr_dict SET upd=? WHERE upd=0", (int(time.time() * 1000),))
+    db.execute("CREATE TABLE IF NOT EXISTS abbr_dict_del (k TEXT PRIMARY KEY, t INTEGER NOT NULL)")
+
+
+def _abbr_k(field, code, glyph):
+    return "|".join([(field or "*").strip().lower() or "*", (code or "").strip().lower(), (glyph or "").strip()])
+
+
+def abbr_sync(db):
+    """يزامن abbr_dict مع السحابة. الصور تبقى محلية (لا تُرفع). يرجع (واردة، صادرة)."""
+    c = cfg(db)
+    if not (c["enabled"] and c["url"].startswith("https://") and c["key"]):
+        return 0, 0
+    _abbr_tables(db)
+    code, j = _request(c["url"] + "/api/lis/abbr", c["key"], None, 20)
+    if code != 200 or not (j or {}).get("ok"):
+        _AB["err"] = "HTTP %s" % code
+        return 0, 0
+    cloud = {}
+    for it in (j.get("items") or []):
+        if isinstance(it, dict) and it.get("k"):
+            cloud[str(it["k"])] = it
+    local = {}
+    for r in db.execute("SELECT id, field, code, glyph, meaning, upd FROM abbr_dict").fetchall():
+        local[_abbr_k(r["field"], r["code"], r["glyph"])] = r
+    tomb = {r["k"]: int(r["t"]) for r in db.execute("SELECT k, t FROM abbr_dict_del").fetchall()}
+    push, n_in = [], 0
+    for k, it in cloud.items():
+        t = int(it.get("t") or 0)
+        lrow = local.get(k)
+        lt = max(int(lrow["upd"]) if lrow else 0, tomb.get(k, 0))
+        if t > lt:                                                   # السحابة أحدث ← طبّق محلياً
+            if it.get("del"):
+                if lrow:
+                    db.execute("DELETE FROM abbr_dict WHERE id=?", (lrow["id"],))
+                db.execute("INSERT OR REPLACE INTO abbr_dict_del(k, t) VALUES(?,?)", (k, t))
+                n_in += 1
+            else:
+                fld, cd, gl, mn = (it.get("field") or "*"), (it.get("code") or ""), (it.get("glyph") or ""), (it.get("meaning") or "").strip()
+                if not mn or not (cd or gl):
+                    continue
+                if lrow:
+                    db.execute("UPDATE abbr_dict SET meaning=?, upd=? WHERE id=?", (mn, t, lrow["id"]))
+                else:
+                    db.execute("INSERT OR IGNORE INTO abbr_dict(field, code, glyph, meaning, upd) VALUES(?,?,?,?,?)", (fld, cd, gl, mn, t))
+                db.execute("DELETE FROM abbr_dict_del WHERE k=?", (k,))
+                n_in += 1
+        elif t < lt:                                                 # المحلي أحدث ← ارفعه
+            if k in tomb and tomb[k] >= (int(lrow["upd"]) if lrow else 0):
+                push.append({"k": k, "del": True, "t": tomb[k]})
+            elif lrow:
+                push.append({"k": k, "field": lrow["field"], "code": lrow["code"], "glyph": lrow["glyph"], "meaning": lrow["meaning"], "t": int(lrow["upd"])})
+    for k, lrow in local.items():                                    # غير موجود بالسحابة
+        if k not in cloud:
+            push.append({"k": k, "field": lrow["field"], "code": lrow["code"], "glyph": lrow["glyph"], "meaning": lrow["meaning"], "t": int(lrow["upd"]) or int(time.time() * 1000)})
+    for k, t in tomb.items():
+        if k not in cloud:
+            push.append({"k": k, "del": True, "t": t})
+    db.commit()
+    n_out = 0
+    for i in range(0, len(push), 300):
+        part = push[i:i + 300]
+        code2, j2 = _request(c["url"] + "/api/lis/abbr", c["key"], {"items": part}, 25)
+        if code2 == 200 and (j2 or {}).get("ok"):
+            n_out += len(part)
+        else:
+            _AB["err"] = "HTTP %s" % code2
+            break
+    else:
+        _AB["err"] = ""
+    _AB["ok_t"], _AB["n_in"], _AB["n_out"] = time.time(), _AB["n_in"] + n_in, _AB["n_out"] + n_out
+    return n_in, n_out
+
+
+def _fast_loop():
+    time.sleep(8)
+    last_abbr = 0.0
+    while True:
+        poll = RESEND_POLL
+        try:
+            db = _db()
+            try:
+                try:
+                    poll = max(5, min(60, int(_get(db, "ledger_resend_poll", str(RESEND_POLL)) or RESEND_POLL)))
+                except Exception:
+                    poll = RESEND_POLL
+                if cfg(db)["enabled"]:
+                    try:
+                        resend_fast(db)
+                    except Exception as e:
+                        _RS["err"], _RS["err_t"] = "%s: %s" % (type(e).__name__, _redact(e)), time.time()
+                    if _WAKE.is_set() or time.time() - last_abbr >= 20:
+                        _WAKE.clear()
+                        last_abbr = time.time()
+                        try:
+                            abbr_sync(db)
+                        except Exception as e:
+                            _AB["err"] = "%s: %s" % (type(e).__name__, _redact(e))
+            finally:
+                db.close()
+        except Exception:
+            pass
+        _WAKE.wait(poll)
+
+
 def start():
     if _started["v"]:
         return
     _started["v"] = True
     threading.Thread(target=_loop, name="ledger-sync", daemon=True).start()
+    threading.Thread(target=_fast_loop, name="ledger-fast", daemon=True).start()   # v225
 
 
 _BADGE = ('<script id="lis-ledger-badge">(function(){try{if(window.top!==window.self||document.getElementById("lis-lg"))return;'
@@ -2243,7 +2438,12 @@ def status():
         return "r", "السحابة: غير متصل", _st["err"]
     if _st["ok_t"] and now - _st["ok_t"] < INTERVAL * 3:
         lbl = "السحابة: متزامن ✓" + (" • %d واردة من السجل" % _st["incoming"] if _st.get("incoming") else "")
-        return ("y" if _st.get("incoming") else "g"), lbl, time.strftime("آخر مزامنة %H:%M:%S", time.localtime(_st["ok_t"]))
+        det = time.strftime("آخر مزامنة %H:%M:%S", time.localtime(_st["ok_t"]))
+        if _RS["err"] and now - _RS["err_t"] < 600:
+            det += " | تحديث PDF من السجل فشل: " + _RS["err"]
+        if _AB["err"]:
+            det += " | القاموس: " + _AB["err"]
+        return ("y" if (_st.get("incoming") or (_RS["err"] and now - _RS["err_t"] < 600)) else "g"), lbl, det
     return "y", "بانتظار المزامنة…", ""
 
 
