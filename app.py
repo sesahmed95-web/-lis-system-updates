@@ -45,7 +45,7 @@ from database import text_style_css, sanitize_text_style, TEXT_STYLE_FONTS
 from database import write_pending_preset_logo
 from database import (get_db, init_db, hash_password, get_setting, set_setting,
                        get_test_price, find_or_create_doctor, find_or_create_referral_center,
-                       center_has_price_list, expand_required_tests, sync_test_sections,
+                       center_has_price_list, expand_required_tests, builtin_requires_cbc, sync_test_sections,
                        get_report_template, save_report_template,
                        get_examining_doctors, set_examining_doctors, add_examining_doctor,
                        get_examining_doctors_full, add_examining_doctor_full,
@@ -1944,7 +1944,10 @@ def build_test_picker_context(db, tests, referral_labs):
         node = nodes.get(sid) or orphan
         node["tests"].append(t)
         req = []
-        for c in [x.strip().upper() for x in (t["requires_codes"] or "").split(",") if x.strip()] if "requires_codes" in t.keys() else []:
+        _rc = (t["requires_codes"] or "") if "requires_codes" in t.keys() else ""
+        if not _rc.strip() and builtin_requires_cbc(t["code"], t["name"], t["name_ar"] if "name_ar" in t.keys() else ""):
+            _rc = "CBC"   # v222: افتراضياً BF وRetic وHb Electrophoresis تجلب CBC
+        for c in [x.strip().upper() for x in _rc.split(",") if x.strip()]:
             if c in code_to_id:
                 req.append(code_to_id[c])
         test_meta[str(t["id"])] = {
@@ -2265,8 +2268,8 @@ def designer_setup():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         confirm = request.form.get("confirm", "")
-        if not username or len(password) < 6:
-            error = "أدخل اسم مستخدم وكلمة مرور لا تقل عن 6 أحرف"
+        if not username or not re.fullmatch(r"[A-Za-z0-9]{1,4}", password or ""):
+            error = "أدخل اسم مستخدم وكلمة مرور من حرف واحد إلى 4 أحرف أو أرقام (إنكليزي/أرقام فقط)"
         elif password != confirm:
             error = "كلمتا المرور غير متطابقتين"
         else:
@@ -2845,8 +2848,8 @@ def designer_extend_client():
 def designer_change_password():
     new_password = request.form.get("new_password", "")
     confirm = request.form.get("confirm", "")
-    if len(new_password) < 6 or new_password != confirm:
-        flash("تحقق من كلمة المرور الجديدة (6 أحرف على الأقل ومتطابقة)")
+    if not re.fullmatch(r"[A-Za-z0-9]{1,4}", new_password or "") or new_password != confirm:
+        flash("تحقق من كلمة المرور الجديدة (من حرف واحد إلى 4 أحرف أو أرقام، ومتطابقة)")
         return redirect(url_for("designer_panel"))
     db = get_db()
     license_manager.change_designer_password(db, new_password)
@@ -2897,7 +2900,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v221", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v224", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -4267,8 +4270,8 @@ def admin_protection_page():
             new = request.form.get("new_pw", "")
             if cur and hash_password(request.form.get("cur_pw", "")) != cur:
                 msg = "كلمة مرور المدير الحالية غير صحيحة — لم تتغيّر."
-            elif not (4 <= len(new) <= 40) or new != request.form.get("new_pw2", ""):
-                msg = "اكتب كلمة المرور الجديدة (4 إلى 40 خانة) وأعد كتابتها بنفس الشكل."
+            elif not re.fullmatch(r"[A-Za-z0-9]{1,4}", new or "") or new != request.form.get("new_pw2", ""):
+                msg = "اكتب كلمة المرور الجديدة: من حرف واحد إلى 4 أحرف أو أرقام (إنكليزي/أرقام فقط) وأعد كتابتها بنفس الشكل."
             else:
                 set_setting(db, "admin_password_hash", hash_password(new))
                 for k in ("delete_password_hash", "delete_pin_hash", "delete_pin_salt"):
@@ -15386,6 +15389,22 @@ def _rich_note(ot_id, key, fallback="", conclusion=False, style="", hide_empty=F
 app.jinja_env.globals["rich_note"] = _rich_note
 
 
+# v222: موضع (يسار/وسط/يمين) سطر Examiner + التاريخ بتقرير نخاع العظم — يُحفظ كإعداد عام ويظهر زر تبديله بمعاينة التصميم فقط
+app.jinja_env.globals["bma_sign_align"] = lambda: (get_setting(get_db(), "bma_sign_align", "left") if get_setting(get_db(), "bma_sign_align", "left") in ("left", "center", "right") else "left")
+
+
+@app.route("/api/bma-sign-align", methods=["POST"])
+@login_required
+def api_bma_sign_align():
+    db = get_db()
+    v = str((request.get_json(silent=True) or {}).get("align") or "")
+    if v not in ("left", "center", "right"):
+        return jsonify({"ok": False, "error": "قيمة غير صحيحة"}), 400
+    set_setting(db, "bma_sign_align", v)
+    db.commit()
+    return jsonify({"ok": True})
+
+
 @app.route("/api/order-tests/<int:order_test_id>/rich", methods=["POST"])
 @login_required
 def api_ot_rich(order_test_id):
@@ -15856,6 +15875,10 @@ def app_settings():
 
         if request.form.get("interface_passwords_form") is not None:
             recep_pass = request.form.get("interface_reception_password", "")
+            lab_pass0 = request.form.get("interface_lab_password", "")
+            if any(p_ and not re.fullmatch(r"[A-Za-z0-9]{1,4}", p_) for p_ in (recep_pass, lab_pass0)):
+                flash("كلمة مرور الواجهة: من حرف واحد إلى 4 أحرف أو أرقام (إنكليزي/أرقام فقط). لم يُحفظ شيء.")
+                return redirect(url_for("app_settings"))
             if recep_pass:
                 set_setting(db, "interface_reception_password_hash", hash_password(recep_pass))
             lab_pass = request.form.get("interface_lab_password", "")

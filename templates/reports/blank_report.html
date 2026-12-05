@@ -71,5 +71,14 @@
       .then(function () { return fetch('/api/blank-templates'); }).then(function (r) { return r.json(); }).then(function (d) { blFill(d.templates); });
   }
   fetch('/api/blank-templates').then(function (r) { return r.json(); }).then(function (d) { if (d.ok) blFill(d.templates); });
+  // v224: Ctrl+P = حفظ النص ثم فتح الـPDF مباشرة (بدل نافذة طباعة المتصفح)
+  document.addEventListener('keydown', function (e) {
+    if (!(e.ctrlKey || e.metaKey) || String(e.key).toLowerCase() !== 'p') return;
+    var id = {{ ot['id'] or 0 }}; if (!id) return;
+    e.preventDefault();
+    var w = window.open('', '_blank');
+    blPost('/api/order-tests/' + id + '/blank-body', { title: document.getElementById('blTitle').innerText, html: document.getElementById('blBody').innerHTML },
+      function (d) { var u = '/reports/pdf/test/' + id; if (w) w.location.href = u; else window.open(u, '_blank'); blMsg(d && d.ok ? 'Saved ✓' : ''); });
+  });
 </script>
 {% endblock %}

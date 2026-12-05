@@ -24,7 +24,7 @@
 </style>
 <div class="bm-blue">
   <div class="bm-bar">{{ o.no_label or 'BM aspirate No.:' }} {{ sample_no or '' }}{% if params.get('Biopsy No') %} &nbsp;&nbsp;|&nbsp;&nbsp; Biopsy No.: {{ params.get('Biopsy No') }}{% endif %}</div>
-  <div class="bm-bar">Bone Marrow Aspirate Examination Report:</div>
+  <div class="bm-bar" style="text-align:center">Bone marrow aspirate report</div>
   <div class="bm-body">
     <ul class="bm-list">
       {% for key in fixed %}
@@ -55,23 +55,33 @@
   .bm2 .bm2-concl { margin-top:2px; font-weight:700; }
   .bm2 .bm2-exam { margin-top:14px; font-weight:700; }
   .bm2 .bm2-date { margin-top:6px; font-weight:700; }
-  .bm2 .bm2-date .dd { display:inline-block; min-width:34px; border-bottom:1px solid #000; text-align:center; }
+  .bm2 .bm2-date .dd { display:inline-block; min-width:34px; text-align:center; }   /* v222: بدون خط تحت اليوم/الشهر */
+  .bm2 .bm2-sign { text-align:{{ bma_sign_align() }}; }
+  .bm2 .sign-pos { margin-top:10px; font:12px Tahoma,Arial,sans-serif; direction:rtl; text-align:right; }
+  .bm2 .sign-pos button { font:12px Tahoma,Arial,sans-serif; padding:3px 10px; border:1px solid #94a3b8; background:#f1f5f9; border-radius:6px; cursor:pointer; margin-inline-start:4px; }
+  .bm2 .sign-pos button.on { background:#0e7490; color:#fff; border-color:#0e7490; }
+  @media print { .bm2 .sign-pos { display:none !important; } }
 </style>
 <div class="bm2">
-  <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow asp. report', style='display:inline') }}</div>
+  <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
   <div class="bm2-box">
-    <div class="bm2-row bm2-note"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical Note:', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), style='display:inline; min-width:120px') }}</span></div>
+    <div class="bm2-row bm2-note" data-nm="clinical note"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical Note:', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), style='display:inline; min-width:120px') }}</span></div>
     {% for key in ['Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis'] %}
-    <div class="bm2-row"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-' ~ key, key ~ ':', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</span></div>
+    <div class="bm2-row" data-nm="{{ key|lower }}"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-' ~ key, key ~ ':', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</span></div>
     {% endfor %}
     {% for p in (params_list or []) %}{% if p['name'] not in ['Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis', 'Clinical notes', 'Conclusion', 'Biopsy No'] and params.get(p['name']) %}
-    <div class="bm2-row"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-' ~ (p['name']|replace(' ', '_')), p['name'] ~ ':', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</span></div>
+    <div class="bm2-row" data-nm="{{ p['name']|string|trim|lower|e }}"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-' ~ (p['name']|replace(' ', '_')), p['name'] ~ ':', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</span></div>
     {% endif %}{% endfor %}
-    <div class="bm2-row"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline') }}</span>
+    <div class="bm2-row" data-nm="conclusion"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline') }}</span>
       <div class="bm2-concl">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), conclusion=True, style='min-height:40px;') }}</div></div>
   </div>
-  <div class="bm2-exam">{{ rich_note(order_test_id, 'bm2-examiner', 'Examiner', style='display:inline') }}</div>
-  <div class="bm2-date"><span class="dd">{{ rich_note(order_test_id, 'bm2-day', '', style='display:inline-block; min-width:30px') }}</span> / <span class="dd">{{ rich_note(order_test_id, 'bm2-mon', '', style='display:inline-block; min-width:30px') }}</span> / {{ _yr }}</div>
+  {% if is_design_preview %}<div class="sign-pos">مكان التوقيع والتاريخ:
+    {% for k, lbl in [('left','يسار'),('center','وسط'),('right','يمين')] %}<button type="button" class="{{ 'on' if bma_sign_align() == k else '' }}" onclick="fetch('/api/bma-sign-align',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({align:'{{ k }}'})}).then(function(){location.reload()})">{{ lbl }}</button>{% endfor %}
+  </div>{% endif %}
+  <div class="bm2-sign">
+  <div class="bm2-exam" data-nm="examiner">{{ rich_note(order_test_id, 'bm2-examiner', 'Examiner', style='display:inline') }}</div>
+  <div class="bm2-date" data-nm="date"><span class="dd">{{ rich_note(order_test_id, 'bm2-day', '', style='display:inline-block; min-width:30px') }}</span> / <span class="dd">{{ rich_note(order_test_id, 'bm2-mon', '', style='display:inline-block; min-width:30px') }}</span> / {{ _yr }}</div>
+  </div>
 </div>
 <script>
 // صف Clinical Note الفارغ لا يُطبع
