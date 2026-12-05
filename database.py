@@ -1580,6 +1580,21 @@ def get_test_price(db, test_definition_id, doctor_id=None, center_id=None):
     return row["price"] if row else 0.0
 
 
+def builtin_requires_cbc(code, name, name_ar=""):
+    """v222: افتراضياً BF وRetic وHb Electrophoresis تجلب CBC حتى لو لم يُكتب لها شرط ارتباط بالقاعدة.
+    CBC نفسه لا يجلب شيئاً، والتحليل الذي اسمه «بدون CBC» لا يجلب CBC."""
+    c = str(code or "").strip().upper()
+    if c == "CBC":
+        return False
+    txt = " ".join(str(x or "") for x in (code, name, name_ar))
+    if re.search(r"(بدون|بلا|without|w/o|no)[\s._-]*(cbc|complete\s*blood)", txt, re.I):
+        return False
+    n = txt.lower()
+    return (c in ("BF", "RETIC")
+            or "blood film" in n or "reticulocyte" in n
+            or "hb electrophoresis" in n or "hemoglobin electrophoresis" in n)
+
+
 def expand_required_tests(db, test_ids):
     """يضيف التحاليل المطلوبة تلقائيًا (مثلاً BF يحتاج CBC). test_definitions.requires_codes = أكواد مفصولة بفاصلة.
     CBC لا يحتاج BF (الشرط باتجاه واحد). يرجّع قائمة نصوص ids بنفس الترتيب + المضاف بالآخر."""
@@ -1589,7 +1604,7 @@ def expand_required_tests(db, test_ids):
     while i < len(out):
         row = db.execute("SELECT requires_codes, name, name_ar, code FROM test_definitions WHERE id=?", (out[i],)).fetchone()
         i += 1
-        if not row or not (row["requires_codes"] or "").strip():
+        if not row:
             continue
         if str(row["code"] or "").strip().upper() == "CBC":   # v222: CBC نفسه لا يجلب أي تحليل أبداً (حتى لو وُجد شرط ارتباط خاطئ بالبيانات)
             continue
@@ -1597,7 +1612,12 @@ def expand_required_tests(db, test_ids):
         if re.search(r"(بدون|بلا|without|w/o|no)[\s._-]*(cbc|complete\s*blood)",
                      " ".join(str(row[k] or "") for k in ("name", "name_ar", "code")), re.I):
             continue
-        for code in [c.strip() for c in row["requires_codes"].split(",") if c.strip()]:
+        rc = (row["requires_codes"] or "").strip()
+        if not rc and builtin_requires_cbc(row["code"], row["name"], row["name_ar"]):
+            rc = "CBC"   # v222: الافتراضي لـ BF وRetic وHb Electrophoresis
+        if not rc:
+            continue
+        for code in [c.strip() for c in rc.split(",") if c.strip()]:
             r = db.execute("SELECT id FROM test_definitions WHERE UPPER(code)=UPPER(?) AND is_active=1", (code,)).fetchone()
             if r and str(r["id"]) not in seen:
                 seen.add(str(r["id"]))

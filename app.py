@@ -43,9 +43,30 @@ import time
 from database import close_request_connections
 from database import text_style_css, sanitize_text_style, TEXT_STYLE_FONTS
 from database import write_pending_preset_logo
+# v225b: توافق مع database.py القديم — إن كانت هذه الدوال ناقصة بملف database.py الموجود عند المستخدم لا ينهار البرنامج
+import database as _dbmod
+if hasattr(_dbmod, "expand_required_tests"):
+    from database import expand_required_tests
+else:
+    def expand_required_tests(db, test_ids):
+        return list(test_ids)
+if hasattr(_dbmod, "sync_test_sections"):
+    from database import sync_test_sections
+else:
+    def sync_test_sections(db):
+        return None
+if hasattr(_dbmod, "builtin_requires_cbc"):
+    from database import builtin_requires_cbc
+else:
+    def builtin_requires_cbc(code, name, name_ar=""):
+        c = str(code or "").strip().upper()
+        n = (str(name or "") + " " + str(name_ar or "")).lower()
+        return (c in ("BF", "RETIC")
+                or "blood film" in n or "reticulocyte" in n
+                or "hb electrophoresis" in n or "hemoglobin electrophoresis" in n)
 from database import (get_db, init_db, hash_password, get_setting, set_setting,
                        get_test_price, find_or_create_doctor, find_or_create_referral_center,
-                       center_has_price_list, expand_required_tests, builtin_requires_cbc, sync_test_sections,
+                       center_has_price_list,
                        get_report_template, save_report_template,
                        get_examining_doctors, set_examining_doctors, add_examining_doctor,
                        get_examining_doctors_full, add_examining_doctor_full,
