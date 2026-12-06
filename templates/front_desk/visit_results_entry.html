@@ -3057,4 +3057,65 @@ window.__aiSymResolve = function (values) {
   });
 })();
 </script>
+
+<script>
+/* v226: ضمان الكتابة بكل حقول النتائج (كيمياء وغيرها) + كشف أي عنصر يحجبها.
+   - يفتح أي حقل نتيجة معطَّل (disabled) لم يُعطَّل عمداً بفلتر «قسم هذا الجهاز»، ويزيل pointer-events:none عنه وعن أجداده.
+   - الحقول readonly لا تُمَسّ (نتائج معتمدة/محسوبة عمداً).
+   - إن وُجد عنصر فوق الحقل يحجب الضغط عليه يظهر شريط أحمر يذكر اسم العنصر (لتصويره وإرساله). */
+(function () {
+  var form = document.getElementById('visitResultsForm');
+  if (!form) return;
+  var RE = /^ot\d+_param_\d+$/;
+  function inputs() {
+    return Array.prototype.filter.call(form.querySelectorAll('input[name^="ot"], textarea[name^="ot"], select[name^="ot"]'), function (el) {
+      return RE.test(el.name) && el.type !== 'hidden' && el.type !== 'checkbox' && el.type !== 'radio';
+    });
+  }
+  function unlock() {
+    var fixed = 0;
+    inputs().forEach(function (el) {
+      var box = el.closest('.rb-box');
+      if (box && box.style.display === 'none') return;           // مخفي عمداً بفلتر القسم
+      if (el.disabled && el.dataset.lisDis !== '1') { el.disabled = false; fixed++; }
+      for (var n = el; n && n !== document.body; n = n.parentElement) {
+        if (n.style && n.style.pointerEvents === 'none') { n.style.pointerEvents = 'auto'; fixed++; }
+        if (n.hasAttribute && n.hasAttribute('inert')) { n.removeAttribute('inert'); fixed++; }
+      }
+    });
+    return fixed;
+  }
+  function desc(e) {
+    if (!e) return 'null';
+    return e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 3).join('.') : '');
+  }
+  function diagnose() {
+    var bad = [], seen = {};
+    inputs().forEach(function (el) {
+      if (el.offsetParent === null || el.readOnly) return;
+      var r = el.getBoundingClientRect();
+      if (r.width < 5 || r.height < 5 || r.bottom < 0 || r.top > window.innerHeight) return;
+      var top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (top && top !== el && !el.contains(top) && !(top.contains && top.contains(el) && top.tagName === 'LABEL')) {
+        var k = desc(top);
+        if (!seen[k]) { seen[k] = 1; bad.push(k + ' ← يحجب ' + el.name); }
+      }
+    });
+    var old = document.getElementById('lisBlockedBar'); if (old) old.remove();
+    if (!bad.length) return;
+    var b = document.createElement('div'); b.id = 'lisBlockedBar';
+    b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483000;background:#b91c1c;color:#fff;padding:8px 14px;font:13px Tahoma,Arial,sans-serif;direction:rtl';
+    b.textContent = '⚠ يوجد عنصر يحجب حقول الكتابة: ' + bad.slice(0, 3).join(' | ') + ' — صوّر هذه الرسالة وأرسلها.';
+    b.onclick = function () { b.remove(); };
+    document.body.appendChild(b);
+    try { console.warn('lis-blocked', bad); } catch (e) {}
+  }
+  unlock();
+  document.addEventListener('DOMContentLoaded', unlock);
+  window.addEventListener('load', function () { unlock(); setTimeout(function () { unlock(); diagnose(); }, 1200); });
+  document.addEventListener('mousedown', function (e) {       // أول ضغطة على حقل: افتحه إن كان معطّلاً
+    var t = e.target; if (t && t.name && RE.test(t.name) && t.disabled && t.dataset.lisDis !== '1') { t.disabled = false; t.focus(); }
+  }, true);
+})();
+</script>
 {% endblock %}

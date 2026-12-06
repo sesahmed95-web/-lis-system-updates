@@ -43,30 +43,9 @@ import time
 from database import close_request_connections
 from database import text_style_css, sanitize_text_style, TEXT_STYLE_FONTS
 from database import write_pending_preset_logo
-# v225b: توافق مع database.py القديم — إن كانت هذه الدوال ناقصة بملف database.py الموجود عند المستخدم لا ينهار البرنامج
-import database as _dbmod
-if hasattr(_dbmod, "expand_required_tests"):
-    from database import expand_required_tests
-else:
-    def expand_required_tests(db, test_ids):
-        return list(test_ids)
-if hasattr(_dbmod, "sync_test_sections"):
-    from database import sync_test_sections
-else:
-    def sync_test_sections(db):
-        return None
-if hasattr(_dbmod, "builtin_requires_cbc"):
-    from database import builtin_requires_cbc
-else:
-    def builtin_requires_cbc(code, name, name_ar=""):
-        c = str(code or "").strip().upper()
-        n = (str(name or "") + " " + str(name_ar or "")).lower()
-        return (c in ("BF", "RETIC")
-                or "blood film" in n or "reticulocyte" in n
-                or "hb electrophoresis" in n or "hemoglobin electrophoresis" in n)
 from database import (get_db, init_db, hash_password, get_setting, set_setting,
                        get_test_price, find_or_create_doctor, find_or_create_referral_center,
-                       center_has_price_list,
+                       center_has_price_list, expand_required_tests, builtin_requires_cbc, sync_test_sections,
                        get_report_template, save_report_template,
                        get_examining_doctors, set_examining_doctors, add_examining_doctor,
                        get_examining_doctors_full, add_examining_doctor_full,
@@ -1506,6 +1485,80 @@ def _inject_close_shim(resp):
     return resp
 
 
+
+# v227: إعدادات ترويسة النمط H5 (ترويسة مختبر أمراض الدم) + تنسيق العنوان السفلي (كل التقارير)
+H5_DEFAULTS = {
+    "h5_band_show": "1", "h5_band_text": "SPECIALIZED HEMATOLOGY LAB",
+    "h5_c_name": "#1F4E99", "h5_c_band": "#1B7A8C", "h5_c_band_text": "#FFFFFF",
+    "h5_c_doc_title": "#9B1C1C", "h5_c_doc_name": "#1F3B7A", "h5_c_doc_text": "#14213D",
+    "h5_c_doc_eng": "#1F3B7A", "h5_c_line": "#1F4E99", "h5_font_family": "",
+    "h5_sub_size": "16", "h5_band_size": "13", "h5_logo_side": "left",
+    "h5_accred_show": "0", "h5_accred_path": "",
+    "footer_addr_text": "", "footer_addr_size": "14", "footer_addr_family": "",
+    "footer_addr_color": "", "footer_addr_accent": "#C0392B",
+}
+_H5_COLOR_KEYS = ("h5_c_name", "h5_c_band", "h5_c_band_text", "h5_c_doc_title", "h5_c_doc_name",
+                  "h5_c_doc_text", "h5_c_doc_eng", "h5_c_line", "footer_addr_color", "footer_addr_accent")
+
+
+def get_h5_settings(db):
+    d = {}
+    for k, v in H5_DEFAULTS.items():
+        val = get_setting(db, k, v)
+        if val in (None, "") and v and k != "h5_band_text":
+            val = v
+        d[k] = val if val is not None else ""
+    d["h5_accred_url"] = url_for("static", filename=d["h5_accred_path"]) if d.get("h5_accred_path") else ""
+    return d
+
+
+def save_h5_settings(db):
+    """يحفظ حقول H5 والعنوان السفلي من نموذج الإعدادات (يعمل فقط لو وُجد الحقل h5_form=1)."""
+    if request.form.get("h5_form") != "1":
+        return
+    set_setting(db, "h5_band_show", "1" if request.form.get("h5_band_show") else "0")
+    set_setting(db, "h5_accred_show", "1" if request.form.get("h5_accred_show") else "0")
+    set_setting(db, "h5_band_text", request.form.get("h5_band_text", "").strip()[:80])
+    for k in _H5_COLOR_KEYS:
+        v = request.form.get(k, "").strip()
+        if re.fullmatch(r"#[0-9A-Fa-f]{6}", v):
+            set_setting(db, k, v)
+    if request.form.get("footer_addr_color_reset") == "1":
+        set_setting(db, "footer_addr_color", "")
+    for k, lo, hi in (("h5_sub_size", 8, 40), ("h5_band_size", 8, 40), ("footer_addr_size", 8, 30)):
+        v = request.form.get(k, "").strip()
+        if v.isdigit():
+            set_setting(db, k, str(max(lo, min(hi, int(v)))))
+    for k in ("h5_font_family", "footer_addr_family"):
+        if k in request.form:
+            set_setting(db, k, request.form.get(k, "").strip()[:120])
+    if request.form.get("h5_logo_side") in ("left", "right"):
+        set_setting(db, "h5_logo_side", request.form.get("h5_logo_side"))
+    if "footer_addr_text" in request.form:
+        set_setting(db, "footer_addr_text", request.form.get("footer_addr_text", "").strip()[:300])
+    # شعار الاعتماد (اختياري)
+    if request.form.get("h5_accred_remove") == "1":
+        old = get_setting(db, "h5_accred_path", "")
+        if old:
+            op = os.path.join(UPLOAD_DIR, os.path.basename(old))
+            if os.path.exists(op):
+                os.remove(op)
+        set_setting(db, "h5_accred_path", "")
+    f = request.files.get("h5_accred_logo")
+    if f and f.filename:
+        ext = f.filename.rsplit(".", 1)[-1].lower() if "." in f.filename else ""
+        if ext in ALLOWED_LOGO_EXT:
+            for oe in ALLOWED_LOGO_EXT:
+                op = os.path.join(UPLOAD_DIR, f"accred_logo.{oe}")
+                if os.path.exists(op):
+                    os.remove(op)
+            fn = secure_filename(f"accred_logo.{ext}")
+            f.save(os.path.join(UPLOAD_DIR, fn))
+            set_setting(db, "h5_accred_path", f"uploads/{fn}")
+            set_setting(db, "h5_accred_show", "1")
+        else:
+            flash("Unsupported accreditation logo type. Use PNG, JPG, GIF, SVG or WEBP.")
+
 @app.context_processor
 def inject_globals():
     db = get_db()
@@ -1578,6 +1631,7 @@ def inject_globals():
     letterhead_doctors = get_letterhead_doctors(db)
     letterhead_font_size = get_setting(db, "letterhead_font_size", "12")
     patient_info_font_size = get_setting(db, "patient_info_font_size", "12")
+    lab_title_font_size = get_setting(db, "lab_title_font_size", "20")   # v226: حجم «اسم المختبر» بالترويسة (افتراضي 20)
     letterhead_font_family = get_setting(db, "letterhead_font_family", "Segoe UI, Tahoma, Arial, sans-serif")
     # حجم خط اسم التحليل وحجم خط النتيجة بكل التقارير المطبوعة — نفس أسلوب
     # letterhead_font_size أعلاه: محقونة هنا مرة وحدة فتنطبق تلقائيًا على كل
@@ -1597,6 +1651,7 @@ def inject_globals():
     report_header_style = get_setting(db, "report_header_style", "default")
     report_header_accent = get_setting(db, "report_header_accent", "") or "#4FB6E8"
     report_header_subtitle = get_setting(db, "report_header_subtitle", "")
+    h5 = get_h5_settings(db)   # v227
     lab_name_ar = get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")
     logo_width = get_setting(db, "logo_width", "100")
     # حالة "التحديث التلقائي" الحالية — تُحقن هنا حتى يظهر زر التبديل بشريط
@@ -1702,6 +1757,7 @@ def inject_globals():
                 letterhead_doctors=letterhead_doctors,
                 letterhead_font_size=letterhead_font_size,
                 patient_info_font_size=patient_info_font_size,
+                lab_title_font_size=lab_title_font_size,
                 letterhead_font_family=letterhead_font_family,
                 test_name_font_size=test_name_font_size,
                 result_value_font_size=result_value_font_size,
@@ -1710,7 +1766,7 @@ def inject_globals():
                 results_a4_fill=results_a4_fill, results_a4_fill_zoom=results_a4_fill_zoom,
                 logo_position=logo_position,
                 report_header_style=report_header_style, report_header_accent=report_header_accent,
-                report_header_subtitle=report_header_subtitle, lab_name_ar=lab_name_ar,
+                report_header_subtitle=report_header_subtitle, lab_name_ar=lab_name_ar, h5=h5,
                 logo_width=logo_width,
                 auto_update_enabled=auto_update_enabled,
                 theme_primary_color=theme_primary_color,
@@ -2921,7 +2977,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v225", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v226", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -15706,6 +15762,13 @@ def app_settings():
                 set_setting(db, "letterhead_font_size", str(lh_size))
             except ValueError:
                 pass
+        # v226: حجم اسم المختبر بالترويسة (الصندوق المدوّر) — افتراضي 20
+        lt_raw = request.form.get("lab_title_font_size", "").strip()
+        if lt_raw:
+            try:
+                set_setting(db, "lab_title_font_size", str(max(10, min(60, int(lt_raw)))))
+            except ValueError:
+                pass
         # v222: حجم خط معلومات المريض (Patient Name/Age/Sex...) — إعداد عام واحد لكل التقارير
         pi_size_raw = request.form.get("patient_info_font_size", "").strip()
         if pi_size_raw:
@@ -15724,13 +15787,14 @@ def app_settings():
             set_setting(db, "logo_position", logo_pos_raw)
         # v61: ستايل الترويسة (default = الحالية | h1..h4)، لونها، والسطر الإنجليزي تحت اسم المختبر
         _hs_raw = request.form.get("report_header_style", "").strip()
-        if _hs_raw in ("default", "h1", "h2", "h3", "h4"):
+        if _hs_raw in ("default", "h1", "h2", "h3", "h4", "h5"):
             set_setting(db, "report_header_style", _hs_raw)
         _ha_raw = request.form.get("report_header_accent", "").strip()
         if re.fullmatch(r"#[0-9A-Fa-f]{6}", _ha_raw):
             set_setting(db, "report_header_accent", _ha_raw)
         if "report_header_subtitle" in request.form:
             set_setting(db, "report_header_subtitle", request.form.get("report_header_subtitle", "").strip()[:120])
+        save_h5_settings(db)   # v227
         logo_width_raw = request.form.get("logo_width", "").strip()
         if logo_width_raw:
             try:
@@ -16079,6 +16143,7 @@ def app_settings():
         "pdf_archive_dir": get_setting(db, "pdf_archive_dir", ""),
         "letterhead_font_size": get_setting(db, "letterhead_font_size", "12"),
         "patient_info_font_size": get_setting(db, "patient_info_font_size", "12"),
+        "lab_title_font_size": get_setting(db, "lab_title_font_size", "20"),
         "letterhead_font_family": get_setting(db, "letterhead_font_family", "Segoe UI, Tahoma, Arial, sans-serif"),
         "test_name_font_size": get_setting(db, "test_name_font_size", "16"),
         "result_value_font_size": get_setting(db, "result_value_font_size", "16"),
@@ -16090,6 +16155,7 @@ def app_settings():
         "report_header_style": get_setting(db, "report_header_style", "default"),
         "report_header_accent": get_setting(db, "report_header_accent", "") or "#4FB6E8",
         "report_header_subtitle": get_setting(db, "report_header_subtitle", ""),
+        "h5": get_h5_settings(db),
         "logo_width": get_setting(db, "logo_width", "100"),
         "combined_panel_group_order": get_setting(db, "combined_panel_group_order", ""),
         "name_translit_overrides": get_setting(db, "name_translit_overrides", ""),
@@ -17617,14 +17683,14 @@ def _portal_make_pdf(visit_id):
     base = f"http://127.0.0.1:{os.environ.get('LIS_PORT', '9090')}/"
     # v70: سياق طلب واحد فقط (بدون تداخل). السياق الداخلي القديم كان عند خروجه يغلق اتصال القاعدة الخارجي
     # فيظهر "Cannot operate on a closed database" ولا يُولَّد الـPDF.
-    with app.test_request_context("/?headings=1", base_url=base):
+    with app.test_request_context("/", base_url=base):   # v226: بدون headings=1 — نفس إعداد عناوين الأقسام الذي يتبعه الـLIS
         session["interface"] = "both"
         db = get_db()
         # v102: نسخة محلية بالحاسبة — لو محتوى النتيجة لم يتغير نرجع نفس الـPDF المحفوظ (إعادة رفع فورية بدون إعادة توليد)
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u189"
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u226"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit

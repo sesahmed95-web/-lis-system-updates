@@ -1751,6 +1751,7 @@ def portal_guard(db, force=False):
                 done.append(x)                  # الزيارة غير موجودة بالـLIS: أغلق الطلب
                 continue
             portal_mark_revoked(vid, False)     # طلب صريح من المستخدم = رفع الإلغاء
+            _st_set(vid, pdf_h="")              # v226: تجاهل نسخة PDF المحفوظة محلياً (كانت تُرجع التصميم القديم)
             ok, msg = _push_visit(db, vid)
             _note_add(db, vid, ok, "" if ok else msg)
             if ok:
@@ -2276,6 +2277,7 @@ def resend_fast(db):
                 continue
             try:
                 portal_mark_revoked(vid, False)
+                _st_set(vid, pdf_h="")          # v226: طلب صريح = تجاهل نسخة PDF المحفوظة محلياً وتوليد جديد بالتصميم الحالي
                 ok, msg = _push_visit(db, vid)
             except Exception as e:
                 ok, msg = False, "%s: %s" % (type(e).__name__, _redact(e))

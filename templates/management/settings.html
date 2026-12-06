@@ -58,12 +58,74 @@
         <option value="h2" {{ 'selected' if current.report_header_style == 'h2' }}>H2 — الأطباء بعمودين، والشعار والاسم بالجهة الثانية</option>
         <option value="h3" {{ 'selected' if current.report_header_style == 'h3' }}>H3 — الشعار والاسم بالمنتصف، والأطباء بصف واحد</option>
         <option value="h4" {{ 'selected' if current.report_header_style == 'h4' }}>H4 — شريط مبسّط وسطر صغير للأطباء</option>
+        <option value="h5" {{ 'selected' if current.report_header_style == 'h5' }}>H5 — ترويسة مختبر أمراض الدم (اسم + شريط ملوّن + الأطباء بأعمدة منفصلة)</option>
       </select>
       <span class="muted" style="display:block; margin-top:4px;">يختار لكل عميل ستايله، وينحفظ بقاعدته. «الحالي» هو التصميم المعتمد حاليًا (بدون أي تغيير).</span>
       <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:6px; align-items:center;">
         <label style="font-weight:normal;">لون الخطوط/الشريط: <input type="color" name="report_header_accent" value="{{ current.report_header_accent }}"></label>
         <label style="font-weight:normal;">سطر تحت اسم المختبر (اختياري): <input type="text" name="report_header_subtitle" value="{{ current.report_header_subtitle }}" maxlength="120" style="width:320px;"></label>
       </div>
+    </div>
+    <div class="form-field" style="border:1px solid #CBD5E1; border-radius:8px; padding:10px 12px;">
+      <input type="hidden" name="h5_form" value="1">
+      <label>🩸 خيارات ترويسة H5 (تعمل فقط لو اخترت ستايل H5 أعلاه) — حجم اسم المختبر وحجم خط الأطباء يتغيّران من الحقلين الموجودين تحت (حجم خط معلومات المريض / حجم اسم المختبر)</label>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:6px;">
+        <label style="font-weight:normal;"><input type="checkbox" name="h5_band_show" value="1" {{ 'checked' if current.h5.h5_band_show == '1' }}> إظهار الشريط الملوّن</label>
+        <label style="font-weight:normal;">نص الشريط: <input type="text" name="h5_band_text" value="{{ current.h5.h5_band_text }}" maxlength="80" style="width:260px;direction:ltr;"></label>
+        <label style="font-weight:normal;">حجم خط الشريط: <input type="number" name="h5_band_size" min="8" max="40" value="{{ current.h5.h5_band_size }}" style="width:70px;"></label>
+        <label style="font-weight:normal;">حجم سطر «للتحليلات المرضية»: <input type="number" name="h5_sub_size" min="8" max="40" value="{{ current.h5.h5_sub_size }}" style="width:70px;"></label>
+      </div>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+        <label style="font-weight:normal;">لون الاسم والخط: <input type="color" name="h5_c_name" value="{{ current.h5.h5_c_name }}"></label>
+        <label style="font-weight:normal;">لون الشريط: <input type="color" name="h5_c_band" value="{{ current.h5.h5_c_band }}"></label>
+        <label style="font-weight:normal;">لون كلام الشريط: <input type="color" name="h5_c_band_text" value="{{ current.h5.h5_c_band_text }}"></label>
+        <label style="font-weight:normal;">لون «الدكتور/ة»: <input type="color" name="h5_c_doc_title" value="{{ current.h5.h5_c_doc_title }}"></label>
+        <label style="font-weight:normal;">لون اسم الدكتور: <input type="color" name="h5_c_doc_name" value="{{ current.h5.h5_c_doc_name }}"></label>
+        <label style="font-weight:normal;">لون الشهادة العربية: <input type="color" name="h5_c_doc_text" value="{{ current.h5.h5_c_doc_text }}"></label>
+        <label style="font-weight:normal;">لون الشهادة الإنجليزية: <input type="color" name="h5_c_doc_eng" value="{{ current.h5.h5_c_doc_eng }}"></label>
+        <label style="font-weight:normal;">لون الخط المزدوج: <input type="color" name="h5_c_line" value="{{ current.h5.h5_c_line }}"></label>
+      </div>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+        <label style="font-weight:normal;">نوع خط الترويسة:
+          <select name="h5_font_family" id="h5_font_family">
+            <option value="">نفس خط الأطباء (افتراضي)</option>
+            <option value="Segoe UI, Tahoma, Arial, sans-serif">Segoe UI</option>
+            <option value="Tahoma, Arial, sans-serif">Tahoma</option>
+            <option value="Arial, sans-serif">Arial</option>
+            <option value="'Times New Roman', serif">Times New Roman</option>
+            <option value="'Traditional Arabic', Tahoma, serif">Traditional Arabic</option>
+            <option value="Cairo, Tahoma, sans-serif">Cairo</option>
+          </select></label>
+        <label style="font-weight:normal;">موضع شعار المختبر:
+          <select name="h5_logo_side"><option value="left" {{ 'selected' if current.h5.h5_logo_side == 'left' }}>يسار</option><option value="right" {{ 'selected' if current.h5.h5_logo_side == 'right' }}>يمين</option></select></label>
+      </div>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+        <label style="font-weight:normal;"><input type="checkbox" name="h5_accred_show" value="1" {{ 'checked' if current.h5.h5_accred_show == '1' }}> إظهار شعار الاعتماد (أقصى اليسار)</label>
+        <label style="font-weight:normal;">رفع شعار الاعتماد: <input type="file" name="h5_accred_logo" accept=".png,.jpg,.jpeg,.gif,.svg,.webp"></label>
+        {% if current.h5.h5_accred_url %}<img src="{{ current.h5.h5_accred_url }}" alt="" style="height:40px;"><label style="font-weight:normal;"><input type="checkbox" name="h5_accred_remove" value="1"> حذف شعار الاعتماد</label>{% endif %}
+      </div>
+      <script>(function(){var s=document.getElementById('h5_font_family');if(s){s.value={{ current.h5.h5_font_family|tojson }};if(s.value!=={{ current.h5.h5_font_family|tojson }}&&{{ current.h5.h5_font_family|tojson }}){var o=document.createElement('option');o.value=o.textContent={{ current.h5.h5_font_family|tojson }};s.appendChild(o);s.value=o.value;}}})();</script>
+    </div>
+    <div class="form-field" style="border:1px solid #CBD5E1; border-radius:8px; padding:10px 12px;">
+      <label>📍 العنوان بأسفل التقرير (يؤثر بكل التقارير وكل ستايلات الترويسة)</label>
+      <input type="text" name="footer_addr_text" value="{{ current.h5.footer_addr_text }}" maxlength="300" style="width:100%;" placeholder="فارغ = العنوان المعتمد الحالي (ويبقى تعديله بقلم ✏️ من التقرير نفسه)">
+      <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+        <label style="font-weight:normal;">حجم الخط: <input type="number" name="footer_addr_size" min="8" max="30" value="{{ current.h5.footer_addr_size }}" style="width:70px;"></label>
+        <label style="font-weight:normal;">نوع الخط:
+          <select name="footer_addr_family" id="footer_addr_family">
+            <option value="">الافتراضي</option>
+            <option value="Segoe UI, Tahoma, Arial, sans-serif">Segoe UI</option>
+            <option value="Tahoma, Arial, sans-serif">Tahoma</option>
+            <option value="Arial, sans-serif">Arial</option>
+            <option value="'Times New Roman', serif">Times New Roman</option>
+            <option value="'Traditional Arabic', Tahoma, serif">Traditional Arabic</option>
+            <option value="Cairo, Tahoma, sans-serif">Cairo</option>
+          </select></label>
+        <label style="font-weight:normal;">لون النص: <input type="color" name="footer_addr_color" value="{{ current.h5.footer_addr_color or '#000000' }}"></label>
+        <label style="font-weight:normal;"><input type="checkbox" name="footer_addr_color_reset" value="1"> إرجاع اللون الأصلي</label>
+        <label style="font-weight:normal;">لون الهاتف والإيميل: <input type="color" name="footer_addr_accent" value="{{ current.h5.footer_addr_accent }}"></label>
+      </div>
+      <script>(function(){var s=document.getElementById('footer_addr_family');if(s){var v={{ current.h5.footer_addr_family|tojson }};s.value=v;if(v&&s.value!==v){var o=document.createElement('option');o.value=o.textContent=v;s.appendChild(o);s.value=v;}}})();</script>
     </div>
     <div class="form-field">
       <label>حجم الشعار (عرضه بالبكسل) — القيمة الافتراضية 100</label>
@@ -166,6 +228,10 @@
     <div class="form-field">
       <label>حجم خط أسماء الأطباء (بكسل) — القيمة الافتراضية 12</label>
       <input type="number" name="letterhead_font_size" min="8" max="30" value="{{ current.letterhead_font_size }}" style="width:120px;">
+    </div>
+    <div class="form-field">
+      <label>حجم خط «اسم المختبر» بأعلى التقرير (بكسل) — القيمة الافتراضية 20 — لكل التقارير</label>
+      <input type="number" name="lab_title_font_size" min="10" max="60" value="{{ current.lab_title_font_size|default(20) }}" style="width:120px;">
     </div>
     <div class="form-field">
       <label>حجم خط معلومات المريض (بكسل) — القيمة الافتراضية 12 — لكل التقارير</label>
