@@ -1,4 +1,6 @@
 {% import "reports/partials/exam_report_shared.html" as shared with context %}
+{# v227: base_report يُستورد أحياناً بلا سياق (result_styles) فتكون h5 غير معرّفة — نعطيها قيمة فارغة حتى لا ينهار التقرير #}
+{% set h5 = h5|default({}) %}
 <!DOCTYPE html>
 <!-- صفحة مستقلة تمامًا (ما تمتد base.html) — عمدًا، حتى ما تظهر القائمة
      الجانبية ولا الشريط العلوي لبرنامج المختبر إطلاقاً بهذي الصفحة، لا

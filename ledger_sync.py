@@ -2382,6 +2382,153 @@ def abbr_sync(db):
     return n_in, n_out
 
 
+
+# ------------------------------------------------------------------ v228: ترويسة التقرير (H5 + ألوان + العنوان السفلي) تتزامن بين الـLIS وسجل المرضى
+# الأحدث يفوز: كل جهة تحتفظ بوقت آخر تعديل؛ أول مزامنة: لو السحابة فيها إعداد من السجل يُطبَّق، وإلا يُرفع ما بالـLIS.
+_HDR_MAP = (("style", "report_header_style"), ("accent", "report_header_accent"), ("subtitle", "report_header_subtitle"),
+            ("logo_pos", "logo_position"), ("logo_w", "logo_width"), ("title_size", "lab_title_font_size"),
+            ("lh_size", "letterhead_font_size"), ("lh_family", "letterhead_font_family"),
+            ("band_show", "h5_band_show"), ("band_text", "h5_band_text"), ("c_name", "h5_c_name"), ("c_band", "h5_c_band"),
+            ("c_band_text", "h5_c_band_text"), ("c_doc_title", "h5_c_doc_title"), ("c_doc_name", "h5_c_doc_name"),
+            ("c_doc_text", "h5_c_doc_text"), ("c_doc_eng", "h5_c_doc_eng"), ("c_line", "h5_c_line"), ("font", "h5_font_family"),
+            ("sub_size", "h5_sub_size"), ("band_size", "h5_band_size"), ("logo_side", "h5_logo_side"), ("accred_show", "h5_accred_show"),
+            ("f_text", "footer_addr_text"), ("f_size", "footer_addr_size"), ("f_family", "footer_addr_family"),
+            ("f_color", "footer_addr_color"), ("f_accent", "footer_addr_accent"))
+_HDR_NUM = {"logo_w", "title_size", "lh_size", "sub_size", "band_size", "f_size"}
+_HDR_BOOL = {"band_show", "accred_show"}
+_HDR = {"err": "", "ok_t": 0.0}
+
+
+def _hdr_accred_dir():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "uploads")
+
+
+_HDR_DEF = {"report_header_style": "default", "report_header_accent": "#4FB6E8", "logo_position": "right", "logo_width": "100",
+            "lab_title_font_size": "20", "letterhead_font_size": "12", "letterhead_font_family": "Segoe UI, Tahoma, Arial, sans-serif",
+            "h5_band_show": "1", "h5_band_text": "SPECIALIZED HEMATOLOGY LAB", "h5_c_name": "#1F4E99", "h5_c_band": "#1B7A8C",
+            "h5_c_band_text": "#FFFFFF", "h5_c_doc_title": "#9B1C1C", "h5_c_doc_name": "#1F3B7A", "h5_c_doc_text": "#14213D",
+            "h5_c_doc_eng": "#1F3B7A", "h5_c_line": "#1F4E99", "h5_sub_size": "16", "h5_band_size": "13", "h5_logo_side": "left",
+            "h5_accred_show": "0", "footer_addr_size": "14", "footer_addr_accent": "#C0392B"}
+_HDR_MAYBE_EMPTY = {"subtitle", "band_text", "f_text", "f_family", "f_color", "font"}
+
+
+def _hdr_build(db):
+    cfg_ = {}
+    for k, sk in _HDR_MAP:
+        v = _get(db, sk, _HDR_DEF.get(sk, ""))
+        v = "" if v is None else str(v)
+        if v == "" and k not in _HDR_MAYBE_EMPTY and sk in _HDR_DEF:
+            v = _HDR_DEF[sk]
+        if k in _HDR_NUM:
+            if v.strip().lstrip("-").isdigit():
+                cfg_[k] = int(v)
+        elif k in _HDR_BOOL:
+            cfg_[k] = 1 if v == "1" else 0
+        else:
+            cfg_[k] = v
+    cfg_["accred"] = ""
+    p = _get(db, "h5_accred_path", "") or ""
+    if p:
+        fp = os.path.join(_hdr_accred_dir(), os.path.basename(p))
+        try:
+            if os.path.isfile(fp) and os.path.getsize(fp) <= 180000:
+                ext = fp.rsplit(".", 1)[-1].lower()
+                mime = {"png": "png", "jpg": "jpeg", "jpeg": "jpeg", "gif": "gif", "webp": "webp"}.get(ext)
+                if mime:
+                    with open(fp, "rb") as fh:
+                        cfg_["accred"] = "data:image/%s;base64,%s" % (mime, base64.b64encode(fh.read()).decode("ascii"))
+        except Exception:
+            pass
+    return cfg_
+
+
+def _hdr_hash(c_):
+    return hashlib.sha1(json.dumps(c_, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _hdr_apply(db, cloud):
+    for k, sk in _HDR_MAP:
+        if k not in cloud:
+            continue
+        v = cloud[k]
+        if k in _HDR_BOOL:
+            v = "1" if v else "0"
+        _set(db, sk, str(v))
+    if "accred" in cloud:
+        a = cloud.get("accred") or ""
+        m = re.fullmatch(r"data:image/(png|jpeg|jpg|gif|webp);base64,([A-Za-z0-9+/=]+)", a)
+        d = _hdr_accred_dir()
+        if m:
+            ext = "jpg" if m.group(1) == "jpeg" else m.group(1)
+            os.makedirs(d, exist_ok=True)
+            for oe in ("png", "jpg", "jpeg", "gif", "webp", "svg"):
+                op = os.path.join(d, "accred_logo." + oe)
+                if os.path.exists(op):
+                    try:
+                        os.remove(op)
+                    except OSError:
+                        pass
+            with open(os.path.join(d, "accred_logo." + ext), "wb") as fh:
+                fh.write(base64.b64decode(m.group(2)))
+            _set(db, "h5_accred_path", "uploads/accred_logo." + ext)
+        elif a == "":
+            op = _get(db, "h5_accred_path", "") or ""
+            if op:
+                fp = os.path.join(d, os.path.basename(op))
+                if os.path.exists(fp):
+                    try:
+                        os.remove(fp)
+                    except OSError:
+                        pass
+            _set(db, "h5_accred_path", "")
+
+
+def hdr_sync(db):
+    """يزامن إعدادات الترويسة مع السحابة. يرجع 'in' لو طُبّق إعداد من السجل، 'out' لو رُفع إعداد الـLIS، '' لا تغيير."""
+    c = cfg(db)
+    if not (c["enabled"] and c["url"].startswith("https://") and c["key"]):
+        return ""
+    code, j = _request(c["url"] + "/api/lis/hdr", c["key"], None, 20)
+    if code != 200 or not (j or {}).get("ok"):
+        _HDR["err"] = "HTTP %s" % code
+        return ""
+    cloud, ct = j.get("cfg"), int(j.get("t") or 0)
+    cur = _hdr_build(db)
+    h = _hdr_hash(cur)
+    last_h = _get(db, "hdr_last_hash", "") or ""
+    try:
+        lt = int(_get(db, "hdr_cfg_t", "0") or 0)
+    except ValueError:
+        lt = 0
+    res = ""
+    if not last_h:                       # أول مرة بهذا الجهاز
+        if cloud:
+            _hdr_apply(db, cloud)
+            lt, res = ct, "in"
+        else:
+            lt = int(time.time() * 1000)
+    elif h != last_h:                    # تعديل محلي بالـLIS منذ آخر مزامنة
+        lt = int(time.time() * 1000)
+    if res != "in" and ct > lt and cloud:
+        _hdr_apply(db, cloud)
+        lt, res = ct, "in"
+    elif res != "in" and (lt > ct or (not cloud)):
+        code2, j2 = _request(c["url"] + "/api/lis/hdr", c["key"], {"cfg": cur, "t": lt}, 25)
+        if code2 == 200 and (j2 or {}).get("ok"):
+            res = "out"
+        else:
+            _HDR["err"] = "HTTP %s" % code2
+            return ""
+    _set(db, "hdr_cfg_t", str(lt))
+    _set(db, "hdr_last_hash", _hdr_hash(_hdr_build(db)))
+    try:
+        db.commit()
+    except Exception:
+        pass
+    _HDR["err"], _HDR["ok_t"] = "", time.time()
+    return res
+
+
 def _fast_loop():
     time.sleep(8)
     last_abbr = 0.0
@@ -2406,6 +2553,10 @@ def _fast_loop():
                             abbr_sync(db)
                         except Exception as e:
                             _AB["err"] = "%s: %s" % (type(e).__name__, _redact(e))
+                        try:
+                            hdr_sync(db)   # v228
+                        except Exception as e:
+                            _HDR["err"] = "%s: %s" % (type(e).__name__, _redact(e))
             finally:
                 db.close()
         except Exception:

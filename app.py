@@ -17690,7 +17690,7 @@ def _portal_make_pdf(visit_id):
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u226"
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u227"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit
@@ -17702,15 +17702,20 @@ def _portal_make_pdf(visit_id):
         try:
             # v65: نسخة المريض = نفس "اللوحة المجمّعة" (جدول واحد مرتب حسب الأقسام + التقارير المستقلة بعدها)
             # بدل ما تكون صفحة منفصلة لكل تحليل. لو فشلت لأي سبب نرجع للطريقة القديمة.
+            # v227: نفس مولّد زر «النتائج PDF» بالـLIS (التقارير المصممة المدموجة) أولاً — كان السجل يستخدم «اللوحة المجمّعة»
+            # (تخطيط مختلف: عناوين أقسام + ترويسة بلا ضبط الأسطر) فيختلف عن الـLIS. اللوحة المجمّعة صارت احتياطاً فقط.
             html_content = None
             try:
-                _h = print_combined_panel(visit_id)
-                if isinstance(_h, str) and len(_h) > 500:
-                    html_content = _h
+                html_content = _build_combined_designed_reports_html(visit_id)
             except Exception:
                 html_content = None
             if not html_content:
-                html_content = _build_combined_designed_reports_html(visit_id)
+                try:
+                    _h = print_combined_panel(visit_id)
+                    if isinstance(_h, str) and len(_h) > 500:
+                        html_content = _h
+                except Exception:
+                    html_content = None
         finally:
             _db2 = get_db()  # اتصال جديد مضمون الفتح
             for otid, pa in prev.items():

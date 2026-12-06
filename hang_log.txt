@@ -3742,3 +3742,4 @@
     self._os_thread_handle.join(timeout)
 
 [2026-12-06T08:42:10] SLOW 11.1s GET /reports/pdf/visit/60? (report_pdf_visit)
+[2026-12-06T09:42:56] SLOW 4.3s GET /reports/pdf/visit/60? (report_pdf_visit)
