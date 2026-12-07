@@ -2456,8 +2456,11 @@ def ensure_vldl_parameter(conn):
     if not row:
         return
     test_id = row["id"]
+    # v231: الفحص صار غير حساس لحالة الأحرف/المسافات (VLDL / vLDL / v LDL ...): لو العميل غيّر اسم المعامل كان البرنامج يضيف
+    # معامل VLDL جديد بكل تشغيل فيتكرر الصف بنتائج lipid profile.
     param_row = conn.execute(
-        "SELECT id FROM test_parameters WHERE test_definition_id=? AND name='VLDL'", (test_id,)
+        "SELECT id FROM test_parameters WHERE test_definition_id=? "
+        "AND replace(replace(lower(name), ' ', ''), '-', '') IN ('vldl', 'vldlc', 'vldlcholesterol')", (test_id,)
     ).fetchone()
     if param_row:
         return

@@ -1067,5 +1067,125 @@ window.lisTabSpaces = function (back) {
   window.addEventListener('beforeprint', run);
 })();
 </script>
+{# ============ v232: أداة تعديل أحجام/إخفاء أي عنصر بالتقرير (شاشة المعاينة فقط — لا تظهر بالطباعة ولا بالـPDF) ============ #}
+<style id="rtw-rules"></style>
+<style>
+  .rtw-ui { font: 13px Tahoma, Arial, sans-serif; direction: rtl; }
+  .rtw-fab { position: fixed; top: 8px; left: 8px; z-index: 99998; background: #0e7490; color: #fff; border: 0; border-radius: 8px; padding: 6px 12px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .rtw-panel { position: fixed; top: 44px; left: 8px; z-index: 99998; width: 300px; background: #fff; border: 1px solid #94a3b8; border-radius: 10px; padding: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.25); display: none; }
+  .rtw-panel button { font: 13px Tahoma, Arial, sans-serif; margin: 2px; padding: 4px 9px; border: 1px solid #94a3b8; background: #f1f5f9; border-radius: 6px; cursor: pointer; }
+  .rtw-panel button.pri { background: #0e7490; color: #fff; border-color: #0e7490; }
+  .rtw-panel button.red { background: #fee2e2; border-color: #fca5a5; }
+  .rtw-panel input[type=number] { width: 64px; }
+  .rtw-hover { outline: 2px dashed #0e7490 !important; outline-offset: 1px; cursor: crosshair !important; }
+  .rtw-sel { outline: 3px solid #dc2626 !important; outline-offset: 1px; }
+  .rtw-on, .rtw-on * { cursor: crosshair !important; }
+  @media print { .rtw-ui, .rtw-fab, .rtw-panel { display: none !important; } .rtw-hover, .rtw-sel { outline: none !important; } }
+</style>
+<div class="rtw-ui">
+  <button type="button" class="rtw-fab" id="rtwFab" title="اضغط ثم اختر أي عنصر بالتقرير (ترويسة، شعار، نتيجة، وحدة، نص...) لتكبيره أو تصغيره أو إخفائه">🔠 تعديل الأحجام</button>
+  <div class="rtw-panel" id="rtwPanel">
+    <div id="rtwInfo" style="margin-bottom:6px;color:#334155">اضغط على أي عنصر بالتقرير لاختياره.</div>
+    <div>الخط: <button type="button" data-a="fs-" title="تصغير">A−</button><button type="button" data-a="fs+" title="تكبير">A+</button> <input type="number" id="rtwFs" min="6" max="80" step="1"> px</div>
+    <div id="rtwImgRow" style="display:none">الصورة/الشعار: <button type="button" data-a="w-">−</button><button type="button" data-a="w+">+</button> <input type="number" id="rtwW" min="10" max="900" step="5"> px</div>
+    <div style="margin:4px 0">النطاق: <label><input type="radio" name="rtwScope" value="similar" checked> كل العناصر المشابهة</label> <label><input type="radio" name="rtwScope" value="single"> هذا العنصر فقط</label></div>
+    <div><button type="button" data-a="up">↑ العنصر الأب</button><button type="button" class="red" data-a="hide">🗑 إخفاء (حذف من الطباعة)</button><button type="button" data-a="reset">↺ إلغاء تعديل هذا العنصر</button></div>
+    <div style="margin-top:6px"><button type="button" class="pri" data-a="save">💾 حفظ لهذا التقرير</button><button type="button" data-a="resetall">مسح كل التعديلات</button><button type="button" data-a="close">إغلاق</button></div>
+    <div id="rtwMsg" style="margin-top:4px;color:#0f766e"></div>
+  </div>
+</div>
+<script>
+(function () {
+  var KEY = {{ (ot['test_name'] if ot else 'combined')|string|tojson }};
+  var ALL = {{ (report_tweaks_json or '{}')|safe }};
+  var rules = (ALL && ALL[KEY]) || {};
+  var styleEl = document.getElementById('rtw-rules');
+  var fab = document.getElementById('rtwFab'), panel = document.getElementById('rtwPanel'), info = document.getElementById('rtwInfo');
+  var fsI = document.getElementById('rtwFs'), wI = document.getElementById('rtwW'), imgRow = document.getElementById('rtwImgRow'), msg = document.getElementById('rtwMsg');
+  var active = false, sel = null, hov = null, selKey = null;
+
+  function render() {
+    var css = '';
+    Object.keys(rules).forEach(function (s) {
+      var r = rules[s]; if (!r) return;
+      if (r.hide) { css += s + '{display:none !important}\n'; return; }
+      if (r.fs) css += s + ',' + s + ' *{font-size:' + r.fs + 'px !important}\n';
+      if (r.w) css += s + '{width:' + r.w + 'px !important;max-width:none !important;height:auto !important}\n';
+    });
+    styleEl.textContent = css;
+    try { if (window.lhFitAll) window.lhFitAll(); } catch (e) {}
+  }
+  render();
+  window.addEventListener('beforeprint', render);
+
+  function isUi(el) { return !!(el && el.closest && el.closest('.rtw-ui')); }
+  function cls(el) { return Array.prototype.filter.call(el.classList || [], function (c) { return c && !/^rtw-/.test(c) && !/\d{3,}/.test(c); }); }
+  function pathSel(el) {   // مسار دقيق لهذا العنصر وحده
+    var parts = [], n = el;
+    while (n && n.nodeType === 1 && n !== document.body && n !== document.documentElement) {
+      if (n.id && /^[A-Za-z][\w-]*$/.test(n.id) && !/\d{3,}/.test(n.id)) { parts.unshift('#' + n.id); break; }
+      var i = 1, p = n; while ((p = p.previousElementSibling)) i++;
+      parts.unshift(n.tagName.toLowerCase() + ':nth-child(' + i + ')'); n = n.parentElement;
+    }
+    return (parts[0] && parts[0][0] === '#' ? '' : 'body > ') + parts.join(' > ');
+  }
+  function similarSel(el) {   // كل العناصر من نفس النوع والأصناف
+    var c = cls(el), t = el.tagName.toLowerCase();
+    if (c.length) return t + '.' + c.map(function (x) { return CSS.escape(x); }).join('.');
+    var p = el.parentElement, pc = p ? cls(p) : [];
+    if (pc.length) return p.tagName.toLowerCase() + '.' + pc.map(function (x) { return CSS.escape(x); }).join('.') + ' > ' + t;
+    return pathSel(el);
+  }
+  function scope() { var r = document.querySelector('input[name=rtwScope]:checked'); return r ? r.value : 'similar'; }
+  function curSel(el) { return scope() === 'single' ? pathSel(el) : similarSel(el); }
+  function label(el) { var t = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28); return '<' + el.tagName.toLowerCase() + (cls(el).length ? '.' + cls(el)[0] : '') + '> ' + (t ? '«' + t + '»' : ''); }
+  function setSel(el) {
+    if (sel) sel.classList.remove('rtw-sel'); sel = el;
+    if (!el) { info.textContent = 'اضغط على أي عنصر بالتقرير لاختياره.'; return; }
+    el.classList.add('rtw-sel'); info.textContent = 'المحدّد: ' + label(el);
+    fsI.value = Math.round(parseFloat(getComputedStyle(el).fontSize)) || '';
+    var isImg = el.tagName === 'IMG'; imgRow.style.display = isImg ? '' : 'none'; if (isImg) wI.value = Math.round(el.getBoundingClientRect().width);
+  }
+  function setRule(el, patch) {
+    var s = curSel(el); rules[s] = Object.assign({}, rules[s] || {}, patch); render();
+  }
+  function onMove(e) { if (!active || isUi(e.target)) return; if (hov) hov.classList.remove('rtw-hover'); hov = e.target; hov.classList.add('rtw-hover'); }
+  function onClick(e) {
+    if (!active || isUi(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (hov) hov.classList.remove('rtw-hover'); setSel(e.target);
+  }
+  function toggle(on) {
+    active = on; panel.style.display = on ? 'block' : 'none'; document.body.classList.toggle('rtw-on', on);
+    if (!on) { setSel(null); if (hov) hov.classList.remove('rtw-hover'); }
+  }
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('click', onClick, true);
+  fab.addEventListener('click', function () { toggle(!active); });
+  function px(el, prop) { return parseFloat(getComputedStyle(el)[prop]) || 0; }
+  panel.addEventListener('click', function (e) {
+    var a = e.target.getAttribute && e.target.getAttribute('data-a'); if (!a) return;
+    if (a === 'close') { toggle(false); return; }
+    if (a === 'save') {
+      msg.textContent = 'جارِ الحفظ…';
+      ALL = ALL || {}; ALL[KEY] = rules;
+      fetch('/api/report-tweaks', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: KEY, rules: rules }) })
+        .then(function (r) { return r.json(); }).then(function (j) { msg.textContent = j && j.ok ? '✓ تم الحفظ — يُطبَّق على كل طباعات هذا التقرير.' : 'تعذّر الحفظ'; })
+        .catch(function () { msg.textContent = 'تعذّر الاتصال'; });
+      return;
+    }
+    if (a === 'resetall') { if (confirm('مسح كل تعديلات الأحجام لهذا التقرير؟')) { rules = {}; render(); msg.textContent = 'مُسحت (اضغط حفظ لتثبيت المسح).'; } return; }
+    if (!sel) { msg.textContent = 'اختر عنصراً أولاً.'; return; }
+    if (a === 'up') { if (sel.parentElement && sel.parentElement !== document.body && !isUi(sel.parentElement)) setSel(sel.parentElement); return; }
+    if (a === 'reset') { delete rules[curSel(sel)]; render(); setSel(sel); return; }
+    if (a === 'hide') { var s = pathSel(sel); rules[s] = { hide: 1 }; render(); msg.textContent = 'أُخفي (ما يظهر بالطباعة). اضغط «حفظ» لتثبيته.'; setSel(null); return; }
+    if (a === 'fs+' || a === 'fs-') { var cur = px(sel, 'fontSize') || 14; var nv = Math.max(6, Math.min(80, Math.round(cur) + (a === 'fs+' ? 1 : -1))); setRule(sel, { fs: nv }); fsI.value = nv; return; }
+    if (a === 'w+' || a === 'w-') { var w = Math.round(sel.getBoundingClientRect().width) + (a === 'w+' ? 5 : -5); w = Math.max(10, Math.min(900, w)); setRule(sel, { w: w }); wI.value = w; return; }
+  });
+  fsI.addEventListener('change', function () { if (sel && fsI.value) setRule(sel, { fs: Math.max(6, Math.min(80, parseInt(fsI.value, 10))) }); });
+  wI.addEventListener('change', function () { if (sel && wI.value) setRule(sel, { w: Math.max(10, Math.min(900, parseInt(wI.value, 10))) }); });
+})();
+</script>
+
 </body>
 </html>

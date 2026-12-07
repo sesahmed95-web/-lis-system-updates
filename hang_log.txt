@@ -3743,3 +3743,11 @@
 
 [2026-12-06T08:42:10] SLOW 11.1s GET /reports/pdf/visit/60? (report_pdf_visit)
 [2026-12-06T09:42:56] SLOW 4.3s GET /reports/pdf/visit/60? (report_pdf_visit)
+[2026-12-06T10:11:50] SLOW 3.4s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-06T10:14:49] SLOW 2.2s GET /management/report-designer/preview/12?design=1 (preview_report_design)
+[2026-12-06T10:14:49] SLOW 2.3s GET /management/report-designer/preview/12?design=table (preview_report_design)
+[2026-12-06T10:14:49] SLOW 2.4s GET /management/report-designer/preview/12?design=4 (preview_report_design)
+[2026-12-06T10:14:49] SLOW 2.6s GET /management/report-designer/preview/1?design=1 (preview_report_design)
+[2026-12-06T10:14:49] SLOW 2.2s GET /management/report-designer/preview/1?design=4 (preview_report_design)
+[2026-12-06T10:14:49] SLOW 2.2s GET /management/report-designer/preview/1?design=3 (preview_report_design)
+[2026-12-06T10:14:49] SLOW 2.2s GET /management/report-designer/preview/1?design=2 (preview_report_design)

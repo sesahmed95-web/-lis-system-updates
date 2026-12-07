@@ -939,7 +939,7 @@ def get_report_flag_settings(db):
     """
     return (
         get_setting(db, "auto_flag_color_enabled", "1") == "1",   # v92: مفعّل افتراضيًا
-        get_setting(db, "show_result_flag", "0") == "1",
+        False,   # v235: كلمة High/Low (فوق أو بجانب النتيجة) معطّلة دائماً بكل التقارير؛ تبقى ألوان الأرقام فقط
         build_flag_color_map(db),
     )
 
@@ -1559,6 +1559,18 @@ def save_h5_settings(db):
         else:
             flash("Unsupported accreditation logo type. Use PNG, JPG, GIF, SVG or WEBP.")
 
+def _v230_en_after_edit(db, patient_id, new_ar, form_en):
+    """v230: لو الاسم العربي تغيّر وحقل الإنكليزي بقي كما كان (لم يلمسه المستخدم) نعيد توليده من العربي، حتى لا يبقى الاسم الإنكليزي لمريض سابق."""
+    form_en = (form_en or "").strip()
+    try:
+        old = db.execute("SELECT full_name, full_name_en FROM patients WHERE id=?", (patient_id,)).fetchone()
+        if old and (old["full_name"] or "").strip() != (new_ar or "").strip() and form_en == (old["full_name_en"] or "").strip():
+            return transliterate_arabic_name(new_ar)
+    except Exception:
+        pass
+    return form_en or transliterate_arabic_name(new_ar)
+
+
 @app.context_processor
 def inject_globals():
     db = get_db()
@@ -1766,7 +1778,7 @@ def inject_globals():
                 results_a4_fill=results_a4_fill, results_a4_fill_zoom=results_a4_fill_zoom,
                 logo_position=logo_position,
                 report_header_style=report_header_style, report_header_accent=report_header_accent,
-                report_header_subtitle=report_header_subtitle, lab_name_ar=lab_name_ar, h5=h5,
+                report_header_subtitle=report_header_subtitle, lab_name_ar=lab_name_ar, h5=h5, report_tweaks_json=_rtw_json(db),
                 logo_width=logo_width,
                 auto_update_enabled=auto_update_enabled,
                 theme_primary_color=theme_primary_color,
@@ -4171,7 +4183,7 @@ def patient_edit(patient_id):
                 flash(err)
                 return redirect(url_for("patient_edit", patient_id=patient_id))
         _pe_name = request.form.get("full_name", "").strip()
-        _pe_name_en = (request.form.get("full_name_en") or "").strip() or transliterate_arabic_name(_pe_name)
+        _pe_name_en = _v230_en_after_edit(db, patient_id, _pe_name, request.form.get("full_name_en"))
         db.execute(
             "UPDATE patients SET full_name=?, full_name_en=?, gender=?, age=?, age_unit=?, phone=?, email=?, address=?, "
             "national_id=?, passport_number=?, lab_card_number=?, contact_method=?, title=?, "
@@ -6145,7 +6157,7 @@ def visit_edit(visit_id):
             return redirect(url_for("visits_list"))
 
         _ve_name = request.form.get("patient_name", "").strip()
-        _ve_name_en = (request.form.get("patient_name_en") or "").strip() or transliterate_arabic_name(_ve_name)
+        _ve_name_en = _v230_en_after_edit(db, visit["patient_id"], _ve_name, request.form.get("patient_name_en"))
         db.execute(
             "UPDATE patients SET full_name=?, full_name_en=?, gender=?, age=?, age_unit=?, phone=?, title=?, email=?, "
             "national_id=?, passport_number=?, travel_certificate_number=?, lab_card_number=? WHERE id=?",
@@ -11576,24 +11588,313 @@ def _auto_report_template(db, test_definition_id, test_name):
 
 _V221_DUMMY_VALUES = {"—", "0000", "-"}
 
+# v234: سبب «يتغيّر الاسم إلى مريض سابق وتختفي النتائج عند الطباعة»: تعديلات المصمم (text_overrides / param_overrides)
+# كانت تُحفظ على مستوى التحليل كله (scope=test) وتحمل معها بيانات مريض حقيقي (اسمه، رقمه، تاريخه، وحتى خانات النتائج فارغة)
+# فتُطبَّق على كل مريض جديد. بيانات المريض تأتي الآن دائماً من قاعدة البيانات، ولا يُسمح لمستوى التحليل بحمل أي منها.
+_V234_PATIENT_KEY_RE = re.compile(
+    r"(patient|pat[_-]|pname|p_name|full[_-]?name|name[_-]?en|(^|[_-])name($|[_-])|(^|[_-])age($|[_-])|(^|[_-])sex($|[_-])|gender|sample|"
+    r"reg(istration)?|barcode|visit|date|time|consult|referr|result|value|(^|[_-])val($|[_-])|number|(^|[_-])id($|[_-])|(^|[_-])no($|[_-])|mrn|"
+    r"(^|[_-])num($|[_-])|doctor[_-]?ref)", re.I)
+_V234_PARAM_VALUE_KEYS = ("value", "result", "val", "text", "result_text", "number", "value_text", "value_numeric", "flag")
 
-def _v221_clean_layout(layout):
-    """v221: تصاميم حُفظت من «معاينة التصميم» حملت معها بيانات المريض الوهمية (اسم المريض — معاينة تصميم فقط، —، 0000، تاريخ)
-    وصارت تغطي بيانات المريض الحقيقية بالطباعة (ظهر هذا بتقرير BF). نحذف هذي القيم الوهمية من text_overrides فقط."""
+
+def _v234_value_is_patient_data(db, sv):
+    """هل نص التعديل = بيانات مريض حقيقية (اسم عربي/إنكليزي، رقم تسجيل، رقم عينة)؟"""
     try:
-        if isinstance(layout, dict) and isinstance(layout.get("text_overrides"), dict):
+        if not sv:
+            return False
+        if db.execute("SELECT 1 FROM patients WHERE full_name=? OR full_name_en=? LIMIT 1", (sv, sv)).fetchone():
+            return True
+        if len(sv) <= 20 and db.execute("SELECT 1 FROM visits WHERE registration_number=? OR sample_no=? LIMIT 1", (sv, sv)).fetchone():
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _v221_clean_layout(layout, strict=False):
+    """v221: يحذف القيم الوهمية من text_overrides. v234 strict=True (تصميم مستوى التحليل = لكل المرضى):
+    يحذف أيضاً أي تعديل نصي يخص مريضاً (اسم/عمر/جنس/رقم/تاريخ/نتيجة/قيمة فارغة) وأي قيم نتائج داخل param_overrides،
+    مع إبقاء عناوين التذييل (footer*) وعناوين الأعمدة وبقية الإعدادات."""
+    try:
+        if not isinstance(layout, dict):
+            return layout
+        db = get_db() if strict else None
+        layout = dict(layout)
+        if isinstance(layout.get("text_overrides"), dict):
             clean = {}
             for k, v in layout["text_overrides"].items():
+                ks = str(k)
                 sv = str(v).strip() if isinstance(v, str) else None
-                if sv is not None and "footer" not in str(k).lower() and (
+                is_footer = "footer" in ks.lower()
+                if sv is not None and not is_footer and (
                         "معاينة تصميم" in sv or sv in _V221_DUMMY_VALUES or re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", sv)):
                     continue
+                if strict and not is_footer:
+                    if _V234_PATIENT_KEY_RE.search(ks):
+                        continue
+                    if sv is not None and (sv == "" or _v234_value_is_patient_data(db, sv)):
+                        continue
                 clean[k] = v
-            layout = dict(layout)
             layout["text_overrides"] = clean
+        if strict:
+            # v235: بيانات ترويسة المريض (name_ar/age/sex/sample_no/patient_no/sample_date...) تأتي دائماً من القاعدة؛
+            # مستوى التحليل (لكل المرضى) لا يحمل منها شيئاً. التعديل لمريض واحد (scope=order_test) يبقى كما هو.
+            layout.pop("patient_meta_overrides", None)
+        if strict and isinstance(layout.get("param_overrides"), dict):
+            po = {}
+            for pn, row in layout["param_overrides"].items():
+                if isinstance(row, dict):
+                    row = {kk: vv for kk, vv in row.items() if str(kk).lower() not in _V234_PARAM_VALUE_KEYS}
+                po[pn] = row
+            layout["param_overrides"] = po
     except Exception:
         pass
     return layout
+
+
+def _v234_get_layout(db, test_definition_id, order_test_id):
+    """نفس get_report_layout لكن مستوى التحليل (لكل المرضى) يُنظَّف من بيانات المريض؛ استثناء المريض الواحد يبقى كما هو."""
+    test_layout = _v221_clean_layout(get_raw_layout(db, "test", test_definition_id), strict=True)
+    patient_layout = get_raw_layout(db, "order_test", order_test_id) if order_test_id else {}
+    merged = dict(test_layout)
+    for key, value in (patient_layout or {}).items():
+        if key == "param_overrides" and isinstance(value, dict):
+            merged_po = dict(test_layout.get("param_overrides", {}))
+            for pname, pval in value.items():
+                merged_row = dict(merged_po.get(pname, {}))
+                if isinstance(pval, dict):
+                    merged_row.update(pval)
+                merged_po[pname] = merged_row
+            merged["param_overrides"] = merged_po
+        else:
+            merged[key] = value
+    return merged, bool(patient_layout)
+
+
+_V234_PURGED = {"done": False}
+
+
+def _v234_purge_saved_layouts(db, force=False):
+    """يمسح من كل تصاميم مستوى التحليل المحفوظة أي بيانات مريض عالقة (مرة واحدة لكل تشغيل، أو بطلب المدير). يرجّع عدد التصاميم المُنظَّفة."""
+    if _V234_PURGED["done"] and not force:
+        return 0
+    _V234_PURGED["done"] = True
+    fixed = 0
+    try:
+        for r in db.execute("SELECT id, scope_id, layout_json FROM report_layout_overrides WHERE scope='test'").fetchall():
+            try:
+                cur = json.loads(r["layout_json"] or "{}")
+            except Exception:
+                continue
+            new = _v221_clean_layout(cur, strict=True)
+            if json.dumps(new, ensure_ascii=False, sort_keys=True) != json.dumps(cur, ensure_ascii=False, sort_keys=True):
+                db.execute("UPDATE report_layout_overrides SET layout_json=?, updated_at=? WHERE id=?",
+                           (json.dumps(new, ensure_ascii=False), datetime.now().isoformat(timespec="seconds"), r["id"]))
+                fixed += 1
+        if fixed:
+            db.commit()
+    except Exception:
+        _v74_log_exc("v234 purge layouts failed")
+    return fixed
+
+
+# ---------------------------------------------------------------- v234: تعديل بيانات/نتائج التقرير المطبوع لكل تقرير على حدة
+_V234_EDIT_FIELDS = ("patient_name", "patient_name_en", "age", "sex", "sample_no", "patient_id", "visit_date",
+                     "sample_time", "referring_doctor_name")
+
+
+def _v234_edits_table(db):
+    db.execute("CREATE TABLE IF NOT EXISTS lis_report_edits (order_test_id INTEGER PRIMARY KEY, data TEXT NOT NULL, "
+               "updated_at TEXT, updated_by INTEGER)")
+
+
+def _v234_load_edits(db, order_test_id):
+    try:
+        _v234_edits_table(db)
+        r = db.execute("SELECT data FROM lis_report_edits WHERE order_test_id=?", (order_test_id,)).fetchone()
+        d = json.loads(r["data"]) if r and r["data"] else {}
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _v234_effective(db, order_test_id):
+    """القيم الفعلية (الأصلية من القاعدة + تعديلات التقرير) لعرضها بنافذة التعديل."""
+    row = db.execute(
+        "SELECT ot.id, ot.test_definition_id, p.full_name, p.full_name_en, p.gender, p.age, p.age_unit, v.registration_number, "
+        "v.sample_no, v.created_at, d.full_name AS refdoc, td.name AS test_name "
+        "FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id JOIN orders o ON o.id=ot.order_id "
+        "JOIN visits v ON v.id=o.visit_id JOIN patients p ON p.id=v.patient_id LEFT JOIN doctors d ON d.id=v.doctor_id "
+        "WHERE ot.id=?", (order_test_id,)).fetchone()
+    if not row:
+        return None
+    try:
+        dt = datetime.fromisoformat(row["created_at"]); vdate = f"{dt.day}/{dt.month}/{dt.year}"
+    except (TypeError, ValueError):
+        vdate = row["created_at"] or ""
+    base = {"patient_name": row["full_name"] or "", "patient_name_en": row["full_name_en"] or "",
+            "age": format_age_display(row["age"], row["age_unit"]), "sex": row["gender"] or "",
+            "sample_no": row["sample_no"] or "", "patient_id": row["registration_number"] or "", "visit_date": vdate,
+            "sample_time": "", "referring_doctor_name": row["refdoc"] or ""}
+    ed = _v234_load_edits(db, order_test_id)
+    vals = {}
+    for p in db.execute("SELECT tp.id, tp.name, tp.unit FROM test_parameters tp WHERE tp.test_definition_id=? ORDER BY tp.sort_order, tp.id",
+                        (row["test_definition_id"],)).fetchall():
+        r = db.execute("SELECT value_numeric, value_text FROM results WHERE order_test_id=? AND test_parameter_id=?", (order_test_id, p["id"])).fetchone()
+        v = ""
+        if r is not None:
+            v = r["value_text"] if r["value_text"] not in (None, "") else r["value_numeric"]
+            if isinstance(v, float) and v == int(v):
+                v = int(v)
+            v = "" if v is None else str(v)
+        vals[p["name"]] = {"orig": v, "unit": p["unit"] or ""}
+    ev = ed.get("values") if isinstance(ed.get("values"), dict) else {}
+    return {"order_test_id": order_test_id, "test_name": row["test_name"], "base": base,
+            "fields": {k: (ed[k] if isinstance(ed.get(k), str) else base.get(k, "")) for k in _V234_EDIT_FIELDS},
+            "edited": {k: (k in ed and isinstance(ed.get(k), str)) for k in _V234_EDIT_FIELDS},
+            "params": [{"name": n, "unit": x["unit"], "orig": x["orig"], "value": (ev[n] if n in ev else x["orig"]), "edited": n in ev}
+                       for n, x in vals.items()]}
+
+
+@app.route("/api/report-edit/<int:order_test_id>", methods=["GET", "POST", "DELETE"])
+@login_required
+def api_report_edit(order_test_id):
+    """v234: تعديل بيانات المريض ونتائج التقرير المطبوع (لهذا التقرير فقط — لا يغيّر النتائج المخزّنة ولا باقي المرضى)."""
+    db = get_db()
+    eff = _v234_effective(db, order_test_id)
+    if not eff:
+        return jsonify(ok=False, error="التحليل غير موجود"), 404
+    if request.method == "GET":
+        return jsonify(ok=True, **eff)
+    _v234_edits_table(db)
+    if request.method == "DELETE":
+        db.execute("DELETE FROM lis_report_edits WHERE order_test_id=?", (order_test_id,))
+        db.commit()
+    else:
+        j = request.get_json(silent=True) or {}
+        out = {}
+        for k in _V234_EDIT_FIELDS:
+            v = j.get(k)
+            if isinstance(v, str) and v.strip() != (eff["base"].get(k) or "").strip():
+                out[k] = v.strip()[:200]
+        pv = j.get("values") if isinstance(j.get("values"), dict) else {}
+        orig = {p["name"]: p["orig"] for p in eff["params"]}
+        vals = {}
+        for n, v in pv.items():
+            if n in orig and isinstance(v, str) and v.strip() != (orig[n] or "").strip():
+                vals[n] = v.strip()[:2000]
+        if vals:
+            out["values"] = vals
+        if out:
+            db.execute("INSERT INTO lis_report_edits (order_test_id, data, updated_at, updated_by) VALUES (?,?,?,?) "
+                       "ON CONFLICT(order_test_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                       (order_test_id, json.dumps(out, ensure_ascii=False), datetime.now().isoformat(timespec="seconds"), session.get("user_id")))
+        else:
+            db.execute("DELETE FROM lis_report_edits WHERE order_test_id=?", (order_test_id,))
+        db.commit()
+    log_action("ReportEdit", "order_test", order_test_id, request.method)
+    try:   # حدّث نسخة PDF المؤرشفة/السحابة بالتعديل
+        _vid = db.execute("SELECT o.visit_id v FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE ot.id=?", (order_test_id,)).fetchone()
+        if _vid:
+            _post_save_background(_vid["v"], [order_test_id])
+    except Exception:
+        pass
+    return jsonify(ok=True)
+
+
+def _v234_apply_edits_to_params(db, order_test_id, params, ot):
+    """يطبّق تعديلات النتائج على قاموس params (اسم→قيمة) قبل بناء جداول التقرير، ويرجّع باقي التعديلات."""
+    ed = _v234_load_edits(db, order_test_id)
+    if not ed:
+        return {}
+    for n, v in (ed.get("values") or {}).items():
+        if n in params:
+            params[n] = v
+    return ed
+
+
+_V234_EDIT_JS = r"""
+<script id="lis-v234-edit">(function(){
+if(window.__v234)return;window.__v234=1;
+var OT=__OT__;
+var st=document.createElement('style');st.textContent='@media print{#v234Btn,#v234Ov{display:none!important}}#v234Btn{position:fixed;top:46px;left:8px;z-index:99990;background:#0f766e;color:#fff;border:0;border-radius:9px;padding:8px 14px;font:700 13px Tahoma,Arial;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#v234Ov{position:fixed;inset:0;z-index:99995;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl;font:14px Tahoma,Arial}#v234Ov .bx{background:#fff;border-radius:12px;width:min(760px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden}#v234Ov .hd{background:#0f172a;color:#fff;padding:10px 14px;font-weight:700;display:flex;justify-content:space-between}#v234Ov .bd{padding:12px 14px;overflow:auto}#v234Ov label{display:block;font-size:12px;color:#475569;margin:6px 0 2px}#v234Ov input,#v234Ov select{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font:14px Tahoma,Arial}#v234Ov .g{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}#v234Ov .ed{background:#fffbe6;border-color:#f59e0b}#v234Ov h4{margin:14px 0 4px;color:#0f766e}#v234Ov .ft{padding:10px 14px;border-top:1px solid #e2e8f0;display:flex;gap:8px;justify-content:flex-start}#v234Ov button{border:0;border-radius:8px;padding:8px 16px;font:700 13px Tahoma,Arial;cursor:pointer}';
+document.head.appendChild(st);
+var b=document.createElement('button');b.id='v234Btn';b.type='button';b.textContent='✏️ تعديل بيانات التقرير';document.body.appendChild(b);
+var LBL={patient_name:'اسم المريض',patient_name_en:'الاسم بالإنكليزي',age:'العمر (مثل 7 Years)',sex:'الجنس',sample_no:'رقم العينة',patient_id:'رقم المريض',visit_date:'تاريخ العينة',sample_time:'وقت العينة',referring_doctor_name:'الطبيب المُحيل'};
+function esc(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function reload(){var u=new URL(location.href);u.searchParams.delete('auto');u.searchParams.delete('topdf');u.searchParams.set('_ts',Date.now());location.replace(u.toString())}
+b.onclick=function(){fetch('/api/report-edit/'+OT,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){
+if(!d.ok){alert(d.error||'تعذّر');return}
+var h='<div class="hd"><span>✏️ تعديل التقرير — '+esc(d.test_name)+'</span><span id="v234x" style="cursor:pointer">✕</span></div><div class="bd"><div style="font-size:12px;color:#64748b">التعديل يخص هذا التقرير المطبوع فقط (لا يغيّر النتيجة المخزّنة ولا باقي المرضى) ويُطبَّق على المعاينة والـPDF المؤرشف.</div><h4>بيانات المريض</h4><div class="g">';
+Object.keys(LBL).forEach(function(k){h+='<div><label>'+LBL[k]+'</label><input dir="auto" data-f="'+k+'" class="'+(d.edited[k]?'ed':'')+'" value="'+esc(d.fields[k])+'"></div>'});
+h+='</div><h4>النتائج</h4><div class="g">';
+d.params.forEach(function(p){h+='<div><label>'+esc(p.name)+(p.unit?' ('+esc(p.unit)+')':'')+'</label><input dir="auto" data-p="'+esc(p.name)+'" class="'+(p.edited?'ed':'')+'" value="'+esc(p.value)+'"></div>'});
+h+='</div><h4>\uD83C\uDFA8 ستايل التقرير (يسري على كل التقارير)</h4><div class="g"><div><label>ستايل الترويسة</label><select id="v234hs"><option value="default">الحالي</option><option value="h1">H1</option><option value="h2">H2</option><option value="h3">H3</option><option value="h4">H4</option><option value="h5">H5 (مختبر أمراض الدم)</option></select></div><div><label>أسلوب جدول النتائج</label><select id="v234rs"></select></div></div></div><div class="ft"><button id="v234s" style="background:#0f766e;color:#fff">💾 حفظ وتحديث التقرير</button><button id="v234r" style="background:#fee2e2;color:#991b1b">إرجاع الأصل</button><button id="v234c" style="background:#e2e8f0">إلغاء</button></div>';
+var ov=document.createElement('div');ov.id='v234Ov';ov.innerHTML='<div class="bx">'+h+'</div>';document.body.appendChild(ov);
+fetch('/api/report-header-style',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(z){if(!z.ok)return;var a=ov.querySelector('#v234hs'),c=ov.querySelector('#v234rs');a.value=z.style||'default';c.innerHTML=(z.result_styles||[]).map(function(x){return '<option value="'+x+'">'+x+'</option>'}).join('');c.value=z.result_style;ov.__st={h:a.value,r:c.value}}).catch(function(){});
+function close(){ov.remove()}
+ov.querySelector('#v234x').onclick=close;ov.querySelector('#v234c').onclick=close;
+ov.querySelector('#v234r').onclick=function(){if(!confirm('إرجاع كل بيانات ونتائج هذا التقرير للأصل؟'))return;fetch('/api/report-edit/'+OT,{method:'DELETE',credentials:'same-origin'}).then(function(){reload()})};
+ov.querySelector('#v234s').onclick=function(){var o={values:{}};ov.querySelectorAll('[data-f]').forEach(function(i){o[i.dataset.f]=i.value});ov.querySelectorAll('[data-p]').forEach(function(i){o.values[i.dataset.p]=i.value});
+var hs=ov.querySelector('#v234hs'),rs=ov.querySelector('#v234rs'),P=Promise.resolve();if(ov.__st&&(hs.value!==ov.__st.h||rs.value!==ov.__st.r)){P=fetch('/api/report-header-style',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({style:hs.value,result_style:rs.value})})}
+P.then(function(){return fetch('/api/report-edit/'+OT,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)})}).then(function(r){return r.json()}).then(function(j){if(j.ok)reload();else alert(j.error||'تعذّر الحفظ')}).catch(function(){alert('تعذّر الاتصال')})}
+})};
+})();</script>
+"""
+
+
+@app.after_request
+def _v234_inject_edit_button(resp):
+    """زر «تعديل بيانات التقرير» بصفحة معاينة الطباعة (شاشة فقط — يختفي بالطباعة)."""
+    try:
+        if request.endpoint != "print_report" or request.args.get("topdf") == "1":
+            return resp
+        if resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        data = resp.get_data()
+        if b"lis-v234-edit" in data or b"</body>" not in data:
+            return resp
+        otid = int((request.view_args or {}).get("order_test_id") or 0)
+        if not otid:
+            return resp
+        js = _V234_EDIT_JS.replace("__OT__", str(otid)).encode("utf-8")
+        head, _, tail = data.rpartition(b"</body>")
+        resp.set_data(head + js + b"</body>" + tail)
+    except Exception:
+        pass
+    return resp
+
+
+@app.route("/api/report-header-style", methods=["GET", "POST"])
+@login_required
+def api_report_header_style_v234():
+    """v234: تغيير ستايل ترويسة التقارير (default/h1..h5) وأسلوب جدول النتائج من معاينة الطباعة نفسها."""
+    db = get_db()
+    if request.method == "GET":
+        return jsonify(ok=True, style=get_setting(db, "report_header_style", "default"), result_style=get_result_layout(db).get("style"),
+                       result_styles=list(RESULT_STYLES))
+    j = request.get_json(silent=True) or {}
+    hs = str(j.get("style") or "").strip()
+    if hs:
+        if hs not in ("default", "h1", "h2", "h3", "h4", "h5"):
+            return jsonify(ok=False, error="ستايل غير صالح"), 400
+        set_setting(db, "report_header_style", hs)
+    rs = str(j.get("result_style") or "").strip()
+    if rs:
+        if rs not in RESULT_STYLES:
+            return jsonify(ok=False, error="أسلوب غير صالح"), 400
+        cfg = get_result_layout(db); cfg["style"] = rs; save_result_layout(db, cfg)
+    db.commit()
+    log_action("SetReportStyle", "settings", 0, "%s/%s" % (hs, rs))
+    return jsonify(ok=True)
+
+
+@app.route("/management/report-repair", methods=["POST"])
+@roles_required("admin")
+def report_repair_v234():
+    n = _v234_purge_saved_layouts(get_db(), force=True)
+    return jsonify(ok=True, cleaned=n)
 
 
 def _print_report_impl_v79(order_test_id):
@@ -11769,6 +12070,8 @@ def _print_report_impl_v79(order_test_id):
         ranges[p["name"]] = find_reference_range(db, p["id"], ot["gender"], ot["age"], ot["age_unit"],
                                                   patient_id=ot["patient_id"],
                                                   analyzer=ot["analyzer"] if "analyzer" in ot.keys() else None)
+
+    _v234_ed = _v234_apply_edits_to_params(db, order_test_id, params, ot)   # v234: تعديلات هذا التقرير (نتائج)
 
     # v29: Blood film — الباراميترات الأربعة (WBC / Hb / Platelet / HCT) تُملأ تلقائياً من نتائج CBC لنفس الزيارة
     # (سواء انكتبت يدوياً أو جاءت من الجهاز أو قُرئت من صورة الشاشة، لأنها كلها محفوظة كنتائج CBC).
@@ -11968,10 +12271,8 @@ def _print_report_impl_v79(order_test_id):
     # يُمزَج مستوى التحليل (كل المرضى) مع استثناء هذا المريض بالذات لو
     # موجود. report_layout_has_patient_override يتحكم بإظهار زر "إرجاع
     # لتصميم افتراضي" بالقالب (يظهر فقط لو فيه استثناء فعلي لهذا المريض).
-    report_layout, report_layout_has_patient_override = get_report_layout(
-        db, ot["test_definition_id"], order_test_id
-    )
-    report_layout = _v221_clean_layout(report_layout)
+    _v234_purge_saved_layouts(db)
+    report_layout, report_layout_has_patient_override = _v234_get_layout(db, ot["test_definition_id"], order_test_id)
     # ملاحظة: تُمرَّر "parameters" هنا (قائمة صفوف test_parameters الخام) —
     # وليس "params" (dict بصيغة name→value المبني أعلاه بسطر 3710 للقوالب
     # القديمة CBC/custom). كان بالخطأ يُمرَّر params هنا، فـ Python يتكرّر
@@ -12019,6 +12320,20 @@ def _print_report_impl_v79(order_test_id):
         # تصميم تلقائي: نعرض فقط الباراميترات اللي انكتبت لها نتيجة حالية
         custom_rows = [_r for _r in custom_rows if _r["result"] not in (None, "")]
 
+    _v234_pf = {k: _v234_ed[k] for k in _V234_EDIT_FIELDS if isinstance(_v234_ed.get(k), str)}
+    if "patient_name" in _v234_pf:
+        ot["patient_name"] = _v234_pf["patient_name"]
+    if "sex" in _v234_pf:
+        ot["gender"] = _v234_pf["sex"]
+    if "age" in _v234_pf:
+        age_display = _v234_pf["age"]
+    if "patient_name_en" in _v234_pf:
+        patient_name_en_value = _v234_pf["patient_name_en"]
+    if "visit_date" in _v234_pf:
+        visit_date = _v234_pf["visit_date"]
+    _v234_sample_no = _v234_pf.get("sample_no", (ot["visit_sample_no"] or (ot["barcode"] if "barcode" in ot.keys() else "") or ""))
+    _v234_sample_time = _v234_pf.get("sample_time", _fmt_hhmm((ot["collected_at"] or ot["accessioned_at"] or "") if "collected_at" in ot.keys() else ""))
+
     return render_template(
         template_name,
         ot=ot, params=params, ranges=ranges, units=units, notes=notes, cbc_groups=cbc_groups,
@@ -12055,11 +12370,11 @@ def _print_report_impl_v79(order_test_id):
         # سوا (راجع get_stamp_placements بـdatabase.py أيضًا).
         stamp_placements=_serialize_stamp_placements(_stamp_placements),
         visit_date=visit_date, sex=ot["gender"] or "", age=age_display,
-        patient_name=ot["patient_name"], patient_id=ot["registration_number"],
-        referring_doctor_name=ot["referring_doctor_name"] or "",
+        patient_name=ot["patient_name"], patient_id=_v234_pf.get("patient_id", ot["registration_number"]),
+        referring_doctor_name=_v234_pf.get("referring_doctor_name", ot["referring_doctor_name"] or ""),
         referral_center_name=(ot["referral_center_name"] if "referral_center_name" in ot.keys() else "") or "",
-        sample_no=(ot["visit_sample_no"] or (ot["barcode"] if "barcode" in ot.keys() else "") or ""),
-        sample_time=_fmt_hhmm((ot["collected_at"] or ot["accessioned_at"] or "") if "collected_at" in ot.keys() else ""),
+        sample_no=_v234_sample_no,
+        sample_time=_v234_sample_time,
         number_of=get_patient_number_of_day(db, order_test_id),
         patient_name_en=patient_name_en_value,
         # order_test_id / results_by_name / param_notes / report_comment:
@@ -12168,12 +12483,12 @@ VALID_LAYOUT_SCOPES = ("test", "order_test")
 def api_report_layout_get(test_definition_id):
     db = get_db()
     order_test_id = request.args.get("order_test_id", type=int)
-    test_layout = get_raw_layout(db, "test", test_definition_id)
+    test_layout = _v221_clean_layout(get_raw_layout(db, "test", test_definition_id), strict=True)
     patient_layout = None
     merged = test_layout
     has_patient_override = False
     if order_test_id:
-        merged, has_patient_override = get_report_layout(db, test_definition_id, order_test_id)
+        merged, has_patient_override = _v234_get_layout(db, test_definition_id, order_test_id)
         if has_patient_override:
             patient_layout = get_raw_layout(db, "order_test", order_test_id)
     return jsonify({
@@ -12200,7 +12515,7 @@ def api_report_layout_save():
         return jsonify({"error": "scope_id غير صالح"}), 400
     if not isinstance(layout, dict):
         return jsonify({"error": "layout غير صالح"}), 400
-    layout = _v221_clean_layout(layout)
+    layout = _v221_clean_layout(layout, strict=(scope == "test"))
     save_report_layout(db, scope, scope_id, layout, user_id=session.get("user_id"))
     log_action("SaveReportLayout", scope, scope_id)
     return jsonify({"ok": True})
@@ -15482,6 +15797,63 @@ def api_bma_sign_align():
     return jsonify({"ok": True})
 
 
+_RTW_MAX_BYTES = 60000
+
+
+def _rtw_json(db):
+    """v232: تعديلات أحجام/إخفاء عناصر التقارير (JSON) جاهزة للحقن داخل <script>."""
+    try:
+        d = json.loads(get_setting(db, "report_tweaks", "{}") or "{}")
+        if not isinstance(d, dict):
+            d = {}
+    except Exception:
+        d = {}
+    return json.dumps(d, ensure_ascii=False).replace("</", "<\\/")
+
+
+@app.route("/api/report-tweaks", methods=["POST"])
+@login_required
+def api_report_tweaks():
+    db = get_db()
+    j = request.get_json(silent=True) or {}
+    key = str(j.get("key") or "")[:120]
+    rules = j.get("rules")
+    if not key or not isinstance(rules, dict):
+        return jsonify({"ok": False, "error": "بيانات غير صحيحة"}), 400
+    clean = {}
+    for sel, r in list(rules.items())[:200]:
+        if not isinstance(sel, str) or len(sel) > 400 or not isinstance(r, dict) or "{" in sel or "}" in sel or ";" in sel:
+            continue
+        item = {}
+        if r.get("hide"):
+            item["hide"] = 1
+        try:
+            if r.get("fs"):
+                item["fs"] = max(6, min(80, int(r["fs"])))
+            if r.get("w"):
+                item["w"] = max(10, min(900, int(r["w"])))
+        except (TypeError, ValueError):
+            continue
+        if item:
+            clean[sel] = item
+    try:
+        allr = json.loads(get_setting(db, "report_tweaks", "{}") or "{}")
+        if not isinstance(allr, dict):
+            allr = {}
+    except Exception:
+        allr = {}
+    if clean:
+        allr[key] = clean
+    else:
+        allr.pop(key, None)
+    raw = json.dumps(allr, ensure_ascii=False)
+    if len(raw) > _RTW_MAX_BYTES:
+        return jsonify({"ok": False, "error": "حجم التعديلات كبير جداً"}), 400
+    set_setting(db, "report_tweaks", raw)
+    db.commit()
+    return jsonify({"ok": True, "count": len(clean)})
+
+
 @app.route("/api/order-tests/<int:order_test_id>/rich", methods=["POST"])
 @login_required
 def api_ot_rich(order_test_id):
@@ -17666,7 +18038,16 @@ def _portal_collect(db, visit_id):
     _pref = [ln.strip() for ln in (get_setting(db, "combined_panel_group_order", "") or "").splitlines() if ln.strip()]
     if _pref:
         _order = [g for g in _pref if g in _order] + [g for g in _order if g not in _pref]
+    _v234_edits = {}
+    try:   # v234: تعديلات التقرير + العمر/الجنس تدخل بصمة المحتوى فيُعاد توليد/رفع الـPDF عند تغيّرها
+        _v234_edits_table(db)
+        for _er in db.execute("SELECT e.order_test_id, e.data FROM lis_report_edits e JOIN order_tests ot ON ot.id=e.order_test_id "
+                              "JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=?", (visit_id,)).fetchall():
+            _v234_edits[str(_er["order_test_id"])] = _er["data"]
+    except Exception:
+        pass
     return {"patient_name": visit["patient_name"], "created_at": visit["created_at"], "tests": tests,
+            "age": visit["age"], "age_unit": visit["age_unit"], "gender": visit["gender"], "report_edits": _v234_edits,
             "group_order": _order,
             "expected_ready_at": (visit["expected_ready_at"] if "expected_ready_at" in visit.keys() else None),
             "expected_ready_text": (visit["expected_ready_text"] if "expected_ready_text" in visit.keys() else None)}
@@ -17690,7 +18071,7 @@ def _portal_make_pdf(visit_id):
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u227"
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u234"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit
@@ -20588,7 +20969,9 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
             toks = lambda x: {t for t in re.findall(r"[a-z]+", str(x).lower()) if len(t) > 1}
             a, b = toks(device_name), toks(expected)
             if a and b:
-                name_match = len(a & b) >= min(2, len(a), len(b))
+                import difflib as _dl   # v230: تهجئات متقاربة (Zainab/Zaineb، Kadhim/Kasim) تُعدّ نفس الكلمة
+                _hit = sum(1 for w in a if any(w == z or _dl.SequenceMatcher(None, w, z).ratio() >= 0.7 for z in b))
+                name_match = _hit >= min(2, len(a), len(b))
         except Exception:
             pass
         for k, v in data.items():
@@ -20767,7 +21150,9 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
             toks = lambda x: {t for t in re.findall(r"[a-z]+", str(x).lower()) if len(t) > 1}
             a, b = toks(device_name), toks(expected)
             if a and b:
-                name_match = len(a & b) >= min(2, len(a), len(b))
+                import difflib as _dl   # v230: تهجئات متقاربة (Zainab/Zaineb، Kadhim/Kasim) تُعدّ نفس الكلمة
+                _hit = sum(1 for w in a if any(w == z or _dl.SequenceMatcher(None, w, z).ratio() >= 0.7 for z in b))
+                name_match = _hit >= min(2, len(a), len(b))
         except Exception:
             pass
         return jsonify(ok=True, data=clean, device_name=device_name, expected_name=expected, name_match=name_match)
@@ -23579,6 +23964,59 @@ def _apply_lipid_autocalc(db, ot, parameters, form, field_prefix, user_id, now, 
                 print("v93 calc:", fn.__name__, _e)
             except Exception:
                 pass
+    return changed
+
+
+# ---------------------------------------------------------------- v230: Indirect Bilirubin = Total − Direct (تلقائي)
+def _v230_apply_indirect_bili(db, ot, parameters, form, field_prefix, user_id, now, patient_id, analyzer_value):
+    """إذا بالتحليل Total و Direct bilirubin: يحسب Indirect تلقائياً (مثل LDL). لو بارامتر Indirect غير موجود يُنشأ مرة واحدة
+    بنفس وحدة Total. القيمة المكتوبة يدوياً لها الأولوية. فقط بالتحاليل اللي فيها Total وDirect معاً."""
+    plist = list(parameters or [])
+    tot = next((p for p in plist if _v93_norm(p["name"]) in ("totalserumbilirubin", "totalbilirubin", "tsb", "tbil", "bilirubintotal", "serumbilirubintotal")), None)
+    dire = next((p for p in plist if _v93_norm(p["name"]) in ("directserumbilirubin", "directbilirubin", "dbil", "bilirubindirect", "serumbilirubindirect")), None)
+    if not tot or not dire:
+        return False
+    ind = next((p for p in plist if "indirect" in _v93_norm(p["name"]) and "bili" in _v93_norm(p["name"])), None)
+    if not ind:
+        td = tot["test_definition_id"]
+        rows = db.execute("SELECT * FROM test_parameters WHERE test_definition_id=?", (td,)).fetchall()
+        ind = next((p for p in rows if "indirect" in _v93_norm(p["name"]) and "bili" in _v93_norm(p["name"])), None)
+        if not ind:
+            cols = [r[1] for r in db.execute("PRAGMA table_info(test_parameters)").fetchall()]
+            fields, vals = ["test_definition_id", "name", "unit", "result_type"], [td, "Indirect Serum Bilirubin", tot["unit"] or "mg/dL", "Numeric"]
+            if "sort_order" in cols:
+                try:
+                    so = dire["sort_order"]
+                except Exception:
+                    so = None
+                if so is not None:
+                    fields.append("sort_order"); vals.append(so)
+            db.execute("INSERT INTO test_parameters (%s) VALUES (%s)" % (", ".join(fields), ", ".join("?" * len(fields))), vals)
+            ind = db.execute("SELECT * FROM test_parameters WHERE test_definition_id=? AND name=? ORDER BY id DESC",
+                             (td, "Indirect Serum Bilirubin")).fetchone()
+    t_ = _v93_num(db, ot["id"], tot)
+    d_ = _v93_num(db, ot["id"], dire)
+    val = (t_ - d_) if (t_ is not None and d_ is not None and t_ >= d_) else None
+    return _v93_autofill(db, ot, ind, val, form, field_prefix, user_id, now, patient_id, analyzer_value, 2)
+
+
+_v230_prev_autocalc = _apply_lipid_autocalc
+
+
+def _apply_lipid_autocalc(db, ot, parameters, form, field_prefix, user_id, now, patient_id, analyzer_value):   # noqa: F811
+    changed = False
+    try:
+        changed = bool(_v230_prev_autocalc(db, ot, parameters, form, field_prefix, user_id, now, patient_id, analyzer_value))
+    except Exception:
+        pass
+    try:
+        if _v230_apply_indirect_bili(db, ot, parameters, form, field_prefix, user_id, now, patient_id, analyzer_value):
+            changed = True
+    except Exception as _e:
+        try:
+            print("v230 indirect bili:", _e)
+        except Exception:
+            pass
     return changed
 
 

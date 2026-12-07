@@ -26,20 +26,26 @@
 </div>
 
 {% else %}
-{# تقرير خزعة نقي العظم (Bone marrow biopsy): Biopsy No. = رقم عينة الزيارة، والملاحظات السريرية نقاط (سطر = نقطة). #}
+{# تقرير خزعة نقي العظم (Bone marrow biopsy): v231 — بلا سطر Biopsy No. (رقم العينة موجود بترويسة المريض)،
+   وعنوانا «Clinical notes» و«Conclusion» بخط 16 افتراضياً وقابلان للتعديل والتنسيق (تغيير الحجم/اللون) مثل باقي نصوص التقرير. #}
 <div class="report-heading" style="text-decoration:underline; font-style:italic;">Bone marrow biopsy report</div>
-<div style="direction:ltr; text-align:left; margin:2px 0 8px; font-weight:bold;">Biopsy No.: <span style="font-weight:600;">{{ sample_no or '' }}</span></div>
+{% set notes_txt = (params.get('Clinical notes', '') or '')|string %}
+{# v232: Clinical notes ليست دائماً مطلوبة — لو فارغة لا يُطبع عنوانها ولا مكانها (تبقى ظاهرة على الشاشة للكتابة) #}
+<style>@media print { .bmb-cn.cn-empty { display:none !important; } }</style>
 <div style="direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px;">
-  <div style="margin-bottom:4px;"><b>Clinical notes: -</b></div>
+  <div class="bmb-cn{{ ' cn-empty' if not notes_txt.strip() else '' }}" style="margin:6px 0 4px; font-weight:bold;">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical notes: -', style='display:inline; font-size:16px; font-weight:bold;') }}</div>
   <div style="border:1.5px solid #000; padding:8px 14px;">
-    {% set notes_txt = (params.get('Clinical notes', '') or '')|string %}
-    {% set note_lines = notes_txt.splitlines()|select|list %}
-    {{ rich_note(order_test_id, 'Clinical notes', notes_txt, bullets=True, style='min-height:40px; margin:4px 0 10px 0;') }}
+    <div class="bmb-cn{{ ' cn-empty' if not notes_txt.strip() else '' }}" id="bmb-notes">{{ rich_note(order_test_id, 'Clinical notes', notes_txt, bullets=True, style='min-height:40px; margin:4px 0 10px 0;') }}</div>
     <div style="margin-top:12px;">
-      <b style="color:#1F3A7A; font-style:italic; text-decoration:underline;">Conclusion:</b>
+      {{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline; font-size:16px; font-weight:bold; color:#1F3A7A; font-style:italic; text-decoration:underline;') }}
       {{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), conclusion=True, style='margin-top:3px; min-height:60px;') }}
     </div>
   </div>
 </div>
+<script>
+// يعيد حساب «فارغ/غير فارغ» قبل الطباعة حسب ما كُتب فعلاً بالمعاينة (لو كتب المستخدم ملاحظة بعد فتح الصفحة تُطبع)
+(function(){ function f(){ var n=document.getElementById('bmb-notes'); if(!n) return; var e=!(n.textContent||'').trim(); document.querySelectorAll('.bmb-cn').forEach(function(x){ x.classList.toggle('cn-empty', e); }); }
+  window.addEventListener('beforeprint', f); document.addEventListener('input', f); })();
+</script>
 {% endif %}
 {% endblock %}

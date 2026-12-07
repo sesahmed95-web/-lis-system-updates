@@ -965,8 +965,15 @@ def import_item(db, date_s, row_id, user_id=None, branch_id=None, _items=None, _
     except ValueError:
         age = None
     name = (it.get("name") or "").strip()
-    pcur = db.execute("INSERT INTO patients (full_name, gender, age, age_unit, branch_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                      (name, gender, age, unit, branch_id, created))
+    _en230 = ""
+    try:   # v230
+        import sys as _sys230
+        _tr = _H.get("translit") or getattr(_sys230.modules.get("__main__"), "transliterate_arabic_name", None)
+        _en230 = _tr(name) if (_tr and name) else ""
+    except Exception:
+        _en230 = ""
+    pcur = db.execute("INSERT INTO patients (full_name, full_name_en, gender, age, age_unit, branch_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (name, _en230, gender, age, unit, branch_id, created))
     reg = H["next_reg"](db)
     note = "مستورد من سجل المرضى السحابي"
     if it["unmatched"]:
@@ -1224,6 +1231,13 @@ def _apply_cloud(db, vid, C, base, L):
     sets, vals = [], []
     if C["name"] != L["name"] and C["name"]:
         sets.append("full_name=?"); vals.append(C["name"])
+        try:   # v230: الاسم الإنكليزي يتبع العربي الجديد (كان يبقى اسم المريض القديم)
+            import sys as _sys230
+            _tr = _H.get("translit") or getattr(_sys230.modules.get("__main__"), "transliterate_arabic_name", None)
+            if _tr:
+                sets.append("full_name_en=?"); vals.append(_tr(C["name"]))
+        except Exception:
+            pass
     if C["gender"] != L["gender"]:
         sets.append("gender=?"); vals.append({"ذكر": "Male", "أنثى": "Female"}.get(C["gender"], ""))
     if (C["age"], C["ageUnit"]) != (L["age"], L["ageUnit"]):
@@ -1601,6 +1615,9 @@ def portal_state_hash(data):
     if not data:
         return ""
     core = {k: data.get(k) for k in ("patient_name", "created_at", "tests", "group_order")}
+    for _k in ("age", "age_unit", "gender", "report_edits"):   # v234
+        if data.get(_k) not in (None, "", {}):
+            core[_k] = data.get(_k)
     return hashlib.sha1(json.dumps(core, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
 
@@ -2575,6 +2592,7 @@ def start():
 _BADGE = ('<script id="lis-ledger-badge">(function(){try{if(window.top!==window.self||document.getElementById("lis-lg"))return;'
           'var d=document.createElement("a");d.id="lis-lg";d.href="/ledger";d.title="مزامنة السجل السحابي";'
           'd.style.cssText="position:fixed;bottom:10px;left:8px;z-index:99990;display:none;align-items:center;gap:6px;background:#fff;border:1px solid #cbd5e1;border-radius:20px;padding:3px 10px;font:12px Tahoma,sans-serif;color:#334155;text-decoration:none;box-shadow:0 1px 6px #0002";'
+          'var st=document.createElement(\"style\");st.textContent=\"@media print{#lis-lg{display:none!important}}\";(document.head||document.documentElement).appendChild(st);'
           'var c={g:"#16a34a",y:"#eab308",r:"#dc2626"};'
           'function u(){fetch("/ledger/status",{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){'
           'if(j.hide){d.style.display="none";return}d.style.display="flex";'

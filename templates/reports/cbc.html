@@ -105,7 +105,11 @@ function rsHide(key, row) {
      العادي بـ reports/base_report.html). الفراغ المتبقي أسفل الورقة (لو
      التحاليل قليلة) متروك عمدًا كما هو ولا علاقة له بهذا الفاصل.  */
   .cbc-group-gap td { border: none !important; padding: 0 !important; height: 22px; line-height: 0; }
-  .flag-badge { font-size: 0.7em; font-weight: bold; margin-inline-start: 5px; }
+  /* v235: علامة High/Low بالوسط فوق الرقم، والرقم تحتها مباشرة */
+  .cbc-main .res-cell { text-align:center; line-height:1.15; }
+  .cbc-main .res-cell .flag-badge { display:block; text-align:center; font-size:0.7em; font-weight:bold; margin:0; line-height:1.1; }
+  .cbc-main .res-cell .res-num { display:block; text-align:center; }
+  .flag-badge { font-size: 0.7em; font-weight: bold; }
 </style>
 
 <style>.cbc-main td:not(:first-child), .cbc-main th { text-align:center !important; }</style>
@@ -125,7 +129,7 @@ function rsHide(key, row) {
     {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and row.flag) else none %}
     <tr{% if row.highlight %} style="background:#FFF59D;"{% endif %}>
       <td class="editable-label" style="text-align:left; font-weight:bold;">{{ row.name }}</td>
-      <td style="text-align:center;"><span{% if auto_color %} style="color:{{ auto_color }};"{% endif %}>{{ row.result }}</span>{% if show_result_flag and row.flag and row.flag != 'Normal' %}<span class="flag-badge" style="{% if auto_color %}color:{{ auto_color }};{% endif %}">{{ row.flag }}</span>{% endif %}{% if show_prev_values and row.previous %}<br><span class="prev-inline">Prev: {{ row.previous }}</span>{% endif %}</td>
+      <td class="res-cell" style="text-align:center;">{% if show_result_flag and row.flag and row.flag != 'Normal' %}<span class="flag-badge" style="{% if auto_color %}color:{{ auto_color }};{% endif %}">{{ row.flag }}</span>{% endif %}<span class="res-num"{% if auto_color %} style="color:{{ auto_color }};"{% endif %}>{{ row.result }}</span>{% if show_prev_values and row.previous %}<span class="prev-inline" style="display:block;">Prev: {{ row.previous }}</span>{% endif %}</td>
       <td>{{ row.unit }}</td>
       <td style="text-align:center;">{{ row.low }}</td>
       <td style="text-align:center;">{{ row.high }}</td>

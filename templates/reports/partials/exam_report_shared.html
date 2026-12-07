@@ -399,7 +399,7 @@
 {% set val = pmo.get(key, real_value) %}
 <div class="info-row editable-meta-row">
   <span class="info-label">{{ label }}</span><span class="info-colon">:</span>
-  <span class="info-val {{ extra_class }}" data-meta-key="{{ key }}">{{ '' if val is none else val }}</span>
+  <span class="info-val {{ extra_class }}" data-meta-key="{{ key }}" data-meta-real="{{ '' if real_value is none else real_value }}">{{ '' if val is none else val }}</span>
   <span class="meta-edit-btn" onclick="examEditInline(this.previousElementSibling)" title="تعديل">✏️</span>
 </div>
 {% endmacro %}
@@ -1349,7 +1349,9 @@ function examSerializeLayout() {
   else if (reportTitleOverride) layout.report_title = reportTitleOverride;
   var pmo = {};
   document.querySelectorAll('.info-val[data-meta-key]').forEach(function (span) {
-    pmo[span.dataset.metaKey] = span.textContent.trim();
+    // v235: لا نحفظ إلا الحقل الذي عدّله المستخدم فعلاً
+    var cur = span.textContent.trim(), real = (span.dataset.metaReal || '').trim();
+    if (cur !== real) pmo[span.dataset.metaKey] = cur;
   });
   if (Object.keys(pmo).length) layout.patient_meta_overrides = pmo;
   // نص قابل للتعديل بأي مكان (نظام etext() بـblood_film.html وأمثاله —
