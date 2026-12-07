@@ -679,7 +679,7 @@
       <div class="nv-toggle-wrap">
         <span>Visit Barcode</span>
         <label class="nv-switch">
-          <input type="checkbox" id="toggleVisitBarcode">
+          <input type="checkbox" id="toggleVisitBarcode" checked>
           <span class="nv-switch-slider"></span>
         </label>
       </div>
@@ -694,6 +694,13 @@
           <span class="nv-switch-slider"></span>
         </label>
         <input type="number" id="requestCopiesInput" min="1" max="50" value="1" title="عدد ملصقات الطلب" style="width:56px; padding:2px 4px;">
+      </div>
+      <div class="nv-toggle-wrap" title="Enter الثاني بحقل رموز التحاليل: يحفظ الزيارة ويؤشر سحب العينة ويطبع الباركودات وينتقل لمريض جديد (يتطلب اسماً ثلاثياً وعمراً)">
+        <span>⚡ Enter يحفظ ويطبع</span>
+        <label class="nv-switch">
+          <input type="checkbox" id="toggleQuickEnter" checked>
+          <span class="nv-switch-slider"></span>
+        </label>
       </div>
       <div class="nv-toggle-wrap">
         <span>Sample-wise</span>
@@ -721,6 +728,7 @@
     <button type="button" class="btn" id="createdPrintRequestBtn" onclick="printCreatedRequestLabel()">🏷️ باركود الطلب</button>
     <button type="button" class="btn" id="createdPrintInvoiceBtn" onclick="printCreatedInvoice()">🧾 طباعة الفاتورة</button>
     <button type="button" class="btn" id="createdPrintQrBtn" onclick="printCreatedQr()">📱 QR المريض</button>
+    <a class="btn secondary" id="editPatientBtn" href="#" target="_blank" title="تصحيح الاسم/العمر/الجنس وأي بيانات بعد الحفظ">✏️ تعديل بيانات المريض</a>
     <a class="btn secondary" id="goToVisitsBtn" href="#">📋 قائمة الزيارات</a>
     <button type="button" class="btn secondary" onclick="startAnotherVisit()">➕ زيارة جديدة أخرى</button>
     <button type="button" class="btn danger" onclick="nvCancelSavedVisit()" title="المراجع انسحب: حذف هذه الزيارة وتحاليلها وأي مبالغ مستلمة">🗑 إلغاء هذه الزيارة</button>
@@ -997,6 +1005,17 @@
   function nvIsNoCbc(m) {
     return /(بدون|بلا|without|w\/o|no)[\s._-]*(cbc|complete\s*blood)/i.test([m.name, m.name_ar, m.code].join(' '));
   }
+  // v237: Hb electrophoresis يجلب CBC تلقائياً؛ إذا ألغى المستخدم تأشير CBC يدوياً يبقى ملغى (يظهر بالحساب بدون CBC).
+  const NV_DECLINED = {};
+  function nvIsHbElectro(m) {
+    if (!m || nvIsNoCbc(m) || String(m.code || '').toUpperCase() === 'CBC') return false;
+    return /(h(a)?emoglobin|hb|هيموغلوبين|هيمو)[\s._\-]*(electro|الكترو)/i.test([m.name, m.name_ar, m.code].join(' '));
+  }
+  function nvCbcId() {
+    const ids = Object.keys(TEST_META);
+    for (let i = 0; i < ids.length; i++) { if (String(TEST_META[ids[i]].code || '').toUpperCase() === 'CBC') return ids[i]; }
+    return null;
+  }
   function nvEnforceRequires() {
     const need = {};
     document.querySelectorAll('.test-check:checked').forEach(function (cb) {
@@ -1004,6 +1023,15 @@
       if (!m || nvIsNoCbc(m) || String(m.code || '').toUpperCase() === 'CBC') return;   // v222: CBC نفسه لا يجلب أي تحليل أبداً
       m.requires.forEach(function (rid) { (need[rid] = need[rid] || []).push(cb.value); });
     });
+    (function () {
+      let hbe = false;
+      document.querySelectorAll('.test-check:checked').forEach(function (cb) { if (nvIsHbElectro(TEST_META[cb.value])) hbe = true; });
+      const cid = nvCbcId();
+      if (cid) {
+        if (hbe) { if (!NV_DECLINED[cid]) { (need[cid] = need[cid] || []).push('hbe'); } }
+        else { delete NV_DECLINED[cid]; }
+      }
+    })();
     Object.keys(need).forEach(function (rid) {
       const rc = document.getElementById('test_' + rid);
       if (rc && !rc.checked) { rc.checked = true; NV_AUTO[rid] = true; }
@@ -1092,7 +1120,7 @@
     if (labEl && labEl.value.trim() && !(labId && LAB_PRICES[labId])) msgs.push('هذا المختبر ليس له قائمة أسعار: يُستخدم السعر الافتراضي.');
     if (missing.length) msgs.push('⚠ تحاليل بدون سعر لهذا المختبر: ' + missing.join('، ') + ' — لا تدخل بالمبلغ الكلي. أضف أسعارها من «أسعار المختبرات».');
     if (nvUnknown.length) msgs.push('رموز غير معروفة: ' + nvUnknown.join('، '));
-    Object.keys(NV_AUTO).forEach(function (rid) { const m = TEST_META[rid]; if (m) msgs.push(m.code + ' أُضيف تلقائيًا لأن BF يحتاجه.'); });
+    Object.keys(NV_AUTO).forEach(function (rid) { const m = TEST_META[rid]; if (m) msgs.push(m.code + ' أُضيف تلقائيًا لأن تحليلاً مختاراً يحتاجه (BF / Hb electrophoresis). لإزالته ألغِ تأشير ' + m.code + ' من القائمة.'); });
     nvNotes.forEach(function (n) { msgs.push(n); });
     warn.style.display = msgs.length ? '' : 'none';
     warn.textContent = msgs.join('  ');
@@ -2079,13 +2107,14 @@
       })
       .then(function (data) {
         if (data === null) return;
-        if (!data || !data.ok) { createVisitBtn.disabled = false; alert((data && data.error) ? ('تعذّر حفظ الزيارة: ' + data.error) : 'حدث خطأ أثناء إنشاء الزيارة. حاول مرة أخرى.'); return; }
+        if (!data || !data.ok) { try { if (window.nvAutoAbort) window.nvAutoAbort(); } catch (eAb) {} createVisitBtn.disabled = false; alert((data && data.error) ? ('تعذّر حفظ الزيارة: ' + data.error) : 'حدث خطأ أثناء إنشاء الزيارة. حاول مرة أخرى.'); return; }
         try {
           visitAlreadySaved = true;   // الزر يبقى معطّلاً بعد النجاح حتى "زيارة جديدة أخرى"
           lastCreatedVisitId = data.visit_id;
           try { if (window.nvReqAfterSave) window.nvReqAfterSave(data.visit_id); } catch (e) {}
           document.getElementById('createdRegNumber').textContent = data.registration_number;
           document.getElementById('goToVisitsBtn').href = data.redirect_url;
+          try { document.getElementById('editPatientBtn').href = '/front-desk/visits/' + data.visit_id + '/edit'; } catch (e) {}
           const printBarcodeBtn = document.getElementById('printBarcodeBtn');
           printBarcodeBtn.href = '/front-desk/visits/' + data.visit_id + '/print/barcode';
           printBarcodeBtn.style.pointerEvents = 'auto';
@@ -2111,11 +2140,13 @@
 
           visitCreatedPanel.style.display = 'block';
           visitCreatedPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          try { if (window.nvAutoAfterSave) window.nvAutoAfterSave(data); } catch (eAuto) {}
         } catch (e2) {
           alert('تم حفظ الزيارة، لكن حدث خطأ بعرض الأزرار (' + e2.message + '). اذهب لصفحة الزيارات للتأكد.');
         }
       })
       .catch(function (err) {
+        try { if (window.nvAutoAbort) window.nvAutoAbort(); } catch (eAb) {}
         createVisitBtn.disabled = false;
         if (err && err.message === 'non-json') {
           alert('السيرفر رجّع صفحة غير متوقعة (رمز ' + (err.status || '?') + ') ولم تُحفظ الزيارة. غالبًا انتهت الجلسة أو الترخيص أو صار خطأ بالسيرفر. اضغط F5 وتأكد من تسجيل الدخول والترخيص.');
@@ -2192,12 +2223,65 @@
       typed.addEventListener('input', function () { clearTimeout(tmr); tmr = setTimeout(nvApplyTyped, 300); });
       typed.addEventListener('blur', nvApplyTyped);
       typed.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); clearTimeout(tmr); nvApplyTyped(); nvSyncTyped(true, true); }
+        if (e.key === 'Enter') {
+          e.preventDefault(); e.stopPropagation(); clearTimeout(tmr);
+          if (window.nvQuickTry && window.nvQuickTry(typed.value.trim())) return;   // v237: Enter الثاني = حفظ + طباعة + مريض جديد
+          nvApplyTyped(); nvSyncTyped(true, true);
+          if (window.nvQuickMark) window.nvQuickMark(typed.value.trim());
+        }
       });
     }
     document.querySelectorAll('.test-check').forEach(function (cb) {
-      cb.addEventListener('click', function () { if (cb.checked === false && NV_AUTO[cb.value]) { /* يُعاد تأشيره تلقائيًا إن بقي BF */ } else { delete NV_AUTO[cb.value]; } });
+      cb.addEventListener('click', function () {
+        if (cb.checked === false && NV_AUTO[cb.value]) {
+          /* يُعاد تأشيره تلقائيًا إن بقي BF؛ أما CBC المرتبط بـHb electrophoresis فقط فيبقى ملغى إذا ألغاه المستخدم */
+          if (String(cb.value) === String(nvCbcId())) NV_DECLINED[cb.value] = true;
+        } else { delete NV_AUTO[cb.value]; }
+      });
     });
+  })();
+  // ===== v237: Enter الثاني بحقل رموز التحاليل = حفظ الزيارة + «تم سحب العينة» + طباعة الباركودات + مريض جديد =====
+  // الأول: يضيف التحاليل (ويضيف CBC مع Hb electrophoresis) لتراجع الاختيار. الثاني: إذا الاسم ثلاثي والعمر مكتوب يحفظ ويطبع.
+  (function () {
+    var KEY = 'nvQuickEnter', last = '', busy = false, wins = null;
+    function on() { try { return localStorage.getItem(KEY) !== '0'; } catch (e) { return true; } }
+    function toast(msg) {
+      var d = document.getElementById('nvQuickToast');
+      if (!d) { d = document.createElement('div'); d.id = 'nvQuickToast'; d.style.cssText = 'position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#0F172A;color:#fff;padding:10px 18px;border-radius:10px;font:14px Tahoma,Arial,sans-serif;z-index:100000;box-shadow:0 6px 20px rgba(0,0,0,.3);direction:rtl;max-width:90vw;'; document.body.appendChild(d); }
+      d.textContent = msg; d.style.display = 'block'; clearTimeout(d._t); d._t = setTimeout(function () { d.style.display = 'none'; }, 4200);
+    }
+    function need(id, msg) { toast(msg); var el = document.getElementById(id); if (el) { el.focus(); if (el.select) try { el.select(); } catch (e) {} } return true; }
+    var sw = document.getElementById('toggleQuickEnter');
+    if (sw) { sw.checked = on(); sw.addEventListener('change', function () { try { localStorage.setItem(KEY, sw.checked ? '1' : '0'); } catch (e) {} }); }
+    window.nvQuickMark = function (t) { last = t; };
+    window.nvQuickTry = function (cur) {
+      if (!on() || busy || visitAlreadySaved) return false;
+      if (!last || cur !== last) return false;                                       // أول Enter (أو تغيّر النص) = إضافة التحاليل فقط
+      if (!document.querySelectorAll('.test-check:checked').length) return false;
+      if (typeof nvUnknown !== 'undefined' && nvUnknown && nvUnknown.length) return need('typedTests', 'يوجد رمز تحليل غير معروف: ' + nvUnknown.join('، '));
+      var nm = (document.getElementById('patient_name').value || '').trim().split(/\s+/).filter(Boolean);
+      if (nm.length < 3) return need('patient_name', 'اكتب الاسم الثلاثي أولاً (كتبت ' + nm.length + ').');
+      if ((document.getElementById('age_input').value || '').trim() === '') return need('age_input', 'اكتب عمر المريض أولاً.');
+      if (nvMissingPrices().length) return need('typedTests', 'يوجد تحليل بدون سعر — راجع الأسعار ثم اضغط Create Visit.');
+      busy = true;
+      document.getElementById('sample_collected').checked = true;
+      try { wins = window.open('', '_blank'); if (wins) { wins.document.write('<body dir="rtl" style="font:18px Tahoma,Arial;padding:40px;color:#0F766E">⏳ جاري حفظ الزيارة وتجهيز الباركودات…</body>'); } } catch (e) { wins = null; }
+      window.__nvAuto = true; window.nvEnterGuardUntil = 0;
+      if (newVisitForm.requestSubmit) newVisitForm.requestSubmit(); else document.getElementById('createVisitBtn').click();
+      return true;
+    };
+    window.nvAutoAfterSave = function (data) {
+      if (!window.__nvAuto) return;
+      window.__nvAuto = false;
+      var cp = parseInt((document.getElementById('barcodeCopiesInput') || {}).value, 10);
+      var rq = document.getElementById('toggleRequestLabel').checked, vb = document.getElementById('toggleVisitBarcode').checked;
+      var rn = parseInt((document.getElementById('requestCopiesInput') || {}).value, 10);
+      var q = '?copies=' + ((cp >= 1 && cp <= 20) ? cp : 1) + '&req=' + (rq ? '1' : '0') + ((rq && rn >= 1 && rn <= 50) ? ('&rcopies=' + rn) : '') + '&vb=' + (vb ? '1' : '0') + '&autoprint=1';
+      var url = '/front-desk/visits/' + data.visit_id + '/print/samples' + q;
+      if (wins && !wins.closed) { wins.location.href = url; setTimeout(function () { window.location.reload(); }, 1500); }
+      else { busy = false; toast('تم الحفظ، لكن المتصفح حجب نافذة الطباعة — اضغط «طباعة ملصقات العينات» بالأسفل.'); }
+    };
+    window.nvAutoAbort = function () { window.__nvAuto = false; busy = false; try { if (wins && !wins.closed) wins.close(); } catch (e) {} wins = null; };
   })();
   document.getElementById('examining_doctor').addEventListener('change', refreshExamFeePreview);
   document.querySelectorAll('.test-check').forEach(function (cb) {

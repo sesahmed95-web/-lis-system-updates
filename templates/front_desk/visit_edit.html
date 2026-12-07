@@ -5,7 +5,13 @@
 {% if locked %}
 <div class="flash" style="background:#FBE1DE; color:var(--danger); border-color:#f3b8b0;">🔒 هذه الفاتورة مقفلة — لا يمكن التعديل حتى يتم فتحها من صفحة الفواتير.</div>
 {% endif %}
-<form method="POST">
+<form method="POST" id="veForm">
+  <div class="card" style="padding:8px 12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; position:sticky; top:0; z-index:30;">
+    <button class="btn" type="submit" form="veForm" {{ 'disabled' if locked }}>💾 حفظ التعديلات</button>
+    <a class="btn small secondary" href="{{ url_for('print_sample_barcodes', visit_id=visit['id']) }}?req=1&vb=1&copies=1" target="_blank">🏷 إعادة طباعة الباركودات بعد التعديل</a>
+    <a class="btn small secondary" href="/labels/visit/{{ visit['id'] }}" target="_blank">🏷 مركز الباركودات</a>
+    <span class="muted" style="font-size:12px;">عدّل الاسم/العمر/الجنس ثم احفظ، وأعد طباعة الباركود إذا تغيّرت بيانات مكتوبة عليه.</span>
+  </div>
   <div class="card">
     <h3>{{ t('patient_information') }}</h3>
     <div class="form-grid">

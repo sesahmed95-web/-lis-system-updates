@@ -4359,8 +4359,9 @@ def admin_protection_page():
             new = request.form.get("new_pw", "")
             if cur and hash_password(request.form.get("cur_pw", "")) != cur:
                 msg = "كلمة مرور المدير الحالية غير صحيحة — لم تتغيّر."
-            elif not re.fullmatch(r"[A-Za-z0-9]{1,4}", new or "") or new != request.form.get("new_pw2", ""):
-                msg = "اكتب كلمة المرور الجديدة: من حرف واحد إلى 4 أحرف أو أرقام (إنكليزي/أرقام فقط) وأعد كتابتها بنفس الشكل."
+            elif not (1 <= len(new or "") <= 32) or new != request.form.get("new_pw2", ""):
+                # v236: كان يُقبل 4 أحرف/أرقام إنكليزية فقط وأي كلمة أطول كانت تُرفض بدون أن يُفهم السبب
+                msg = "كلمة المرور الجديدة يجب أن تكون من 1 إلى 32 حرفاً، وأعد كتابتها بنفس الشكل بالخانة الثانية — لم تُحفظ."
             else:
                 set_setting(db, "admin_password_hash", hash_password(new))
                 for k in ("delete_password_hash", "delete_pin_hash", "delete_pin_salt"):
@@ -4383,7 +4384,7 @@ def admin_protection_page():
             "<form method='post'><input type='hidden' name='form' value='gate'>"
             "<label><input type='checkbox' name='on' value='1' %s> اطلب كلمة مرور المدير أيضاً عند <b>التعديل</b> (مريض/زيارة/سعر/مدى مرجعي...)</label><br><br>"
             "<button style='padding:8px 18px'>حفظ</button></form></body>"
-            % (("<p style='background:#ECFDF5;border:1px solid #10B981;padding:8px'>%s</p>" % escape(msg)) if msg else "",
+            % (("<p style='background:%s;border:1px solid %s;padding:8px'>%s</p>" % ((("#ECFDF5", "#10B981") if msg.startswith("تم") else ("#FEF2F2", "#DC2626")) + (escape(msg),))) if msg else "",
                ("<label>كلمة المرور الحالية<br><input type='password' name='cur_pw' style='width:100%;padding:7px'></label><br><br>" if has_pw else ""),
                "تغيير كلمة المرور" if has_pw else "ضبط كلمة المرور",
                "checked" if on else ""))
@@ -6595,10 +6596,9 @@ _DEFAULT_LABEL_LAYOUTS = {
     },
     "request": {
         "w": 60, "h": 40, "roll": True, "copies": 1, "tmode": "full",
-        # الافتراضي (حسب طلب المختبر): اسم المريض + تاريخ ووقت سحب العينة فقط.
-        # أي سطر إضافي (نص حر أو حقل ثاني) يُضاف من مصمم الملصق أعلى صفحة الطباعة.
-        "lines": [{"f": "patient_name", "s": 11, "b": 1, "a": "center"}, {"f": "datetime", "s": 8, "a": "center"}],
-        "bc": {"type": "code128", "pos": "bottom", "h": 16},
+        # الافتراضي (v237): اسم المريض + كل أسماء التحاليل + تاريخ ووقت سحب العينة. قابل للتعديل من مصمم الملصق.
+        "lines": [{"f": "patient_name", "s": 11, "b": 1, "a": "center"}, {"f": "tests", "s": 7, "a": "center"}, {"f": "datetime", "s": 8, "a": "center"}],
+        "bc": {"type": "code128", "pos": "bottom", "h": 14},
         "scan": ["reg_no", "patient_name", "datetime"],
     },
 }
@@ -6711,6 +6711,18 @@ def _get_label_layout(db, kind):
         raw = json.loads(get_setting(db, f"label_layout_{kind}", "") or "null")
     except ValueError:
         raw = None
+    # v237: ملصق الطلب — لمرة وحدة، من يملك التصميم القديم الافتراضي (اسم + تاريخ فقط) يأخذ الجديد (+ كل التحاليل).
+    # من عدّل تصميمه بنفسه (أي اختلاف) لا يُمس.
+    if kind == "request" and isinstance(raw, dict) and get_setting(db, "label_request_v237_done", "") != "1":
+        try:
+            _fs = [ln.get("f") for ln in (raw.get("lines") or []) if isinstance(ln, dict)]
+            if _fs == ["patient_name", "datetime"]:
+                raw = dict(raw); raw["lines"] = [dict(x) for x in _DEFAULT_LABEL_LAYOUTS["request"]["lines"]]
+                set_setting(db, f"label_layout_{kind}", json.dumps(raw, ensure_ascii=False))
+            set_setting(db, "label_request_v237_done", "1")
+            db.commit()
+        except Exception:
+            pass
     return _sanitize_label_layout(kind, raw)
 
 
@@ -7307,6 +7319,55 @@ def _inject_request_label_with_tubes(html, visit_id):
     return html.replace("</body>", block + "</body>", 1)
 
 
+def _v237_vb_autoprint(html, visit_id):
+    """v237: ?vb=1 يضيف ملصق باركود الزيارة (اسم المريض + كل التحاليل + الباركود) بنهاية صفحة ملصقات الأنابيب بنفس أمر الطباعة،
+    و?autoprint=1 يفتح نافذة الطباعة تلقائياً بعد تحميل الصفحة (للإدخال السريع بزر Enter)."""
+    if "</body>" not in html:
+        return html
+    block = ""
+    if request.args.get("vb") == "1":
+        try:
+            db = get_db()
+            visit, tests, draw_time = _visit_barcode_context(db, visit_id)
+            if visit:
+                def _i(key, default, lo, hi):
+                    try:
+                        return max(lo, min(hi, int(get_setting(db, key, str(default)))))
+                    except (TypeError, ValueError):
+                        return default
+                w, h, n = _i("vb_w", 50, 20, 200), _i("vb_h", 30, 15, 200), _i("vb_copies", 1, 1, 50)
+                mode = get_setting(db, "vb_names_mode", "full")
+                names = [] if mode == "none" else [((t["short_name"] or t["name"]) if mode == "short" else t["name"]) for t in tests]
+                one = (f'<div class="lvb-label" style="width:{w}mm;height:{h}mm;">'
+                       f'<div class="lvb-n">{html_escape(str(visit["full_name"] or ""))}</div>'
+                       f'<div class="lvb-t">{html_escape(", ".join(names))}</div>'
+                       f'<img src="{url_for("visit_barcode_code128", visit_id=visit_id)}" style="width:100%;height:{max(8, int(h * 0.38))}mm;object-fit:contain;image-rendering:pixelated;"></div>')
+                block += f"""
+<style>
+  @page lvbpage {{ size: {w}mm {h}mm; margin: 0; }}
+  #lisVbSection {{ margin: 18px auto; text-align: center; }}
+  #lisVbSection .lvb-head {{ font: 700 14px Tahoma, Arial, sans-serif; color: #205072; margin-bottom: 8px; }}
+  .lvb-label {{ display: inline-block; vertical-align: top; margin: 4px; background: #fff; border: 1px dashed #94A3B8; border-radius: 4px; overflow: hidden; padding: 1.2mm 2mm; box-sizing: border-box; color: #000; text-align: center; }}
+  .lvb-n {{ font: 700 9pt Tahoma, Arial, sans-serif; line-height: 1.15; unicode-bidi: plaintext; }}
+  .lvb-t {{ font: 6.5pt Tahoma, Arial, sans-serif; line-height: 1.15; word-break: break-word; unicode-bidi: plaintext; margin-bottom: 0.6mm; }}
+  @media print {{
+    #lisVbSection .lvb-head {{ display: none !important; }}
+    #lisVbSection {{ margin: 0; display: block; }}
+    .lvb-label {{ page: lvbpage; display: block; margin: 0; border: none; border-radius: 0; page-break-after: always; break-after: page; }}
+    .lvb-label:first-of-type {{ page-break-before: always; break-before: page; }}
+    #lisVbSection .lvb-label:last-child {{ page-break-after: auto; break-after: auto; }}
+  }}
+</style>
+<div id="lisVbSection"><div class="lvb-head">🏷 باركود الزيارة — يُطبع مع الأنابيب بنفس أمر الطباعة</div>{one * n}</div>
+"""
+        except Exception:
+            block = ""
+    if request.args.get("autoprint") == "1":
+        block += ("<script>window.addEventListener('load',function(){setTimeout(function(){"
+                  "if(window.__lisPrinted)return;window.__lisPrinted=true;window.print();},900);});</script>")
+    return html.replace("</body>", block + "</body>", 1) if block else html
+
+
 @app.route("/front-desk/visits/<int:visit_id>/print/samples")
 @login_required
 def print_sample_barcodes(visit_id):
@@ -7503,7 +7564,7 @@ def print_sample_barcodes(visit_id):
         barcode_copies=barcode_copies,
         barcode_test_names_mode=barcode_test_names_mode,
     )
-    return _inject_request_label_with_tubes(_tube_html, visit_id)
+    return _v237_vb_autoprint(_inject_request_label_with_tubes(_tube_html, visit_id), visit_id)
 
 
 # ============== حفظ تفضيلات طباعة الباركود (عدد النسخ / عرض أسماء التحاليل) ==============

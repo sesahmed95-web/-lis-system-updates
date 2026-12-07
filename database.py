@@ -1832,6 +1832,134 @@ def ensure_cbc_age_ranges_once(conn):
         print("v18 CBC age ranges skipped:", type(_e).__name__, _e)
 
 
+# v236: نسب CBC للبالغين (12 سنة فأكثر) حسب جدول المختبر المصوّر (Dacie) — (باراميتر، الجنس، low، high)
+_ADULT_CBC_V236 = [
+    ("HGB", "Male", 13.0, 17.0), ("HGB", "Female", 12.0, 15.0),
+    ("HCT", "Male", 40.0, 52.0), ("HCT", "Female", 36.0, 48.0),
+    ("MCV", "Both", 83, 101), ("MCH", "Both", 27, 32), ("MCHC", "Both", 31.5, 34.5),
+    ("RDW", "Both", 11.6, 14), ("RDW-SD", "Both", 39, 46),
+    ("WBCs", "Both", 4, 10), ("NE#", "Both", 2, 7), ("LY#", "Both", 1, 3), ("MO#", "Both", 0.2, 1),
+    ("EO#", "Both", 0.02, 0.5), ("BA#", "Both", 0.02, 0.1),
+    ("NE", "Both", 40, 80), ("Ly", "Both", 20, 40), ("MO", "Both", 2, 10), ("EO", "Both", 1, 6), ("BA", "Both", 0, 2),
+    ("PLT", "Both", 150, 410),
+]
+
+
+def ensure_cbc_adult_ranges_v236(conn):
+    """v236: لمرة وحدة — يضبط نسب CBC للبالغين (12 سنة فأكثر) على جدول المختبر (الصورة: Dacie)، ويصحّح BA# (كان 0.01-0.02).
+    يلمس فقط صفوف المدى العامة (بلا جهاز ولا مريض معيّن). ما يمس نسب الأطفال ولا الأمدية المخصصة لجهاز/مريض."""
+    FLAG = "v236_cbc_adult_ranges_done"
+    try:
+        if conn.execute("SELECT 1 FROM settings WHERE key=?", (FLAG,)).fetchone():
+            return
+        t = conn.execute("SELECT id FROM test_definitions WHERE UPPER(code)='CBC' ORDER BY id LIMIT 1").fetchone()
+        if not t:
+            return
+        pm = {}
+        for r in conn.execute("SELECT id, name FROM test_parameters WHERE test_definition_id=?", (t["id"],)):
+            pm[(r["name"] or "").strip()] = r["id"]
+        alias = {"WBCs": ("WBCs", "WBC"), "HGB": ("HGB", "Hb"), "PLT": ("PLT", "Platelets"), "LY#": ("LY#", "Ly#"), "Ly": ("Ly", "LY")}
+        rcols = [r[1] for r in conn.execute("PRAGMA table_info(reference_ranges)")]
+        scope = " AND patient_id IS NULL AND analyzer IS NULL" if ("patient_id" in rcols and "analyzer" in rcols) else ""
+        done = 0
+        for name, gender, lo, hi in _ADULT_CBC_V236:
+            p = next((pm[a] for a in alias.get(name, (name,)) if a in pm), None)
+            if not p:
+                continue
+            # صفوف البالغين الحالية: عمر البداية 12 سنة فأكثر (أو بلا حدود عمر) لنفس الجنس
+            rows = conn.execute(
+                "SELECT id, age_from, COALESCE(age_from_unit,'Years') AS fu, age_to, COALESCE(age_to_unit,'Years') AS tu FROM reference_ranges "
+                "WHERE test_parameter_id=? AND COALESCE(gender,'Both')=?" + scope, (p, gender)).fetchall()
+            adult = [r for r in rows if r["fu"] == "Years" and r["tu"] == "Years" and (r["age_to"] is None or r["age_to"] >= 100)
+                     and ((r["age_from"] or 0) >= 12 or (r["age_from"] or 0) == 0)]
+            if adult:
+                for r in adult:
+                    conn.execute("UPDATE reference_ranges SET low=?, high=?, range_text=NULL WHERE id=?", (lo, hi, r["id"]))
+            else:
+                conn.execute("INSERT INTO reference_ranges (test_parameter_id, gender, age_from, age_from_unit, age_to, age_to_unit, low, high) "
+                             "VALUES (?, ?, 12, 'Years', 120, 'Years', ?, ?)", (p, gender, lo, hi))
+            done += 1
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (FLAG, "1:%d" % done))
+        conn.commit()
+        print("v236: set %d adult CBC reference ranges" % done)
+    except Exception as _e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        print("v236 CBC adult ranges skipped:", type(_e).__name__, _e)
+
+
+# v238: النسب المئوية للخلايا البيضاء وHCT للأطفال (أقل من 12 سنة) — المصدر: «CBC Reference Values» لمستشفى Children's Minnesota
+# (يستند إلى Nathan & Oski 1981 وDallman 1977 وجداول Buffalo/Minneapolis 1995). كل باند: (يوم البداية، {باراميتر: (low, high)}).
+_CHILD_PCT_V238 = [
+    (0,    {"NE": (32, 62), "EO": (0, 2), "BA": (0, 1), "Ly": (19, 29), "MO": (6, 18)}),     # 0-3 يوم
+    (4,    {"NE": (19, 49), "EO": (0, 2), "BA": (0, 1), "Ly": (26, 36), "MO": (7, 18)}),     # 4-9 أيام
+    (10,   {"NE": (14, 34), "EO": (0, 2), "BA": (0, 1), "Ly": (36, 45), "MO": (4, 18)}),     # 10-14 يوم
+    (15,   {"NE": (15, 35), "EO": (0, 2), "BA": (0, 1), "Ly": (43, 53), "MO": (4, 16)}),     # 15-30 يوم
+    (31,   {"NE": (13, 33), "EO": (0, 3), "BA": (0, 1), "Ly": (41, 71), "MO": (4, 14)}),     # 1-6 أشهر
+    (181,  {"NE": (15, 35), "EO": (0, 3), "BA": (0, 1), "Ly": (45, 76), "MO": (4, 12)}),     # 7-24 شهر
+    (731,  {"NE": (23, 45), "EO": (0, 3), "BA": (0, 1), "Ly": (35, 65), "MO": (4, 10)}),     # 25-60 شهر
+    (1826, {"NE": (32, 54), "EO": (0, 3), "BA": (0, 1), "Ly": (28, 48), "MO": (4, 10)}),     # 5-8 سنوات
+    (3285, {"NE": (33, 61), "EO": (0, 3), "BA": (0, 1), "Ly": (28, 48), "MO": (4, 10)}),     # 9-12 سنة
+]
+_CHILD_HCT_V238 = [(0, (45, 67)), (7, (42, 66)), (14, (39, 63)), (31, (31, 55)), (61, (28, 42)), (91, (29, 41)),
+                   (181, (33, 49)), (731, (34, 40)), (2191, (35, 45))]      # ولادة-6 أيام ... 6-12 سنة
+
+
+def ensure_cbc_child_pct_ranges_v238(conn):
+    """v238: لمرة وحدة — يضيف نسب NE/Ly/MO/EO/BA (%) ومدى HCT للأطفال (أقل من 12 سنة) بدل الخانات الفارغة.
+    يتخطى أي باراميتر عنده أصلاً مدى طفل بقيم (مخصص من المختبر)، ولا يمس مدى جهاز/مريض ولا البالغين."""
+    FLAG = "v238_cbc_child_pct_done"
+    try:
+        if conn.execute("SELECT 1 FROM settings WHERE key=?", (FLAG,)).fetchone():
+            return
+        t = conn.execute("SELECT id FROM test_definitions WHERE UPPER(code)='CBC' ORDER BY id LIMIT 1").fetchone()
+        if not t:
+            return
+        pm = {}
+        for r in conn.execute("SELECT id, name FROM test_parameters WHERE test_definition_id=?", (t["id"],)):
+            pm[(r["name"] or "").strip()] = r["id"]
+        alias = {"Ly": ("Ly", "LY")}
+        rcols = [r[1] for r in conn.execute("PRAGMA table_info(reference_ranges)")]
+        scope = " AND patient_id IS NULL AND analyzer IS NULL" if ("patient_id" in rcols and "analyzer" in rcols) else ""
+        child = " AND COALESCE(age_to_unit,'Years')='Days' AND age_to<4380"
+        END = 4379.99
+
+        def pid(n):
+            return next((pm[a] for a in alias.get(n, (n,)) if a in pm), None)
+
+        def fill(p, starts_vals):
+            if conn.execute("SELECT 1 FROM reference_ranges WHERE test_parameter_id=? AND (low IS NOT NULL OR high IS NOT NULL)" + child + scope, (p,)).fetchone():
+                return 0                                   # عنده مدى طفل مخصص بقيم: لا نلمسه
+            conn.execute("DELETE FROM reference_ranges WHERE test_parameter_id=? AND low IS NULL AND high IS NULL" + child + scope, (p,))
+            n = 0
+            for i, (start, (lo, hi)) in enumerate(starts_vals):
+                end = starts_vals[i + 1][0] - 0.01 if i + 1 < len(starts_vals) else END
+                conn.execute("INSERT INTO reference_ranges (test_parameter_id, gender, age_from, age_from_unit, age_to, age_to_unit, low, high) "
+                             "VALUES (?, 'Both', ?, 'Days', ?, 'Days', ?, ?)", (p, start, end, lo, hi))
+                n += 1
+            return n
+
+        added = 0
+        for name in ("NE", "Ly", "MO", "EO", "BA"):
+            p = pid(name)
+            if p:
+                added += fill(p, [(st, vals[name]) for st, vals in _CHILD_PCT_V238])
+        p = pid("HCT")
+        if p:
+            added += fill(p, _CHILD_HCT_V238)
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (FLAG, "1:%d" % added))
+        conn.commit()
+        print("v238: added %d child CBC percentage/HCT ranges" % added)
+    except Exception as _e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        print("v238 child CBC ranges skipped:", type(_e).__name__, _e)
+
+
 def ensure_sections_schema(conn):
     """v54: شجرة الأقسام + أسعار المختبرات المُرسِلة + رموز بديلة + شرط ارتباط التحاليل (BF -> CBC)."""
     conn.executescript(
@@ -2106,6 +2234,8 @@ def init_db():
     ensure_cbc_comment_parameter(conn)
     ensure_dxh520_cbc_parameters_once(conn)
     ensure_cbc_age_ranges_once(conn)
+    ensure_cbc_adult_ranges_v236(conn)
+    ensure_cbc_child_pct_ranges_v238(conn)
     ensure_coag_parameters(conn)
     ensure_vldl_parameter(conn)
     apply_client_preset(conn)
