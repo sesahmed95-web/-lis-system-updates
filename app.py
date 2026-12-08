@@ -1660,7 +1660,8 @@ def inject_globals():
     # موضع/حجم الشعار بترويسة كل تقرير مطبوع — إعدادان عامان محقونان هنا
     # مرة وحدة، بنفس أسلوب باقي إعدادات التقرير.
     logo_position = get_setting(db, "logo_position", "right")
-    report_header_style = get_setting(db, "report_header_style", "default")
+    _v243_h5_default_once(db)
+    report_header_style = get_setting(db, "report_header_style", "h5")
     report_header_accent = get_setting(db, "report_header_accent", "") or "#4FB6E8"
     report_header_subtitle = get_setting(db, "report_header_subtitle", "")
     h5 = get_h5_settings(db)   # v227
@@ -4329,7 +4330,10 @@ def _check_delete_password(db, password, what="delete"):
     except Exception:
         ok = False
     if not has_any:
-        return False, "لم تُضبط كلمة مرور المدير بعد — اضبطها من http://127.0.0.1:9090/admin-protection"
+        # v243: لا توجد كلمة مرور مدير مضبوطة (ولا حساب مدير بكلمة) → لا نمنع الحذف/التعديل (كان يطلع «لم تُضبط…» ويقفل العمل عند العميل).
+        # العملية تُسجَّل بسجل التدقيق. لتفعيل الحماية: اضبط الكلمة من /admin-protection أو من الإعدادات.
+        _delpin_audit(db, what + " (كلمة مرور المدير غير مضبوطة — سُمح)", True)
+        return True, None
     _delpin_audit(db, what + " (كلمة مرور المدير)", ok)
     if not ok:
         fails.append(now)
@@ -8825,6 +8829,16 @@ def _dr_label(name, center=""):
     n = re.sub(r"\s+", " ", str(name or "")).strip()
     if not n:
         return n
+    # v241: بصفحات التقارير المطبوعة اسم المختبر/المركز المُرسِل مخفي افتراضياً (اختياري لكل تقرير من «تعديل بيانات التقرير»)
+    _is_lab = bool(re.search(r"(مختبر|مركز|عيادة|مستشفى|مجمع|صيدلية|lab\b|laborator|clinic|center|centre|hospital)", n, re.I)) or \
+        (bool(str(center or "").strip()) and n == str(center).strip())
+    try:
+        if _is_lab and getattr(g, "v241_hide_ref_lab", False):
+            return ""
+        if _is_lab and getattr(g, "v241_show_ref_lab", False):
+            return n
+    except RuntimeError:
+        pass
     # v216: اسم المختبر/المستشفى المُرسِل لا يظهر بحقل Consultant — يظهر اسم الطبيب المُرسِل فقط
     if str(center or "").strip():
         if n == str(center).strip() or re.search(r"(مختبر|مركز|عيادة|مستشفى|مجمع|صيدلية|lab\b|laborator|clinic|center|centre|hospital)", n, re.I):
@@ -11780,6 +11794,384 @@ def _v234_load_edits(db, order_test_id):
         return {}
 
 
+_V241_FONTS = ("Cambria", "Arial", "Tahoma", "Times New Roman", "Calibri", "Segoe UI")
+_V241_FMT_KEYS = ("name", "val", "unit", "sec", "txt")
+
+
+def _v241_clean_fmt(raw):
+    """v241: أحجام/خط هذا التقرير (name اسم الباراميتر، val النتيجة، unit الوحدة، sec عناوين الأقسام، txt نصوص الوصف، font نوع الخط)."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for k in _V241_FMT_KEYS:
+        try:
+            v = int(float(raw.get(k)))
+        except (TypeError, ValueError):
+            continue
+        if 6 <= v <= 40:
+            out[k] = v
+    f = str(raw.get("font") or "").strip()
+    if f in _V241_FONTS:
+        out["font"] = f
+    return out
+
+
+def _v241_fmt_css(fmt):
+    """يحوّل أحجام/خط التقرير إلى CSS يُحقن بـbase_report (يسري على المعاينة والـPDF). فارغ = لا شيء يتغيّر."""
+    fmt = _v241_clean_fmt(fmt)
+    if not fmt:
+        return ""
+    sel = {
+        "name": "body table.bf-box td.l, body table.bf-box td.cap, body .lt-cbc td.c-name, body .cbc-main td.editable-label, body .result-name, body .lt-name",
+        "val": "body table.bf-box td.v, body table.bf-box td.v *:not(sup), body .lt-cbc td.c-res, body .lt-cbc td.c-res span, body .cbc-main td.res-cell, body .cbc-main td.res-cell *, body .result-values, body .lt-val, body .lt-val2",
+        "unit": "body table.bf-box td.u, body table.bf-box td.u *:not(sup), body .lt-cbc td.c-unit, body .cbc-main td:nth-child(n+3), body .lt-unit",
+        "sec": "body table.bf-box td.sec, body table.bf-box td.sec *:not(button), body .lt-title, body .lt-cbc .sec-t",
+        "txt": 'body table.bf-box td[colspan="5"], body table.bf-box td[colspan="5"] *, body table.bf-box tr.concl td, body .box-field, body .box-field *',
+    }
+    css = []
+    for k in _V241_FMT_KEYS:
+        if k in fmt:
+            css.append("%s{font-size:%dpx !important}" % (sel[k], fmt[k]))
+    if fmt.get("font"):
+        fam = '"%s", "Times New Roman", serif' % fmt["font"] if fmt["font"] in ("Cambria", "Times New Roman") else '"%s", Arial, sans-serif' % fmt["font"]
+        css.append("body table.bf-box, body table.bf-box *, body #rptResults, body #rptResults *{font-family:%s !important}" % fam)
+    return "\n".join(css)
+
+
+# ---------------------------------------------------------------- v242: أحجام/خط/أسماء/وحدات/حذف/إضافة لكل تقرير أو لكل تقارير النوع
+_V242_DEF_FMT = {"name": 16, "val": 14, "unit": 14, "sec": 18, "txt": 14, "font": "Cambria"}
+_V242_TYPE_KEY = "report_type_edits"
+_V242_ENGINE_JS = r'''/* v242: محرك تعديل التقرير داخل الصفحة — يعمل على أي قالب: الأحجام + الخط + إعادة تسمية/حذف/وحدة/إضافة باراميتر. أي خطأ = يطبع التقرير كما هو. */
+(function () {
+  var SC = document.currentScript;
+  if (SC && SC.getAttribute('data-done')) return;
+  if (SC) SC.setAttribute('data-done', '1');
+  var D = __V242_DATA__;
+  var SCOPE = (SC && SC.parentElement) || document.body;
+  var ROOT = SCOPE.querySelector('#rptResults');
+  if (!ROOT) return;
+  var NC = /[^a-z0-9؀-ۿ%]/g;
+  function norm(s) { return String(s == null ? '' : s).replace(/[ ‎‏\s]+/g, ' ').replace(/\s*:\s*$/, '').trim().toLowerCase(); }
+  function skipEl(el) { return !el || !!(el.closest && el.closest('script,style,button,select,textarea,.no-print,.rs-t,.rs-np,.edit-pencil,.rtw-ui')); }
+  function textNodes() {
+    var out = [], w = document.createTreeWalker(ROOT, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = w.nextNode())) { if (n.nodeValue && n.nodeValue.trim() && !skipEl(n.parentElement)) out.push(n); }
+    return out;
+  }
+  function cands(p) {
+    var c = [], add = function (x) { x = norm(x); if (x && c.indexOf(x) < 0) c.push(x); };
+    [p.l, p.n].forEach(function (x) { if (!x) return; add(x); add(x + 's'); if (/s$/i.test(x)) add(String(x).slice(0, -1)); });
+    return c;
+  }
+  var ALLC = {};
+  (D.params || []).forEach(function (p) { cands(p).forEach(function (x) { ALLC[x] = 1; }); });
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function unitHtml(u) { return esc(u).replace(/\^(\d+)/g, '<sup>$1</sup>'); }
+
+  /* موقع صف الباراميتر: {tn, el, row, cells, li (خلية الاسم), vi (النتيجة), ui (الوحدة), multi (الصف فيه باراميتر آخر بجنبه)} */
+  function locate(p, nodes) {
+    var cs = cands(p); if (!cs.length) return null;
+    var tn = null, i;
+    for (i = 0; i < nodes.length; i++) { if (cs.indexOf(norm(nodes[i].nodeValue)) >= 0) { tn = nodes[i]; break; } }
+    if (!tn) return null;
+    var el = tn.parentElement, row = el.closest('tr'), cells, lc = el, li = -1;
+    if (row && ROOT.contains(row)) {
+      cells = Array.prototype.filter.call(row.children, function (c) { return /^(TD|TH)$/.test(c.tagName); });
+      cells.forEach(function (c, k) { if (li < 0 && c.contains(el)) li = k; });
+    } else {
+      row = el.parentElement;
+      while (row && row !== ROOT && row.children.length < 2) { row = row.parentElement; }
+      if (!row || row === ROOT || row.children.length > 8 || row.textContent.length > 300) {
+        return { tn: tn, el: el, row: null, cells: [el], li: 0, vi: -1, ui: -1, multi: false };
+      }
+      lc = el; while (lc.parentElement && lc.parentElement !== row) lc = lc.parentElement;
+      cells = Array.prototype.slice.call(row.children); li = cells.indexOf(lc);
+    }
+    if (li < 0) return { tn: tn, el: el, row: null, cells: [el], li: 0, vi: -1, ui: -1, multi: false };
+    var vi = -1, ui = -1, v = norm(p.v == null ? '' : p.v), un = norm(p.u).replace(NC, ''), k;
+    for (k = li + 1; k < cells.length; k++) {
+      var t = norm(cells[k].textContent);
+      if (k > li + 1 && t && ALLC[t]) break;            /* وصلنا لاسم باراميتر آخر */
+      if (v && t === v) { vi = k; break; }
+    }
+    if (vi < 0 && li + 1 < cells.length && !ALLC[norm(cells[li + 1].textContent)]) vi = li + 1;
+    if (vi >= 0) {
+      for (k = vi + 1; k < Math.min(cells.length, vi + 3); k++) {
+        var tt = norm(cells[k].textContent);
+        if (ALLC[tt]) break;
+        if (un && tt.replace(NC, '') === un) { ui = k; break; }
+        if (!un && k === vi + 1 && tt === '') { ui = k; break; }
+      }
+    }
+    var multi = false, hi = Math.max(li, vi, ui), lcell = cells[li];
+    cells.forEach(function (c, j) {
+      var t = norm(c.textContent);
+      if (j >= li && j <= hi) return;
+      if (ALLC[t]) multi = true;
+      /* خلية اسم ثانية بنفس الصنف تلي مجموعة الأولى مباشرة (مثل Blood film: اسم|نتيجة|وحدة|اسم|نتيجة|وحدة) */
+      else if (j === hi + 1 && lcell.className && c.className === lcell.className && c.tagName === lcell.tagName && cells.length - j >= 2) multi = true;
+    });
+    return { tn: tn, el: el, row: row, cells: cells, li: li, vi: vi, ui: ui, multi: multi };
+  }
+
+  function setSize(el, px) {
+    el.style.setProperty('font-size', px + 'px', 'important');
+    Array.prototype.forEach.call(el.querySelectorAll('*'), function (c) {
+      if (/^(SUP|SUB|BUTTON|SCRIPT|STYLE|SVG|PATH|IMG|INPUT)$/i.test(c.tagName) || skipEl(c)) return;
+      c.style.setProperty('font-size', px + 'px', 'important');
+    });
+  }
+  function fam(f) { return (f === 'Cambria' || f === 'Times New Roman') ? '"' + f + '", "Times New Roman", serif' : '"' + f + '", Arial, sans-serif'; }
+  function pOf(name) { var r = null; (D.params || []).forEach(function (q) { if (q.n === name) r = q; }); return r; }
+
+  function run() {
+    var F = D.fmt || {}, DF = D.def || {};
+    var nodes = textNodes(), loc = {}, order = [];
+    (D.params || []).forEach(function (p) { var L = locate(p, nodes); if (L) { loc[p.n] = L; order.push(p.n); } });
+
+    /* 1) تعديلات الصفوف: وحدة / إعادة تسمية / حذف */
+    var R = D.rows || {};
+    Object.keys(R).forEach(function (name) {
+      var e = R[name], L = loc[name]; if (!L) return;
+      if (e.u !== undefined && e.u !== null) {
+        if (L.ui >= 0) { L.cells[L.ui].innerHTML = unitHtml(e.u); }
+        else if (L.vi >= 0) {
+          var vc = L.cells[L.vi], old = vc.querySelector('.v242u'); if (old) old.remove();
+          if (e.u !== '') { var sp = document.createElement('span'); sp.className = 'v242u'; sp.style.marginInlineStart = '6px'; sp.innerHTML = unitHtml(e.u); vc.appendChild(sp); }
+        }
+      }
+      if (e.l) { var m = /(\s*:\s*)$/.exec(L.tn.nodeValue); L.tn.nodeValue = e.l + (m ? ' :' : ''); }
+      if (e.h) {
+        if (L.multi) {
+          for (var j = L.li; j <= Math.max(L.li, L.vi, L.ui); j++) { if (L.cells[j]) L.cells[j].innerHTML = ''; }
+        } else if (L.row) { L.row.style.setProperty('display', 'none', 'important'); }
+        else { L.cells[0].style.setProperty('display', 'none', 'important'); }
+        L.hidden = true;
+      }
+    });
+
+    /* 2) وسوم الأحجام للأسماء/النتائج/الوحدات (قبل نسخ الصفوف المضافة حتى ترث الوسوم) */
+    order.forEach(function (n) {
+      var L = loc[n]; if (L.hidden) return;
+      if (L.cells[L.li]) L.cells[L.li].setAttribute('data-v242k', 'name');
+      if (L.vi >= 0) L.cells[L.vi].setAttribute('data-v242k', 'val');
+      if (L.ui >= 0) L.cells[L.ui].setAttribute('data-v242k', 'unit');
+    });
+
+    /* 3) باراميترات مضافة: ننسخ صف باراميتر موجود ونستبدل نصوصه */
+    (D.extra || []).forEach(function (x) {
+      if (!x || !x.l) return;
+      var an = (x.a && loc[x.a] && !loc[x.a].hidden && loc[x.a].row) ? x.a : null, i;
+      if (!an) {   /* آخر باراميتر ظاهر بترتيب الصفحة */
+        var best = null;
+        order.forEach(function (n) { var Q = loc[n]; if (!Q || Q.hidden || !Q.row || Q.vi < 0) return; if (!best || (loc[best].tn.compareDocumentPosition(Q.tn) & 4)) best = n; });
+        an = best;
+      }
+      var L = an ? loc[an] : null;
+      if (L) {
+        var cl = L.row.cloneNode(true);
+        cl.removeAttribute('id'); cl.style.removeProperty('display'); cl.setAttribute('data-v242x', '1');
+        Array.prototype.forEach.call(cl.querySelectorAll('[id]'), function (e) { e.removeAttribute('id'); });
+        Array.prototype.forEach.call(cl.querySelectorAll('button,.no-print,.rs-t,.edit-pencil'), function (e) { e.remove(); });
+        var cc = L.row.tagName === 'TR' ? Array.prototype.filter.call(cl.children, function (c) { return /^(TD|TH)$/.test(c.tagName); }) : Array.prototype.slice.call(cl.children);
+        cc.forEach(function (c, j) {
+          if (j === L.li) c.innerHTML = esc(x.l) + (/:\s*$/.test(L.tn.nodeValue) ? ' :' : '');
+          else if (j === L.vi) c.innerHTML = esc(x.v || '');
+          else if (j === L.ui) c.innerHTML = unitHtml(x.u || '');
+          else c.innerHTML = '';
+        });
+        if (L.ui < 0 && x.u && L.vi >= 0 && cc[L.vi]) {   /* الصف المنسوخ بلا خلية وحدة: نضيفها بجانب النتيجة */
+          var us = document.createElement('span'); us.className = 'v242u'; us.style.marginInlineStart = '6px'; us.innerHTML = unitHtml(x.u); cc[L.vi].appendChild(us);
+        }
+        L.row.parentNode.insertBefore(cl, L.row.nextSibling);
+        L.row = cl;   /* الإضافة التالية بنفس الموضع تأتي بعدها */
+      } else {
+        var d = document.createElement('div');
+        d.setAttribute('data-v242x', '1');
+        d.style.cssText = 'display:flex;gap:24px;padding:4px 8px;direction:ltr;align-items:baseline';
+        d.innerHTML = '<b data-v242k="name" style="min-width:30%">' + esc(x.l) + ' :</b><span data-v242k="val" style="min-width:15%;text-align:center">' + esc(x.v || '') + '</span><span data-v242k="unit">' + unitHtml(x.u || '') + '</span>';
+        ROOT.appendChild(d);
+      }
+    });
+
+    /* 4) الأحجام: الافتراضي يسري على الأسماء/النتائج/الوحدات بكل قالب، وعلى العناوين والنصوص بقوالب معروفة؛ المحدَّد صراحةً يسري أوسع */
+    var NARROW = {
+      sec: 'table.bf-box td.sec, .lt-title, .lt-cbc .sec-t',
+      txt: 'table.bf-box td[colspan="5"], table.bf-box tr.concl td:not(.cap), .box-field',
+      name: 'table.bf-box td.l, table.bf-box td.cap', val: 'table.bf-box td.v', unit: 'table.bf-box td.u'
+    };
+    var BROAD = {
+      sec: ', h1, h2, h3, h4, h5, h6, td.sec, th.sec, .sec, [class*="section-title"], [class*="group-title"]',
+      txt: ', .rich-note, [class*="rich"], .conclusion'
+    };
+    ['name', 'val', 'unit', 'sec', 'txt'].forEach(function (k) {
+      var px = F[k] || DF[k]; if (!px) return;
+      var sel = NARROW[k] + (F[k] ? (BROAD[k] || '') : '');
+      if (k === 'name' || k === 'val' || k === 'unit') sel = '[data-v242k="' + k + '"], ' + sel;
+      Array.prototype.forEach.call(ROOT.querySelectorAll(sel), function (el) {
+        if (!el.closest('.no-print,.rs-np')) setSize(el, px);
+      });
+    });
+    /* Conclusion بنفس خط وسماكة RBC/WBC/Platelet (بدون تغميق إضافي) */
+    Array.prototype.forEach.call(ROOT.querySelectorAll('table.bf-box tr.concl td:not(.cap), table.bf-box tr.concl td:not(.cap) *:not(b):not(strong):not(.conclusion-marker)'), function (el) {
+      el.style.setProperty('font-weight', '400', 'important');
+    });
+    var font = F.font || DF.font;
+    if (font) {
+      var ff = fam(font);
+      ROOT.style.setProperty('font-family', ff, 'important');
+      Array.prototype.forEach.call(ROOT.querySelectorAll('*'), function (el) {
+        if (/^(BUTTON|INPUT|SELECT|TEXTAREA|SVG|PATH|SCRIPT|STYLE|IMG)$/i.test(el.tagName) || skipEl(el)) return;
+        el.style.setProperty('font-family', ff, 'important');
+      });
+    }
+  }
+  try { run(); } catch (e) { if (window.console) console.warn('v242 engine', e); }
+})();
+'''
+
+
+def _v242_type_all(db):
+    try:
+        d = json.loads(get_setting(db, _V242_TYPE_KEY, "{}") or "{}")
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _v242_clean_rows(raw):
+    """rows: {اسم الباراميتر: {l: اسم جديد, u: وحدة جديدة (فارغ = بلا وحدة), h: 1/0 حذف}} — تُخزَّن الفروقات فقط."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for name, e in list(raw.items())[:300]:
+        if not isinstance(name, str) or not isinstance(e, dict):
+            continue
+        item = {}
+        lab = e.get("l")
+        if isinstance(lab, str) and lab.strip():
+            item["l"] = lab.strip()[:120]
+        if isinstance(e.get("u"), str):
+            item["u"] = e["u"].strip()[:60]
+        if "h" in e:
+            item["h"] = 1 if e.get("h") else 0
+        if item:
+            out[name[:120]] = item
+    return out
+
+
+def _v242_clean_extra(raw):
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for x in raw[:30]:
+        if not isinstance(x, dict):
+            continue
+        lab = str(x.get("l") or "").strip()[:120]
+        if not lab:
+            continue
+        out.append({"l": lab, "v": str(x.get("v") or "").strip()[:300], "u": str(x.get("u") or "").strip()[:60],
+                    "a": str(x.get("a") or "").strip()[:120]})
+    return out
+
+
+def _v242_type_get(db, tdid):
+    e = _v242_type_all(db).get(str(tdid)) or {}
+    return {"fmt": _v241_clean_fmt(e.get("fmt")), "rows": _v242_clean_rows(e.get("rows"))}
+
+
+def _v242_type_save(db, tdid, fmt, rows):
+    allr = _v242_type_all(db)
+    fmt, rows = _v241_clean_fmt(fmt), _v242_clean_rows(rows)
+    if fmt or rows:
+        allr[str(tdid)] = {"fmt": fmt, "rows": rows}
+    else:
+        allr.pop(str(tdid), None)
+    set_setting(db, _V242_TYPE_KEY, json.dumps(allr, ensure_ascii=False))
+
+
+def _v242_merge_rows(base, over):
+    out = {k: dict(v) for k, v in (base or {}).items()}
+    for k, v in (over or {}).items():
+        out.setdefault(k, {}).update(v)
+    return out
+
+
+def _v242_payload(db, tdid, parameters, params, units, ed):
+    """سكربت المحرك (يُحقن بآخر base_report): يطبّق على أي قالب أحجام/خط هذا التقرير + تعديلات الصفوف."""
+    tp = _v242_type_get(db, tdid)
+    fmt = dict(tp["fmt"])
+    fmt.update(_v241_clean_fmt((ed or {}).get("fmt")))
+    names = {p["name"] for p in parameters}
+    rows = _v242_merge_rows(tp["rows"], _v242_clean_rows((ed or {}).get("rows")))
+    try:
+        if db.execute("SELECT 1 FROM test_definitions WHERE id=? AND code='CBC'", (tdid,)).fetchone() and "Comment" in names:
+            if not _v243_cbc_comment_on(db, ed):   # v243: يُخفى فقط إذا ما فُعِّل «طباعة التعليق» لهذا التقرير
+                rows.setdefault("Comment", {})["h"] = 1
+    except Exception:
+        pass
+    plist = []
+    for p in list(parameters)[:300]:
+        n = p["name"]
+        v = params.get(n, "")
+        v = "" if v is None else str(v)
+        plist.append({"n": n, "l": resolve_label(p), "u": (units.get(n, "") or ""), "v": v[:120]})
+    data = {"def": _V242_DEF_FMT, "fmt": fmt, "params": plist,
+            "rows": {k: v for k, v in rows.items() if k in names}, "extra": _v242_clean_extra((ed or {}).get("extra"))}
+    js = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    return Markup("<script>" + _V242_ENGINE_JS.replace("__V242_DATA__", js) + "</script>")
+
+
+@app.route("/api/report-edit/<int:order_test_id>/type", methods=["DELETE"])
+@login_required
+def api_report_edit_type_clear(order_test_id):
+    """v242: مسح الأحجام/الخط وتعديلات الأسماء/الوحدات/الحذف المطبّقة على كل تقارير هذا النوع."""
+    db = get_db()
+    r = db.execute("SELECT test_definition_id AS t FROM order_tests WHERE id=?", (order_test_id,)).fetchone()
+    if not r:
+        return jsonify(ok=False, error="التحليل غير موجود"), 404
+    try:
+        _v242_type_save(db, r["t"], {}, {})
+        db.commit()
+        log_action("ReportEdit", "order_test", order_test_id, "type-clear")
+    except Exception as exc:  # noqa: BLE001
+        app.logger.exception("report-edit type clear failed")
+        return jsonify(ok=False, error="تعذّر المسح: %s" % (str(exc) or type(exc).__name__)[:160]), 500
+    return jsonify(ok=True)
+
+
+_V243_H5_DONE = {"v": False}
+
+
+def _v243_h5_default_once(db):
+    """v243: مرة واحدة لكل عميل (عند أول تشغيل بعد التحديث) تُضبط ترويسة التقارير على H5 = ترويسة ملف الـPDF المطلوبة لكل التقارير.
+    بعدها أي تغيير يختاره المدير يُحترم (لا نعيد الضبط). تقدر ترجّع الشكل القديم من نافذة تعديل التقرير > ستايل الترويسة."""
+    if _V243_H5_DONE["v"]:
+        return
+    _V243_H5_DONE["v"] = True
+    try:
+        if get_setting(db, "v243_h5_default", "") != "1":
+            set_setting(db, "report_header_style", "h5")
+            set_setting(db, "v243_h5_default", "1")
+            db.commit()
+    except Exception:
+        app.logger.exception("v243 h5 default failed")
+
+
+def _v243_cbc_comment_on(db, ed):
+    """v243 (نهائي بطلب العميل): Comment لا يُطبع بتقرير CBC أبداً — حتى لو جاء من الجهاز/صورة الشاشة. لا خيار ولا ?show_comment."""
+    return False
+
+
+def _v234_comment_shown(db, ed):
+    """v240: هل يُطبع حقل Comment (تعليقات الجهاز/الصورة) بتقرير CBC؟ الافتراضي لا (إعداد cbc_comment_default_show=0)،
+    ويتغيّر لكل تقرير على حدة من زر «التعليق» بمعاينة الطباعة أو من نافذة تعديل التقرير."""
+    v = (ed or {}).get("show_comment")
+    if v in ("1", "0"):
+        return v == "1"
+    return str(get_setting(db, "cbc_comment_default_show", "0")).strip() == "1"
+
+
 def _v234_effective(db, order_test_id):
     """القيم الفعلية (الأصلية من القاعدة + تعديلات التقرير) لعرضها بنافذة التعديل."""
     row = db.execute(
@@ -11800,7 +12192,7 @@ def _v234_effective(db, order_test_id):
             "sample_time": "", "referring_doctor_name": row["refdoc"] or ""}
     ed = _v234_load_edits(db, order_test_id)
     vals = {}
-    for p in db.execute("SELECT tp.id, tp.name, tp.unit FROM test_parameters tp WHERE tp.test_definition_id=? ORDER BY tp.sort_order, tp.id",
+    for p in db.execute("SELECT tp.* FROM test_parameters tp WHERE tp.test_definition_id=? ORDER BY tp.sort_order, tp.id",
                         (row["test_definition_id"],)).fetchall():
         r = db.execute("SELECT value_numeric, value_text FROM results WHERE order_test_id=? AND test_parameter_id=?", (order_test_id, p["id"])).fetchone()
         v = ""
@@ -11809,52 +12201,154 @@ def _v234_effective(db, order_test_id):
             if isinstance(v, float) and v == int(v):
                 v = int(v)
             v = "" if v is None else str(v)
-        vals[p["name"]] = {"orig": v, "unit": p["unit"] or ""}
+        vals[p["name"]] = {"orig": v, "unit": p["unit"] or "", "label": resolve_label(p)}
     ev = ed.get("values") if isinstance(ed.get("values"), dict) else {}
+    _tp242 = _v242_type_get(db, row["test_definition_id"])
+    _rows242 = _v242_merge_rows(_tp242["rows"], _v242_clean_rows(ed.get("rows")))
+    _fmt242 = dict(_tp242["fmt"]); _fmt242.update(_v241_clean_fmt(ed.get("fmt")))
     return {"order_test_id": order_test_id, "test_name": row["test_name"], "base": base,
+            "show_comment": _v234_comment_shown(db, ed),
+            "fmt": _fmt242, "def_fmt": _V242_DEF_FMT, "type_has": bool(_tp242["fmt"] or _tp242["rows"]), "tdid": row["test_definition_id"],
+            "extra": _v242_clean_extra(ed.get("extra")),
+            "show_ref_lab": str(ed.get("show_ref_lab") or get_setting(db, "report_show_ref_lab", "0")) == "1",
             "fields": {k: (ed[k] if isinstance(ed.get(k), str) else base.get(k, "")) for k in _V234_EDIT_FIELDS},
             "edited": {k: (k in ed and isinstance(ed.get(k), str)) for k in _V234_EDIT_FIELDS},
-            "params": [{"name": n, "unit": x["unit"], "orig": x["orig"], "value": (ev[n] if n in ev else x["orig"]), "edited": n in ev}
-                       for n, x in vals.items()]}
+            "params": [{"name": n, "unit": x["unit"], "label": x["label"], "orig": x["orig"], "value": (ev[n] if n in ev else x["orig"]), "edited": n in ev,
+                        "row": _rows242.get(n) or {}} for n, x in vals.items()]}
 
 
 @app.route("/api/report-edit/<int:order_test_id>", methods=["GET", "POST", "DELETE"])
 @login_required
 def api_report_edit(order_test_id):
-    """v234: تعديل بيانات المريض ونتائج التقرير المطبوع (لهذا التقرير فقط — لا يغيّر النتائج المخزّنة ولا باقي المرضى)."""
+    """v234: تعديل بيانات المريض ونتائج التقرير المطبوع (لهذا التقرير فقط — لا يغيّر النتائج المخزّنة ولا باقي المرضى).
+    v240: أي فشل بالحفظ يرجّع JSON فيه السبب الحقيقي (كان يظهر «تعذّر الاتصال» بدون سبب)، ويحفظ خيار إظهار/إخفاء Comment."""
     db = get_db()
-    eff = _v234_effective(db, order_test_id)
+    try:
+        eff = _v234_effective(db, order_test_id)
+    except Exception as exc:  # noqa: BLE001   # v243: كان أي خطأ هنا يرجّع صفحة 500 فتظهر «تعذّر الاتصال»
+        app.logger.exception("report-edit read failed")
+        return jsonify(ok=False, error="تعذّر قراءة بيانات التقرير: %s" % (str(exc) or type(exc).__name__)[:160]), 500
     if not eff:
         return jsonify(ok=False, error="التحليل غير موجود"), 404
     if request.method == "GET":
         return jsonify(ok=True, **eff)
-    _v234_edits_table(db)
-    if request.method == "DELETE":
-        db.execute("DELETE FROM lis_report_edits WHERE order_test_id=?", (order_test_id,))
-        db.commit()
-    else:
-        j = request.get_json(silent=True) or {}
-        out = {}
-        for k in _V234_EDIT_FIELDS:
-            v = j.get(k)
-            if isinstance(v, str) and v.strip() != (eff["base"].get(k) or "").strip():
-                out[k] = v.strip()[:200]
-        pv = j.get("values") if isinstance(j.get("values"), dict) else {}
-        orig = {p["name"]: p["orig"] for p in eff["params"]}
-        vals = {}
-        for n, v in pv.items():
-            if n in orig and isinstance(v, str) and v.strip() != (orig[n] or "").strip():
-                vals[n] = v.strip()[:2000]
-        if vals:
-            out["values"] = vals
-        if out:
-            db.execute("INSERT INTO lis_report_edits (order_test_id, data, updated_at, updated_by) VALUES (?,?,?,?) "
-                       "ON CONFLICT(order_test_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
-                       (order_test_id, json.dumps(out, ensure_ascii=False), datetime.now().isoformat(timespec="seconds"), session.get("user_id")))
-        else:
+    try:
+        _v234_edits_table(db)
+        if request.method == "DELETE":
             db.execute("DELETE FROM lis_report_edits WHERE order_test_id=?", (order_test_id,))
-        db.commit()
-    log_action("ReportEdit", "order_test", order_test_id, request.method)
+            db.commit()
+        else:
+            j = request.get_json(silent=True) or {}
+            old = _v234_load_edits(db, order_test_id)
+            out = {}
+            for k in _V234_EDIT_FIELDS:
+                v = j.get(k)
+                if isinstance(v, str) and v.strip() != (eff["base"].get(k) or "").strip():
+                    out[k] = v.strip()[:200]
+            pv = j.get("values") if isinstance(j.get("values"), dict) else {}
+            orig = {p["name"]: p["orig"] for p in eff["params"]}
+            vals = {}
+            for n, v in pv.items():
+                if n in orig and isinstance(v, str) and v.strip() != (orig[n] or "").strip():
+                    # v240: نحافظ على الأسطر المتعددة (تعليقات متعددة) ونمسح الفراغات الزائدة فقط
+                    vals[n] = "\n".join(x.rstrip() for x in v.replace("\r", "").strip().split("\n"))[:2000]
+            if vals:
+                out["values"] = vals
+            # v242: الأحجام/الخط + تعديلات الصفوف (اسم/وحدة/حذف) + باراميترات مضافة — لهذا التقرير أو لكل تقارير النوع (scope_type)
+            _tp = _v242_type_get(db, eff["tdid"])
+            _po = {p["name"]: p for p in eff["params"]}
+            if "fmt" in j or "rows" in j:
+                _sub_fmt = _v241_clean_fmt(j.get("fmt")) if "fmt" in j else None
+                _sub_rows = {}
+                if isinstance(j.get("rows"), dict):
+                    for _n, _e in j["rows"].items():
+                        if _n not in _po or not isinstance(_e, dict):
+                            continue
+                        _ent = {}
+                        _lab = str(_e.get("l") or "").strip()
+                        if _lab and _lab != _po[_n]["label"]:
+                            _ent["l"] = _lab[:120]
+                        if isinstance(_e.get("u"), str) and _e["u"].strip() != (_po[_n]["unit"] or "").strip():
+                            _ent["u"] = _e["u"].strip()[:60]
+                        if _e.get("h"):
+                            _ent["h"] = 1
+                        if _ent:
+                            _sub_rows[_n] = _ent
+                if j.get("scope_type"):
+                    _v242_type_save(db, eff["tdid"], _sub_fmt if _sub_fmt is not None else _tp["fmt"],
+                                    _sub_rows if isinstance(j.get("rows"), dict) else _tp["rows"])
+                else:
+                    if _sub_fmt is not None:
+                        _df = {}
+                        for _k, _v in _sub_fmt.items():
+                            if _tp["fmt"].get(_k) != _v:
+                                _df[_k] = _v
+                        for _k in _tp["fmt"]:
+                            if _k not in _sub_fmt:
+                                _df[_k] = _V242_DEF_FMT[_k]   # رجّعها للافتراضي بدل قيمة النوع
+                        if _df:
+                            out["fmt"] = _df
+                    elif isinstance(old.get("fmt"), dict) and old.get("fmt"):
+                        out["fmt"] = old["fmt"]
+                    if isinstance(j.get("rows"), dict):
+                        _dr = {}
+                        for _n in set(_sub_rows) | set(_tp["rows"]):
+                            if _n not in _po:
+                                continue
+                            _s, _t = _sub_rows.get(_n, {}), _tp["rows"].get(_n, {})
+                            _ol, _ou = _po[_n]["label"], (_po[_n]["unit"] or "")
+                            _ent = {}
+                            if _s.get("l", _ol) != _t.get("l", _ol):
+                                _ent["l"] = _s.get("l", _ol)
+                            if _s.get("u", _ou) != _t.get("u", _ou):
+                                _ent["u"] = _s.get("u", _ou)
+                            if bool(_s.get("h")) != bool(_t.get("h")):
+                                _ent["h"] = 1 if _s.get("h") else 0
+                            if _ent:
+                                _dr[_n] = _ent
+                        if _dr:
+                            out["rows"] = _dr
+                    elif isinstance(old.get("rows"), dict) and old.get("rows"):
+                        out["rows"] = old["rows"]
+            else:
+                if isinstance(old.get("fmt"), dict) and old.get("fmt"):
+                    out["fmt"] = old["fmt"]
+                if isinstance(old.get("rows"), dict) and old.get("rows"):
+                    out["rows"] = old["rows"]
+            if "extra" in j:
+                _ex = _v242_clean_extra(j.get("extra"))
+                if _ex:
+                    out["extra"] = _ex
+            elif isinstance(old.get("extra"), list) and old.get("extra"):
+                out["extra"] = old["extra"]
+            _sl = j.get("show_ref_lab")
+            if isinstance(_sl, bool):
+                if _sl:
+                    out["show_ref_lab"] = "1"
+            elif old.get("show_ref_lab") == "1":
+                out["show_ref_lab"] = "1"
+            sc = j.get("show_comment")
+            if isinstance(sc, bool):
+                out["show_comment"] = "1" if sc else "0"
+            elif old.get("show_comment") in ("1", "0"):
+                out["show_comment"] = old["show_comment"]
+            if out:
+                db.execute("INSERT INTO lis_report_edits (order_test_id, data, updated_at, updated_by) VALUES (?,?,?,?) "
+                           "ON CONFLICT(order_test_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                           (order_test_id, json.dumps(out, ensure_ascii=False), datetime.now().isoformat(timespec="seconds"), session.get("user_id")))
+            else:
+                db.execute("DELETE FROM lis_report_edits WHERE order_test_id=?", (order_test_id,))
+            db.commit()
+        log_action("ReportEdit", "order_test", order_test_id, request.method)
+    except Exception as exc:  # noqa: BLE001
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        app.logger.exception("report-edit save failed")
+        if "locked" in str(exc).lower():   # v243: SQLite مشغولة لحظياً (برنامج ثاني يكتب) — رسالة مفهومة بدل نص تقني
+            return jsonify(ok=False, error="قاعدة البيانات مشغولة لحظياً. انتظر ثانيتين واضغط «حفظ» مرة ثانية."), 503
+        return jsonify(ok=False, error="تعذّر الحفظ: %s" % (str(exc) or type(exc).__name__)[:160]), 500
     try:   # حدّث نسخة PDF المؤرشفة/السحابة بالتعديل
         _vid = db.execute("SELECT o.visit_id v FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE ot.id=?", (order_test_id,)).fetchone()
         if _vid:
@@ -11864,14 +12358,50 @@ def api_report_edit(order_test_id):
     return jsonify(ok=True)
 
 
+@app.route("/api/report-edit/<int:order_test_id>/comment", methods=["POST"])
+@login_required
+def api_report_edit_comment(order_test_id):
+    """v240: إظهار/إخفاء حقل Comment بتقرير CBC المطبوع (لهذا التقرير فقط) — الافتراضي مخفي. لا يمسّ باقي التعديلات."""
+    db = get_db()
+    if not db.execute("SELECT 1 FROM order_tests WHERE id=?", (order_test_id,)).fetchone():
+        return jsonify(ok=False, error="التحليل غير موجود"), 404
+    show = bool((request.get_json(silent=True) or {}).get("show"))
+    try:
+        _v234_edits_table(db)
+        ed = _v234_load_edits(db, order_test_id)
+        ed["show_comment"] = "1" if show else "0"
+        db.execute("INSERT INTO lis_report_edits (order_test_id, data, updated_at, updated_by) VALUES (?,?,?,?) "
+                   "ON CONFLICT(order_test_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                   (order_test_id, json.dumps(ed, ensure_ascii=False), datetime.now().isoformat(timespec="seconds"), session.get("user_id")))
+        db.commit()
+        log_action("ReportEdit", "order_test", order_test_id, "comment=%s" % ("show" if show else "hide"))
+    except Exception as exc:  # noqa: BLE001
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        app.logger.exception("report-edit comment toggle failed")
+        return jsonify(ok=False, error="تعذّر الحفظ: %s" % (str(exc) or type(exc).__name__)[:160]), 500
+    try:
+        _vid = db.execute("SELECT o.visit_id v FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE ot.id=?", (order_test_id,)).fetchone()
+        if _vid:
+            _post_save_background(_vid["v"], [order_test_id])
+    except Exception:
+        pass
+    return jsonify(ok=True, show=show)
+
+
 def _v234_apply_edits_to_params(db, order_test_id, params, ot):
     """يطبّق تعديلات النتائج على قاموس params (اسم→قيمة) قبل بناء جداول التقرير، ويرجّع باقي التعديلات."""
-    ed = _v234_load_edits(db, order_test_id)
-    if not ed:
-        return {}
+    ed = _v234_load_edits(db, order_test_id) or {}
     for n, v in (ed.get("values") or {}).items():
         if n in params:
             params[n] = v
+    try:   # v243: cbc.html يطبع Comment عبر rich_note(hide_empty) ولا يقرأ cbc_show_comment، فنفرّغه من المصدر إذا غير مفعّل
+        if str(ot["test_code"] or "").upper() == "CBC" and "Comment" in params and not _v243_cbc_comment_on(db, ed):
+            params["Comment"] = ""
+    except Exception:
+        pass
     return ed
 
 
@@ -11879,9 +12409,15 @@ _V234_EDIT_JS = r"""
 <script id="lis-v234-edit">(function(){
 if(window.__v234)return;window.__v234=1;
 var OT=__OT__;
-var st=document.createElement('style');st.textContent='@media print{#v234Btn,#v234Ov{display:none!important}}#v234Btn{position:fixed;top:46px;left:8px;z-index:99990;background:#0f766e;color:#fff;border:0;border-radius:9px;padding:8px 14px;font:700 13px Tahoma,Arial;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#v234Ov{position:fixed;inset:0;z-index:99995;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl;font:14px Tahoma,Arial}#v234Ov .bx{background:#fff;border-radius:12px;width:min(760px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden}#v234Ov .hd{background:#0f172a;color:#fff;padding:10px 14px;font-weight:700;display:flex;justify-content:space-between}#v234Ov .bd{padding:12px 14px;overflow:auto}#v234Ov label{display:block;font-size:12px;color:#475569;margin:6px 0 2px}#v234Ov input,#v234Ov select{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font:14px Tahoma,Arial}#v234Ov .g{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}#v234Ov .ed{background:#fffbe6;border-color:#f59e0b}#v234Ov h4{margin:14px 0 4px;color:#0f766e}#v234Ov .ft{padding:10px 14px;border-top:1px solid #e2e8f0;display:flex;gap:8px;justify-content:flex-start}#v234Ov button{border:0;border-radius:8px;padding:8px 16px;font:700 13px Tahoma,Arial;cursor:pointer}';
+var st=document.createElement('style');st.textContent='@media print{#v234Btn,#v234Cm,#v234Ov{display:none!important}}#v234Cm{position:fixed;top:84px;left:8px;z-index:99990;color:#fff;border:0;border-radius:9px;padding:8px 14px;font:700 13px Tahoma,Arial;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#v234Ov textarea{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font:14px Tahoma,Arial;min-height:96px;resize:vertical;white-space:pre-wrap}#v234Ov textarea.ed{background:#fffbe6;border-color:#f59e0b}#v234Ov .g .full{grid-column:1/-1}#v234Btn{position:fixed;top:46px;left:8px;z-index:99990;background:#0f766e;color:#fff;border:0;border-radius:9px;padding:8px 14px;font:700 13px Tahoma,Arial;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#v234Ov{position:fixed;inset:0;z-index:99995;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;direction:rtl;font:14px Tahoma,Arial}#v234Ov .bx{background:#fff;border-radius:12px;width:min(760px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden}#v234Ov .hd{background:#0f172a;color:#fff;padding:10px 14px;font-weight:700;display:flex;justify-content:space-between}#v234Ov .bd{padding:12px 14px;overflow:auto}#v234Ov label{display:block;font-size:12px;color:#475569;margin:6px 0 2px}#v234Ov input,#v234Ov select{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font:14px Tahoma,Arial}#v234Ov .g{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}#v234Ov .ed{background:#fffbe6;border-color:#f59e0b}#v234Ov h4{margin:14px 0 4px;color:#0f766e}#v234Ov .ft{padding:10px 14px;border-top:1px solid #e2e8f0;display:flex;gap:8px;justify-content:flex-start}#v234Ov button{border:0;border-radius:8px;padding:8px 16px;font:700 13px Tahoma,Arial;cursor:pointer}';
+st.textContent+='#v234Ov .pr{border-bottom:1px dashed #e2e8f0;padding:4px 0}#v234Ov .g4{display:grid;grid-template-columns:1.3fr 1.1fr .7fr auto;gap:4px 8px;align-items:end}#v234Ov .g4 label{margin:2px 0}#v234Ov .dl{display:flex!important;gap:4px;align-items:center;font-size:13px;color:#991b1b;white-space:nowrap;padding-bottom:6px}#v234Ov .dl input{width:auto}#v234Ov .pr.gone{opacity:.45;background:#fef2f2}#v234Ov .pex{display:grid;grid-template-columns:1.2fr 1fr .6fr 1fr auto;gap:6px;align-items:end;margin-bottom:6px;background:#f0fdf4;padding:6px;border-radius:8px}#v234Ov .pex button{padding:6px 10px}#v234Ov input.ed{background:#fffbe6;border-color:#f59e0b}';
 document.head.appendChild(st);
 var b=document.createElement('button');b.id='v234Btn';b.type='button';b.textContent='✏️ تعديل بيانات التقرير';document.body.appendChild(b);
+fetch('/api/report-edit/'+OT,{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){if(true)return;
+var c=document.createElement('button');c.id='v234Cm';c.type='button';var sh=!!d.show_comment;
+function paint(){c.textContent=sh?'💬 التعليق ظاهر — اضغط لإخفائه':'💬 التعليق مخفي — اضغط لإظهاره';c.style.background=sh?'#b45309':'#475569'}
+paint();c.onclick=function(){c.disabled=true;fetch('/api/report-edit/'+OT+'/comment',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({show:!sh})}).then(function(r){return r.json()}).then(function(j){if(j.ok)reload();else{c.disabled=false;alert(j.error||'تعذّر الحفظ')}}).catch(function(e){c.disabled=false;alert('تعذّر الحفظ: '+((e&&e.message)||''))})};
+document.body.appendChild(c)}).catch(function(){});
 var LBL={patient_name:'اسم المريض',patient_name_en:'الاسم بالإنكليزي',age:'العمر (مثل 7 Years)',sex:'الجنس',sample_no:'رقم العينة',patient_id:'رقم المريض',visit_date:'تاريخ العينة',sample_time:'وقت العينة',referring_doctor_name:'الطبيب المُحيل'};
 function esc(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function reload(){var u=new URL(location.href);u.searchParams.delete('auto');u.searchParams.delete('topdf');u.searchParams.set('_ts',Date.now());location.replace(u.toString())}
@@ -11889,17 +12425,41 @@ b.onclick=function(){fetch('/api/report-edit/'+OT,{credentials:'same-origin'}).t
 if(!d.ok){alert(d.error||'تعذّر');return}
 var h='<div class="hd"><span>✏️ تعديل التقرير — '+esc(d.test_name)+'</span><span id="v234x" style="cursor:pointer">✕</span></div><div class="bd"><div style="font-size:12px;color:#64748b">التعديل يخص هذا التقرير المطبوع فقط (لا يغيّر النتيجة المخزّنة ولا باقي المرضى) ويُطبَّق على المعاينة والـPDF المؤرشف.</div><h4>بيانات المريض</h4><div class="g">';
 Object.keys(LBL).forEach(function(k){h+='<div><label>'+LBL[k]+'</label><input dir="auto" data-f="'+k+'" class="'+(d.edited[k]?'ed':'')+'" value="'+esc(d.fields[k])+'"></div>'});
-h+='</div><h4>النتائج</h4><div class="g">';
-d.params.forEach(function(p){h+='<div><label>'+esc(p.name)+(p.unit?' ('+esc(p.unit)+')':'')+'</label><input dir="auto" data-p="'+esc(p.name)+'" class="'+(p.edited?'ed':'')+'" value="'+esc(p.value)+'"></div>'});
+h+='</div><h4>النتائج والباراميترات</h4><div style="font-size:12px;color:#64748b">لكل باراميتر: غيّر الاسم أو النتيجة أو الوحدة (امسح الوحدة لحذفها، أو اكتب وحدة لباراميتر ما عنده)، أو علّم «حذف» لإخفائه من الطباعة.</div>';
+d.params.forEach(function(p){var ml=(p.name==='Comment'||String(p.value).indexOf('\n')>=0||String(p.value).length>60);var rw=p.row||{};var ln=(rw.l||p.label||p.name),un=(rw.u!==undefined?rw.u:p.unit);
+h+='<div class="pr'+(rw.h?' gone':'')+'" data-n="'+esc(p.name)+'" data-ol="'+esc(p.label||p.name)+'"><div class="g4"><div><label>الاسم'+(p.name==='Comment'?' — كل تعليق بسطر. امسح النص كله لحذفه':'')+'</label><input dir="auto" data-rl class="'+(ln!==(p.label||p.name)?'ed':'')+'" value="'+esc(ln)+'"></div>';
+if(ml){h+='<div></div>'}else{h+='<div><label>النتيجة</label><input dir="auto" data-p="'+esc(p.name)+'" class="'+(p.edited?'ed':'')+'" value="'+esc(p.value)+'"></div>'}
+h+='<div><label>الوحدة</label><input dir="auto" data-ru class="'+(un!==p.unit?'ed':'')+'" value="'+esc(un)+'"></div><div><label class="dl"><input type="checkbox" data-rh'+(rw.h?' checked':'')+'> حذف</label></div></div>';
+if(ml){h+='<textarea dir="auto" data-p="'+esc(p.name)+'" class="'+(p.edited?'ed':'')+'">'+esc(p.value)+'</textarea>'}
+h+='</div>'});
+h+='<h4>➕ باراميترات مضافة لهذا التقرير</h4><div id="v242ex"></div><button type="button" id="v242add" style="background:#dcfce7;color:#166534;border:1px solid #16a34a">➕ إضافة باراميتر</button><div class="g" style="margin-top:8px">';
+var hasC=false;
+if(hasC){h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v234sc" style="width:auto"'+(d.show_comment?' checked':'')+'> إظهار حقل Comment في هذا التقرير المطبوع (الافتراضي: مخفي)</label></div>'}
+h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v241rl" style="width:auto"'+(d.show_ref_lab?' checked':'')+'> إظهار اسم المختبر المرسل بحقل Consultant (الافتراضي: مخفي)</label></div>';
+var FM=d.fmt||{};var FL=[['name','حجم أسماء الباراميترات'],['val','حجم النتائج'],['unit','حجم الوحدات'],['sec','حجم عناوين الأقسام'],['txt','حجم نصوص الوصف/Conclusion']];
+h+='</div><h4>\uD83D\uDD20 الأحجام ونوع الخط (لهذا التقرير فقط — اتركها فارغة للافتراضي)</h4><div class="g">';
+var DEF=d.def_fmt||{};FL.forEach(function(x){h+='<div><label>'+x[1]+' <span style="color:#94a3b8">(الافتراضي '+(DEF[x[0]]||'')+')</span></label><input type="number" min="6" max="40" data-fm="'+x[0]+'" placeholder="'+(DEF[x[0]]||'')+'" value="'+(FM[x[0]]||'')+'"></div>'});
+h+='<div><label>نوع الخط</label><select data-fm="font"><option value="">الافتراضي (Cambria)</option>'+['Cambria','Arial','Tahoma','Times New Roman','Calibri','Segoe UI'].map(function(f){return '<option'+(FM.font===f?' selected':'')+'>'+f+'</option>'}).join('')+'</select></div>';
+h+='<div class="full" style="margin-top:6px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:8px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a;margin:0"><input type="checkbox" id="v242sc" style="width:auto"><span>طبّق الأحجام والخط وتعديلات الأسماء والوحدات والحذف على <b>كل التقارير من هذا النوع</b> (النتائج والباراميترات المضافة تبقى لهذا التقرير فقط)</span></label>'+(d.type_has?'<div style="margin-top:6px;font-size:12px;color:#1e40af">✓ هذا النوع له إعدادات محفوظة تُطبَّق على كل تقاريره. <button type="button" id="v242tc" style="background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:8px;padding:4px 8px;cursor:pointer">مسح إعدادات النوع</button> <span id="v242tcm"></span></div>':'')+'</div>';
+h+='<div class="full"><button type="button" id="v241rt" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:6px 10px;cursor:pointer">🧹 مسح تعديلات «🔠 تعديل الأحجام» المحفوظة لهذا النوع من التقارير</button> <span id="v241rtm" style="font-size:12px;color:#475569"></span></div>';
 h+='</div><h4>\uD83C\uDFA8 ستايل التقرير (يسري على كل التقارير)</h4><div class="g"><div><label>ستايل الترويسة</label><select id="v234hs"><option value="default">الحالي</option><option value="h1">H1</option><option value="h2">H2</option><option value="h3">H3</option><option value="h4">H4</option><option value="h5">H5 (مختبر أمراض الدم)</option></select></div><div><label>أسلوب جدول النتائج</label><select id="v234rs"></select></div></div></div><div class="ft"><button id="v234s" style="background:#0f766e;color:#fff">💾 حفظ وتحديث التقرير</button><button id="v234r" style="background:#fee2e2;color:#991b1b">إرجاع الأصل</button><button id="v234c" style="background:#e2e8f0">إلغاء</button></div>';
 var ov=document.createElement('div');ov.id='v234Ov';ov.innerHTML='<div class="bx">'+h+'</div>';document.body.appendChild(ov);
 fetch('/api/report-header-style',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(z){if(!z.ok)return;var a=ov.querySelector('#v234hs'),c=ov.querySelector('#v234rs');a.value=z.style||'default';c.innerHTML=(z.result_styles||[]).map(function(x){return '<option value="'+x+'">'+x+'</option>'}).join('');c.value=z.result_style;ov.__st={h:a.value,r:c.value}}).catch(function(){});
 function close(){ov.remove()}
+var exBox=ov.querySelector('#v242ex'),pnames=d.params.map(function(p){return p.name});
+function addEx(x){x=x||{};var w=document.createElement('div');w.className='pex';var opt='<option value="">بعد آخر باراميتر</option>'+pnames.map(function(n){return '<option value="'+esc(n)+'"'+(x.a===n?' selected':'')+'>بعد: '+esc(n)+'</option>'}).join('');
+w.innerHTML='<div><label>الاسم</label><input dir="auto" data-el value="'+esc(x.l||'')+'"></div><div><label>النتيجة</label><input dir="auto" data-ev value="'+esc(x.v||'')+'"></div><div><label>الوحدة</label><input dir="auto" data-eu value="'+esc(x.u||'')+'"></div><div><label>الموضع</label><select data-ea>'+opt+'</select></div><div><button type="button" style="background:#fee2e2;color:#991b1b" data-ex-del>✕</button></div>';
+w.querySelector('[data-ex-del]').onclick=function(){w.remove()};exBox.appendChild(w)}
+(d.extra||[]).forEach(addEx);
+ov.querySelector('#v242add').onclick=function(){addEx({})};
+ov.querySelectorAll('[data-rh]').forEach(function(c){c.onchange=function(){c.closest('.pr').classList.toggle('gone',c.checked)}});
+var tcb=ov.querySelector('#v242tc');if(tcb)tcb.onclick=function(){var m=ov.querySelector('#v242tcm');if(!confirm('مسح الأحجام والخط وتعديلات الأسماء/الوحدات/الحذف المطبّقة على كل تقارير هذا النوع؟'))return;fetch('/api/report-edit/'+OT+'/type',{method:'DELETE',credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){if(j.ok)reload();else m.textContent=j.error||'تعذّر'}).catch(function(){m.textContent='تعذّر الاتصال'})};
 ov.querySelector('#v234x').onclick=close;ov.querySelector('#v234c').onclick=close;
+ov.querySelector('#v241rt').onclick=function(){var m=ov.querySelector('#v241rtm');if(!confirm('مسح كل تعديلات «تعديل الأحجام» المحفوظة لهذا النوع من التقارير (تسري على كل المرضى)؟'))return;fetch('/api/report-tweaks',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:d.test_name,rules:{}})}).then(function(r){return r.json()}).then(function(j){m.textContent=j.ok?'✓ تم المسح — اضغط «حفظ وتحديث التقرير» أو أعد تحميل الصفحة':(j.error||'تعذّر')}).catch(function(){m.textContent='تعذّر الاتصال'})};
 ov.querySelector('#v234r').onclick=function(){if(!confirm('إرجاع كل بيانات ونتائج هذا التقرير للأصل؟'))return;fetch('/api/report-edit/'+OT,{method:'DELETE',credentials:'same-origin'}).then(function(){reload()})};
-ov.querySelector('#v234s').onclick=function(){var o={values:{}};ov.querySelectorAll('[data-f]').forEach(function(i){o[i.dataset.f]=i.value});ov.querySelectorAll('[data-p]').forEach(function(i){o.values[i.dataset.p]=i.value});
+ov.querySelector('#v234s').onclick=function(){var o={values:{}};ov.querySelectorAll('[data-f]').forEach(function(i){o[i.dataset.f]=i.value});ov.querySelectorAll('[data-p]').forEach(function(i){o.values[i.dataset.p]=i.value});var scb=ov.querySelector('#v234sc');if(scb)o.show_comment=!!scb.checked;var rl=ov.querySelector('#v241rl');if(rl)o.show_ref_lab=!!rl.checked;var fm={};ov.querySelectorAll('[data-fm]').forEach(function(i){if(i.value!=='')fm[i.dataset.fm]=i.value});o.fmt=fm;var rws={};ov.querySelectorAll('.pr').forEach(function(r){rws[r.dataset.n]={l:r.querySelector('[data-rl]').value,u:r.querySelector('[data-ru]').value,h:r.querySelector('[data-rh]').checked}});o.rows=rws;var exl=[];ov.querySelectorAll('.pex').forEach(function(r){var l=r.querySelector('[data-el]').value.trim();if(l)exl.push({l:l,v:r.querySelector('[data-ev]').value,u:r.querySelector('[data-eu]').value,a:r.querySelector('[data-ea]').value})});o.extra=exl;var sct=ov.querySelector('#v242sc');o.scope_type=!!(sct&&sct.checked);
 var hs=ov.querySelector('#v234hs'),rs=ov.querySelector('#v234rs'),P=Promise.resolve();if(ov.__st&&(hs.value!==ov.__st.h||rs.value!==ov.__st.r)){P=fetch('/api/report-header-style',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({style:hs.value,result_style:rs.value})})}
-P.then(function(){return fetch('/api/report-edit/'+OT,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)})}).then(function(r){return r.json()}).then(function(j){if(j.ok)reload();else alert(j.error||'تعذّر الحفظ')}).catch(function(){alert('تعذّر الاتصال')})}
+P.then(function(){return fetch('/api/report-edit/'+OT,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)})}).then(function(r){return r.text().then(function(t){var j;try{j=JSON.parse(t)}catch(e){throw new Error('رد غير متوقع من البرنامج (HTTP '+r.status+')')}return j})}).then(function(j){if(j.ok)reload();else alert(j.error||'تعذّر الحفظ')}).catch(function(e){alert('تعذّر الحفظ: '+((e&&e.message)||'لا يوجد اتصال بالبرنامج — تأكد أن البرنامج يعمل ثم أعد المحاولة'))})}
 })};
 })();</script>
 """
@@ -11933,7 +12493,7 @@ def api_report_header_style_v234():
     """v234: تغيير ستايل ترويسة التقارير (default/h1..h5) وأسلوب جدول النتائج من معاينة الطباعة نفسها."""
     db = get_db()
     if request.method == "GET":
-        return jsonify(ok=True, style=get_setting(db, "report_header_style", "default"), result_style=get_result_layout(db).get("style"),
+        return jsonify(ok=True, style=get_setting(db, "report_header_style", "h5"), result_style=get_result_layout(db).get("style"),
                        result_styles=list(RESULT_STYLES))
     j = request.get_json(silent=True) or {}
     hs = str(j.get("style") or "").strip()
@@ -11960,6 +12520,14 @@ def report_repair_v234():
 
 def _print_report_impl_v79(order_test_id):
     db = get_db()
+    try:   # v241: اسم المختبر المرسل بحقل Consultant مخفي افتراضياً — اختياري لكل تقرير
+        _ed241 = _v234_load_edits(db, order_test_id) or {}
+        g.v241_hide_ref_lab = True
+        g.v241_show_ref_lab = (str(_ed241.get("show_ref_lab") or get_setting(db, "report_show_ref_lab", "0")) == "1")
+        if g.v241_show_ref_lab:
+            g.v241_hide_ref_lab = False
+    except Exception:
+        pass
     ot = db.execute(
         "SELECT ot.*, td.code as test_code, td.name as test_name, td.department as test_department, "
         "td.is_examining_test as is_examining_test, td.enable_stamp_widget as enable_stamp_widget, "
@@ -12463,6 +13031,14 @@ def _print_report_impl_v79(order_test_id):
         # كان يكسر عرض GUE/GSE/SFA بالكامل: كل صف يطلع فاضي بلا اسم/قيمة
         # لأن render_report_body يتكرر على مفاتيح الـ dict بدل صفوف Row).
         params_list=parameters,
+        # v240: Comment بتقرير CBC مخفي افتراضياً؛ يظهر فقط إذا فُعِّل لهذا التقرير (أو ?show_comment=1)
+        cbc_show_comment=_v243_cbc_comment_on(db, _v234_ed),   # v243: اختياري — مخفي افتراضياً ويظهر فقط عند تفعيله لهذا التقرير (v242 كان يخفيه إطلاقاً)
+        report_fmt_css="",
+        report_v242_html=_v242_payload(db, ot["test_definition_id"], parameters, params, units, _v234_ed),
+        report_comment_cleared=("Comment" in (_v234_ed.get("values") or {}) and not str((_v234_ed.get("values") or {}).get("Comment") or "").strip()),
+        # v242: تقرير CBC دائماً يلائم صفحة A4 واحدة تلقائياً (تصغير حتى الحد الأدنى results_autofit_min) سواء فيه Comment أو لا
+        **({"results_autofit_a4": "1", "results_autofit_min": str(min(60, int(float(get_setting(db, "results_autofit_min", "70") or 70))))}
+           if ot["test_code"] == "CBC" else {}),
     )
 
 
@@ -16388,7 +16964,24 @@ def app_settings():
         # -- خله فاضي كل مرة إذا ما تريد تغييرها).
         # ------------------------------------------------------------
         if request.form.get("delete_password_form") is not None:
-            flash("كلمة مرور الحذف أُلغيت نهائياً — الحذف والتعديل يطلبان كلمة مرور حساب المدير. (إعداد حماية التعديل: /admin-protection)")
+            # v239: هذي الخانة صارت تضبط «كلمة مرور المدير» نفسها (admin_password_hash) المستعملة للحذف والتعديل المحمي،
+            # بدل ما تتجاهل الحفظ وتخلي المستخدم يدور على /admin-protection.
+            cur_in = request.form.get("current_delete_password", "")
+            new_in = request.form.get("new_delete_password", "")
+            cur_h = get_setting(db, "admin_password_hash", "")
+            if not new_in:
+                flash("اكتب كلمة المرور الجديدة بالخانة الثانية ثم اضغط حفظ.")
+            elif not (1 <= len(new_in) <= 32):
+                flash("كلمة المرور من 1 إلى 32 حرفاً — لم تُحفظ.")
+            elif cur_h and hash_password(cur_in) != cur_h:
+                flash("كلمة المرور الحالية غير صحيحة — لم تتغيّر.")
+            else:
+                set_setting(db, "admin_password_hash", hash_password(new_in))
+                for k in ("delete_password_hash", "delete_pin_hash", "delete_pin_salt"):
+                    set_setting(db, k, "")
+                db.commit()
+                log_action("UpdateAdminPassword", "settings", 0)
+                flash("تم حفظ كلمة مرور الحذف والتعديل. تُطلب عند حذف أي مريض/زيارة وعند التعديل المحمي.")
             return redirect(url_for("app_settings"))
 
         if request.form.get("interface_passwords_form") is not None:
@@ -16585,7 +17178,7 @@ def app_settings():
         "results_autofit_min": get_setting(db, "results_autofit_min", "70"),
         "report_row_pad_cur": get_setting(db, "report_row_pad", "5"),
         "logo_position": get_setting(db, "logo_position", "right"),
-        "report_header_style": get_setting(db, "report_header_style", "default"),
+        "report_header_style": get_setting(db, "report_header_style", "h5"),
         "report_header_accent": get_setting(db, "report_header_accent", "") or "#4FB6E8",
         "report_header_subtitle": get_setting(db, "report_header_subtitle", ""),
         "h5": get_h5_settings(db),
@@ -20651,6 +21244,8 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         hdr = dict(headers, **{"Content-Type": "application/json", "User-Agent": _UA, "Accept": "application/json"})
         timeout = min(timeout, 45)
         _relay_to = max(timeout, 45)   # مهلة المرحّل السحابي (طلب يمر عبر Cloudflare ثم Google)
+        if len(data) > 250000:
+            _relay_to = 100            # v240: صورة كبيرة على إنترنت بطيء (Hotspot) تحتاج وقت رفع أطول
         last = None
         if _relay["prefer"] and _relay_cfg() and url.startswith(_GHOST):
             try:
@@ -20694,6 +21289,13 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
                 raise
             except Exception as e2:
                 last += " | relay: " + _redact(type(e2).__name__ + ": " + str(e2))
+                try:   # v240: محاولة ثانية عبر المرحّل (غالباً الفشل الأول بسبب بطء الرفع لا حجب)
+                    res = _relay_req(url, hdr, data, _relay_to, "POST")
+                    if res and 200 <= res[0] < 300:
+                        _relay["prefer"] = True
+                        return json.loads(res[1])
+                except Exception:
+                    pass
         if last:
             # محاولة بديلة عبر curl (تتجاوز مشاكل SSL/بروكسي بايثون المضمّن)
             res = _curl_request(url, hdr, data, timeout, "POST")
@@ -20984,9 +21586,9 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
                 path = _op
             from PIL import ImageOps
             im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
-            im.thumbnail((2000, 2000))      # v180: 1600→2000 لتُقرأ الخطوط الصغيرة بورقة التقرير
+            im.thumbnail((1500, 1500) if d.get("small") else (2000, 2000))      # v180: 1600→2000 لتُقرأ الخطوط الصغيرة بورقة التقرير؛ v240: small= محاولة إعادة بصورة أخف
             buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=90)
+            im.save(buf, "JPEG", quality=80 if d.get("small") else 90)
             b64 = base64.b64encode(buf.getvalue()).decode()
         except Exception as exc:
             return jsonify(ok=False, error="تعذّر قراءة ملف الصورة: %s" % exc), 500

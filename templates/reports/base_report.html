@@ -356,6 +356,7 @@
   @media print { .preview-bar, .no-print { display: none; } }
 </style>
 {% block report_styles %}{{ shared.styles() }}{% endblock %}
+{% if report_fmt_css|default('') %}<style id="lis-v241-fmt">{{ report_fmt_css|safe }}</style>{% endif %}
 </head>
 <body>
 
@@ -1039,6 +1040,7 @@ window.lisTabSpaces = function (back) {
 })();
 </script>
 {% include 'reports/partials/align_results.html' %}
+{{ report_v242_html|default('')|safe }}
 
 <script>
 /* v221: عبارة «العينة واردة من مختبر آخر» نص واحد فقط، يسار الورقة تحت Conclusion — تُخفى أي نسخة مكررة */

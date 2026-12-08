@@ -69,7 +69,7 @@
 {% set R = [] %}
 {% for lbl, key, un in rdef %}
   {% set val = params.get(key, '') %}
-  {% if (lbl|replace(':','')|trim|lower) not in _hid %}{% set _ = R.append({'label': lbl, 'val': val, 'unit': (un if (val != '' or (fr and key != 'NRBC' and key != "Coomb's test")) else ''), 'ex': false}) %}{% endif %}
+  {% if (lbl|replace(':','')|trim|lower) not in _hid and not (key == "Coomb's test" and val in ('', None)) %}{% set _ = R.append({'label': lbl, 'val': val, 'unit': (un if (val != '' or (fr and key != 'NRBC' and key != "Coomb's test")) else ''), 'ex': false}) %}{% endif %}
 {% endfor %}
 {# --- باراميترات مضافة: الاسم|الوحدة|L أو R --- #}
 {% for it in (o.get('extra') or []) %}
@@ -110,7 +110,16 @@
   table.bf-box.bf-fr td.sec, table.page-repeat-table table.bf-box.bf-fr td.sec { text-align:center; background:#fff; font-family:Arial, Helvetica, sans-serif; font-size:1em; }
   table.bf-box.bf-fr td.u { font-weight:700; }
   /* v221: كل خطوط تقرير BF بحجم واحد (الافتراضي 16 أو إعداد حجم النتيجة العام) */
-  table.bf-box td, table.bf-box td *:not(sup):not(button):not(.rs-t):not(.rs-t *) { font-size:{{ result_value_font_size|default(16) }}px !important; }
+  /* v241: أحجام وخط Blood film الافتراضية حسب ملاحظات العميل — أسماء الباراميترات 16، النتائج والوحدات 14 بالوسط، عناوين الأقسام 18، نصوص RBC/WBC/Platelet/Conclusion 14، الخط Cambria.
+     تتغير لكل تقرير من «تعديل بيانات التقرير ← الأحجام والخط». (الأحجام السابقة كانت كلها بحجم واحد = result_value_font_size). */
+  table.bf-box, table.bf-box.bf-fr, table.page-repeat-table table.bf-box, table.page-repeat-table table.bf-box.bf-fr { font-family: Cambria, "Times New Roman", serif; }
+  table.bf-box.bf-fr td.sec, table.page-repeat-table table.bf-box.bf-fr td.sec { font-family: inherit; }
+  table.bf-box td, table.bf-box td *:not(sup):not(button):not(.rs-t):not(.rs-t *) { font-family: inherit; font-size:14px !important; }
+  table.bf-box td.l, table.bf-box td.cap, table.bf-box td.l *:not(sup):not(button):not(.rs-t):not(.rs-t *), table.bf-box td.cap *:not(sup):not(button):not(.rs-t):not(.rs-t *) { font-size:16px !important; }
+  table.bf-box td.sec, table.bf-box td.sec *:not(button):not(.rs-t):not(.rs-t *) { font-size:18px !important; }
+  table.bf-box td.v, table.bf-box td.u, table.bf-box td.v *:not(sup), table.bf-box td.u *:not(sup) { text-align:center !important; }
+  table.bf-box td.u { width:14%; white-space:nowrap; }
+  table.bf-box tr.concl td:not(.cap) { font-weight:400 !important; }   /* v242: Conclusion بنفس خط RBC/WBC/Platelet */
   table.bf-box td sup { font-size:.7em !important; }
 </style>
 <table class="bf-box{{ ' bf-fr' if fr else '' }}">

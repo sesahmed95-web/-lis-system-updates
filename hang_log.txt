@@ -3816,3 +3816,137 @@
 [2026-12-07T12:38:08] SLOW 25.9s POST /ai/api/extract-image? (lis_ai.ai_extract_image)
 [2026-12-07T12:38:29] SLOW 2.5s GET /front-desk/visits/62/print/full-report?autoprint=1&show_prev=1&_ts=1796636307338&topdf=1 (print_visit_full_report)
 [2026-12-07T12:42:49] SLOW 4.8s GET /front-desk/visits/62/print/full-report?autoprint=1&show_prev=1&_ts=1796636564584&topdf=1 (print_visit_full_report)
+[2026-12-07T15:22:01] SLOW 2.8s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-07T15:23:14] SLOW 2.3s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-07T16:08:19] HANG 7s+ /ai/api/extract-image? (lis_ai.ai_extract_image)
+  File "C:\Python314\Lib\threading.py", line 1044, in _bootstrap
+    self._bootstrap_inner()
+  File "C:\Python314\Lib\threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+  File "C:\Python314\Lib\threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+  File "C:\Python314\Lib\socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "C:\Python314\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "C:\Python314\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 399, in handle
+    super().handle()
+  File "C:\Python314\Lib\http\server.py", line 496, in handle
+    self.handle_one_request()
+  File "C:\Python314\Lib\http\server.py", line 484, in handle_one_request
+    method()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 371, in run_wsgi
+    execute(self.server.app)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 332, in execute
+    application_iter = app(environ, start_response)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\app.py", line 21011, in ai_extract_image
+    txt = _call_ai_vision(cfg, prompt, b64)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\app.py", line 20930, in _call_ai_vision
+    j = _post(url_, {"x-goog-api-key": key}, body, 90)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\app.py", line 20673, in _post
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+  File "C:\Python314\Lib\urllib\request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+  File "C:\Python314\Lib\urllib\request.py", line 487, in open
+    response = self._open(req, data)
+  File "C:\Python314\Lib\urllib\request.py", line 504, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+  File "C:\Python314\Lib\urllib\request.py", line 464, in _call_chain
+    result = func(*args)
+  File "C:\Python314\Lib\urllib\request.py", line 1369, in https_open
+    return self.do_open(http.client.HTTPSConnection, req,
+  File "C:\Python314\Lib\urllib\request.py", line 1321, in do_open
+    h.request(req.get_method(), req.selector, req.data, headers,
+  File "C:\Python314\Lib\http\client.py", line 1367, in request
+    self._send_request(method, url, body, headers, encode_chunked)
+  File "C:\Python314\Lib\http\client.py", line 1413, in _send_request
+    self.endheaders(body, encode_chunked=encode_chunked)
+  File "C:\Python314\Lib\http\client.py", line 1362, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "C:\Python314\Lib\http\client.py", line 1161, in _send_output
+    self.send(chunk)
+  File "C:\Python314\Lib\http\client.py", line 1086, in send
+    self.sock.sendall(data)
+  File "C:\Python314\Lib\ssl.py", line 1263, in sendall
+    v = self.send(byte_view[count:])
+  File "C:\Python314\Lib\ssl.py", line 1232, in send
+    return self._sslobj.write(data)
+
+[2026-12-07T16:09:07] SLOW 2.8s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-07T16:09:12] SLOW 59.3s POST /ai/api/extract-image? (lis_ai.ai_extract_image)
+[2026-12-07T16:10:28] SLOW 3.4s GET /front-desk/visits/58/print/full-report?autoprint=1&show_prev=1&_ts=1796649024676&topdf=1 (print_visit_full_report)
+[2026-12-07T16:11:43] HANG 8s+ /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+  File "C:\Python314\Lib\threading.py", line 1044, in _bootstrap
+    self._bootstrap_inner()
+  File "C:\Python314\Lib\threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+  File "C:\Python314\Lib\threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+  File "C:\Python314\Lib\socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "C:\Python314\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "C:\Python314\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 399, in handle
+    super().handle()
+  File "C:\Python314\Lib\http\server.py", line 496, in handle
+    self.handle_one_request()
+  File "C:\Python314\Lib\http\server.py", line 484, in handle_one_request
+    method()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 371, in run_wsgi
+    execute(self.server.app)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 332, in execute
+    application_iter = app(environ, start_response)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\ledger_sync.py", line 3304, in flags_json
+    flags_pull(db)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\ledger_sync.py", line 2158, in flags_pull
+    code, j = _request(c["url"] + "/api/lis/flags", c["key"], None, 20)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\ledger_sync.py", line 372, in _request
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+  File "C:\Python314\Lib\urllib\request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+  File "C:\Python314\Lib\urllib\request.py", line 487, in open
+    response = self._open(req, data)
+  File "C:\Python314\Lib\urllib\request.py", line 504, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+  File "C:\Python314\Lib\urllib\request.py", line 464, in _call_chain
+    result = func(*args)
+  File "C:\Python314\Lib\urllib\request.py", line 1369, in https_open
+    return self.do_open(http.client.HTTPSConnection, req,
+  File "C:\Python314\Lib\urllib\request.py", line 1325, in do_open
+    r = h.getresponse()
+  File "C:\Python314\Lib\http\client.py", line 1459, in getresponse
+    response.begin()
+  File "C:\Python314\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+  File "C:\Python314\Lib\http\client.py", line 297, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+  File "C:\Python314\Lib\socket.py", line 729, in readinto
+    return self._sock.recv_into(b)
+  File "C:\Python314\Lib\ssl.py", line 1304, in recv_into
+    return self.read(nbytes, buffer)
+  File "C:\Python314\Lib\ssl.py", line 1138, in read
+    return self._sslobj.read(len, buffer)
+
+[2026-12-07T16:12:00] SLOW 25.6s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-07T16:12:43] SLOW 2.3s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-07T18:17:01] SLOW 3.8s GET /front-desk/visits/54/print/full-report?autoprint=1&show_prev=1&_ts=1796656618138&topdf=1 (print_visit_full_report)
