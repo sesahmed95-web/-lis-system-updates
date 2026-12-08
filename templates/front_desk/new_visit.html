@@ -2265,7 +2265,7 @@
       if (nvMissingPrices().length) return need('typedTests', 'يوجد تحليل بدون سعر — راجع الأسعار ثم اضغط Create Visit.');
       busy = true;
       document.getElementById('sample_collected').checked = true;
-      try { wins = window.open('', '_blank'); if (wins) { wins.document.write('<body dir="rtl" style="font:18px Tahoma,Arial;padding:40px;color:#0F766E">⏳ جاري حفظ الزيارة وتجهيز الباركودات…</body>'); } } catch (e) { wins = null; }
+      try { wins = window.open('', '_blank'); if (wins) { wins.document.write('<body dir="rtl" style="font:18px Tahoma,Arial;padding:40px;color:#0F766E">⏳ جاري حفظ الزيارة وتجهيز الباركودات…<\/body>'); } } catch (e) { wins = null; }
       window.__nvAuto = true; window.nvEnterGuardUntil = 0;
       if (newVisitForm.requestSubmit) newVisitForm.requestSubmit(); else document.getElementById('createVisitBtn').click();
       return true;

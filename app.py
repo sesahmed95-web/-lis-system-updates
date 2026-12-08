@@ -1442,6 +1442,18 @@ _SKY_TH_CSS = (
 )
 
 
+
+# --- v244: الحقن قبل «آخر» </body> وليس أول واحد (جافاسكربت صفحة الزيارة الجديدة يحوي نص </body> داخل document.write فكان الحقن بالأول يقطع السكربت ويظهر كوده كنص) ---
+def _lis_inj_last(data, add):
+    """يضيف add قبل آخر </body>؛ يقبل bytes أو str. إن لم يوجد </body> يرجّع data كما هي."""
+    if isinstance(data, bytes):
+        add = add.encode("utf-8") if isinstance(add, str) else add
+        head, sep, tail = data.rpartition(b"</body>")
+        return (head + add + b"</body>" + tail) if sep else data
+    add = add.decode("utf-8") if isinstance(add, bytes) else add
+    head, sep, tail = data.rpartition("</body>")
+    return (head + add + "</body>" + tail) if sep else data
+
 @app.after_request
 def _inject_sky_table_headers(resp):
     """عناوين كل الجداول بصفحات البرنامج (اللي ترث base.html): سمائي فاتح زاهي + نص أسود.
@@ -3030,7 +3042,7 @@ def print_visit_full_report(visit_id):
     if request.args.get("autoprint") == "1":
         _ap = ("<script>window.addEventListener('load',function(){setTimeout(function(){"
                "if(window.__lisPrinted)return;window.__lisPrinted=true;window.print();},700);});</script>")
-        html_content = html_content.replace("</body>", _ap + "</body>", 1) if "</body>" in html_content else html_content + _ap
+        html_content = _lis_inj_last(html_content, _ap) if "</body>" in html_content else html_content + _ap
     return html_content
 
 
@@ -5461,7 +5473,7 @@ def _v74_printable_html(html_content):
            '<button onclick="window.print()" style="background:#205072;color:#fff;border:0;border-radius:7px;padding:6px 14px;'
            'font:700 13px Tahoma;cursor:pointer;">🖨 طباعة / حفظ كـ PDF</button>'
            '<span style="color:#64748B;margin-inline-start:8px;">(بنافذة الطباعة اختر الوجهة: Save as PDF)</span></div>')
-    return html_content.replace("</body>", bar + "</body>", 1)
+    return _lis_inj_last(html_content, bar)
 
 
 def _serve_pdf_or_html(html_content, prefix):
@@ -7320,7 +7332,7 @@ def _inject_request_label_with_tubes(html, visit_id):
   n.addEventListener('input',function(){{ var c=Math.max(1,Math.min(50,parseInt(n.value,10)||1)); box.innerHTML=new Array(c+1).join(one); }});
 }})();</script>
 """
-    return html.replace("</body>", block + "</body>", 1)
+    return _lis_inj_last(html, block)
 
 
 def _v237_vb_autoprint(html, visit_id):
@@ -7369,7 +7381,7 @@ def _v237_vb_autoprint(html, visit_id):
     if request.args.get("autoprint") == "1":
         block += ("<script>window.addEventListener('load',function(){setTimeout(function(){"
                   "if(window.__lisPrinted)return;window.__lisPrinted=true;window.print();},900);});</script>")
-    return html.replace("</body>", block + "</body>", 1) if block else html
+    return _lis_inj_last(html, block) if block else html
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/samples")
@@ -18992,7 +19004,7 @@ try:
                            'text-decoration:none;border:1px solid #205072;box-shadow:0 3px 12px rgba(0,0,0,.2);">🏗 تجهيز Setup العميل</a>'
                            '<a href="/designer/config-pack" style="background:#fff;color:#205072;padding:9px 14px;border-radius:9px;'
                            'text-decoration:none;border:1px solid #205072;box-shadow:0 3px 12px rgba(0,0,0,.2);">📦 حزمة الإعدادات</a></div>')
-                    resp.set_data(body.replace("</body>", bar + "</body>", 1))
+                    resp.set_data(_lis_inj_last(body, bar))
         except Exception:
             pass
         return resp
@@ -19680,7 +19692,7 @@ def _pc_inject_search_buttons(resp):
                       "var ids=Object.keys(seen);if(ids.length===1){var f=document.createElement('a');f.href='#';f.textContent='🪟 فتح بطاقة المريض';"
                       "f.style.cssText='position:fixed;bottom:16px;left:16px;z-index:9999;background:#15803D;color:#fff;border-radius:10px;padding:10px 16px;font:700 14px Tahoma;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.3)';"
                       "f.onclick=function(e){e.preventDefault();window.open('/patient-card/'+ids[0],'lisCard','width=1180,height=820,resizable=yes,scrollbars=yes');};document.body.appendChild(f);}})();</script>")
-                resp.set_data(body.replace("</body>", js + "</body>", 1))
+                resp.set_data(_lis_inj_last(body, js))
     except Exception:
         pass
     return resp
@@ -19729,7 +19741,7 @@ def _v79_hide_retic_hct(resp):
             return resp
         data = resp.get_data()
         if b"</body>" in data and b"data-lis-hct-hidden" not in data:
-            resp.set_data(data.replace(b"</body>", _V79_HIDE_RETIC_HCT_JS.encode("utf-8") + b"</body>", 1))
+            resp.set_data(_lis_inj_last(data, _V79_HIDE_RETIC_HCT_JS.encode("utf-8")))
     except Exception:
         pass
     return resp
@@ -20101,11 +20113,11 @@ def _v187_enhance_html(html_content):
         else:
             html_content = css + html_content
         if foot:
-            html_content = html_content.replace("</body>", foot + "</body>", 1) if "</body>" in html_content else html_content + foot
+            html_content = _lis_inj_last(html_content, foot) if "</body>" in html_content else html_content + foot
         # v188: سبب «التلاصق بين شهادات الأطباء» بالـPDF: سكربت ضبط الترويسة (lis-docfit) كان يُحقن فقط بصفحات المتصفح (after_request)
         # ولا يصل لمولّد الـPDF، فتبقى الشهادات ملتصقة ببرنامج سجل المرضى. نحقنه هنا فيظهر الـPDF مطابقاً لمعاينة الـLIS.
         if ('class="doctors-row"' in html_content or 'class="lh ' in html_content) and "lis-docfit" not in html_content:
-            html_content = html_content.replace("</body>", _V93_DOCFIT + "</body>", 1) if "</body>" in html_content else html_content + _V93_DOCFIT
+            html_content = _lis_inj_last(html_content, _V93_DOCFIT) if "</body>" in html_content else html_content + _V93_DOCFIT
     except Exception:
         _v74_log_exc("v187 enhance html failed")
     return html_content
@@ -20319,7 +20331,7 @@ def _v86_live_calc(resp):
         cfg = {"hct": get_visit_hct(db, vid),
                "hctNormal": get_normal_hct(db, pt["gender"], pt["age"], pt["age_unit"]) if pt else None}
         js = _V86_LIVE_JS.replace("__CFG__", json.dumps(cfg))
-        resp.set_data(data.replace(b"</body>", js.encode("utf-8") + b"</body>", 1))
+        resp.set_data(_lis_inj_last(data, js.encode("utf-8")))
     except Exception:
         _v74_log_exc("v86 live calc inject failed")
     return resp
@@ -20351,9 +20363,9 @@ def _v92_qr_page_helpers(resp):
         if request.path.endswith("/print/portal-qr"):
             if b'id="lis-qr-bar"' in data or b"id='lis-qr-bar'" in data:
                 return resp
-            resp.set_data(data.replace(b"<body", b"<body", 1).replace(b"</body>", _V92_QR_BAR.encode("utf-8") + b"</body>", 1))
+            resp.set_data(_lis_inj_last(data, _V92_QR_BAR.encode("utf-8")))
         elif b"/print/portal-qr" in data and b"lis-v92-qrlinks" not in data:
-            resp.set_data(data.replace(b"</body>", _V92_QR_LINKS_JS.encode("utf-8") + b"</body>", 1))
+            resp.set_data(_lis_inj_last(data, _V92_QR_LINKS_JS.encode("utf-8")))
     except Exception:
         pass
     return resp
@@ -20755,7 +20767,7 @@ def _v91_inject(resp):
         if add:
             data = resp.get_data()
             if b"</body>" in data and (b"lisFwdBtn" not in data or add != _V91_CARD_BTN) and b"lis-v91-fwd" not in data:
-                resp.set_data(data.replace(b"</body>", add.encode("utf-8") + b"</body>", 1))
+                resp.set_data(_lis_inj_last(data, add.encode("utf-8")))
     except Exception:
         pass
     return resp
@@ -20860,7 +20872,7 @@ def _v93_docfit(resp):
             return resp
         data = resp.get_data()
         if (b'class="doctors-row"' in data or b'class="lh ' in data) and b"lis-docfit" not in data and b"</body>" in data:
-            resp.set_data(data.replace(b"</body>", _V93_DOCFIT.encode("utf-8") + b"</body>", 1))
+            resp.set_data(_lis_inj_last(data, _V93_DOCFIT.encode("utf-8")))
     except Exception:
         pass
     return resp
@@ -24912,7 +24924,7 @@ def _v96_settings_no_autofill(resp):
         data = resp.get_data()
         if b"v96-noautofill" in data or b"</body>" not in data:
             return resp
-        resp.set_data(data.replace(b"</body>", _V96_NOAUTOFILL_JS.encode("utf-8") + b"</body>", 1))
+        resp.set_data(_lis_inj_last(data, _V96_NOAUTOFILL_JS.encode("utf-8")))
     except Exception:
         pass
     return resp
