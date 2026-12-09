@@ -489,18 +489,18 @@ def _find_missing_visit_ids(db, cfg):
     return {by_token[t] for t in (res.get("missing") or []) if t in by_token}
 
 
-def sync_all_recent(db=None):
+def sync_all_recent(db=None, days=None):
     own = db is None
     db = db or database.get_db()
     try:
         cfg = get_cfg(db)
         if not is_configured(cfg):
             return 0
-        since = (datetime.now() - timedelta(days=RECENT_DAYS)).isoformat(timespec="seconds")
+        since = (datetime.now() - timedelta(days=(days or RECENT_DAYS))).isoformat(timespec="seconds")
         ids = [r["id"] for r in db.execute(
             "SELECT id FROM visits WHERE portal_token IS NOT NULL AND portal_token<>'' AND created_at>=?", (since,))]
         _prune_pdf_cache()
-        lost = _find_missing_visit_ids(db, cfg) if cfg.get("mode") != "local" else set()
+        lost = _find_missing_visit_ids(db, cfg) if (cfg.get("mode") != "local" and not days) else set()
         n = 0
         for vid in ids:
             ok, _ = sync_visit(db, vid, cfg, force=(vid in lost))
@@ -533,8 +533,15 @@ def revoke(db, visit_id):
 
 
 # ------------------------------------------------------------------ العامل الخلفي
+_full_req = [True]
+_last_full = [0.0]
+LIGHT_DAYS = 2            # v248: الدورة الاعتيادية تفحص آخر يومين فقط (كانت 31 يوماً كل 30 ث = حمل يبطّئ الطباعة)
+FULL_EVERY_SEC = 600
+
+
 def trigger():
     """يوقظ العامل فورًا (مثلاً بعد تسجيل زيارة) بدل انتظار الدورة التالية."""
+    _full_req[0] = True       # v248: بعد الحفظ فحص كامل (قد تكون الزيارة قديمة)
     _wake.set()
 
 
@@ -543,7 +550,13 @@ def _loop():
         _wake.wait(SYNC_INTERVAL_SEC)
         _wake.clear()
         try:
-            sync_all_recent()
+            _now = time.time()
+            if _full_req[0] or _now - _last_full[0] >= FULL_EVERY_SEC:
+                _full_req[0] = False
+                _last_full[0] = _now
+                sync_all_recent()
+            else:
+                sync_all_recent(days=LIGHT_DAYS)
         except Exception:  # noqa: BLE001 — العامل ما يوقف أبدًا
             pass
 

@@ -1951,6 +1951,14 @@ def drafts_push(db, force=False):
     return "مسودات: رُفع %d" % done if done else ""
 
 
+_MAIN_WAKE = threading.Event()
+
+
+def kick():
+    """v248: يوقظ دورة المزامنة الرئيسية فوراً (بعد حفظ/تعديل نتيجة)."""
+    _MAIN_WAKE.set()
+
+
 def _loop():
     time.sleep(20)
     while True:
@@ -2000,7 +2008,10 @@ def _loop():
                 db.close()
         except Exception:
             pass
-        time.sleep(INTERVAL)
+        _MAIN_WAKE.wait(INTERVAL)      # v248: يُوقَظ فوراً عند حفظ نتيجة (بدل نوم ثابت 30 ث)
+        if _MAIN_WAKE.is_set():
+            _MAIN_WAKE.clear()
+            time.sleep(1.5)            # تجميع عدة حفظات متتالية بدفعة واحدة
 
 
 # ------------------------------------------------------------------ v186: مزامنة صور الريكويست (الـLIS ↔ السحابة ↔ سجل المرضى بالحاسبات والموبايل)
@@ -2587,6 +2598,21 @@ def start():
     _started["v"] = True
     threading.Thread(target=_loop, name="ledger-sync", daemon=True).start()
     threading.Thread(target=_fast_loop, name="ledger-fast", daemon=True).start()   # v225
+    # v248: أي cloud_sync.trigger() (يُستدعى بعد كل حفظ نتيجة) يوقظ أيضاً دورة السجل فوراً — بدون تعديل مواضع الاستدعاء
+    try:
+        import cloud_sync as _cs
+        if not getattr(_cs, '_v248_wrapped', False):
+            _orig = _cs.trigger
+            def _trg(*a, **k):
+                try:
+                    _MAIN_WAKE.set()
+                except Exception:
+                    pass
+                return _orig(*a, **k)
+            _cs.trigger = _trg
+            _cs._v248_wrapped = True
+    except Exception:
+        pass
 
 
 _BADGE = ('<script id="lis-ledger-badge">(function(){try{if(window.top!==window.self||document.getElementById("lis-lg"))return;'

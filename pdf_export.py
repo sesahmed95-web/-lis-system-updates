@@ -66,6 +66,105 @@ def _cli_pdf(html_content: str, base_url: str, output_path: str) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---- v248: متصفح PDF دائم (خيط واحد يملك Playwright) بدل تشغيل متصفح جديد لكل ملف.
+# تشغيل Chrome/Edge لكل PDF كان يستهلك 2-5 ثوانٍ ومعالجاً كاملاً، ومع توليد PDF الأرشيف/واتساب/السجل بالخلفية
+# يتزاحم مع نافذة الطباعة فيحصل «صفنة». الآن المتصفح يبقى مفتوحاً 3 دقائق بعد آخر استعمال ثم يُغلق تلقائياً.
+# أي فشل ← يرجع تلقائياً للطريقة القديمة (متصفح لكل ملف) ثم لطريقة CLI، فلا تتعطل أي وظيفة.
+import queue
+import time
+
+_IDLE_SEC = 180
+_jobs = queue.Queue()
+_worker = {"t": None}
+_worker_lock = threading.Lock()
+_persist_disabled = {"v": False}
+
+
+def _launch(p):
+    for _ch in ("msedge", "chrome", None):
+        try:
+            return p.chromium.launch(channel=_ch) if _ch else p.chromium.launch()
+        except Exception:
+            continue
+    return None
+
+
+def _render(browser, html2, output_path):
+    ctx = browser.new_context()
+    try:
+        page = ctx.new_page()
+        page.set_content(html2, wait_until="load")
+        page.emulate_media(media="print")
+        page.pdf(path=output_path, format="A4", print_background=True,
+                 margin={"top": "10mm", "bottom": "10mm", "left": "8mm", "right": "8mm"})
+    finally:
+        try:
+            ctx.close()
+        except Exception:
+            pass
+
+
+def _worker_main():
+    from playwright.sync_api import sync_playwright
+    pw = None
+    browser = None
+    try:
+        while True:
+            try:
+                job = _jobs.get(timeout=_IDLE_SEC if browser else 3600)
+            except queue.Empty:
+                if browser is not None:                       # خمول: أغلق المتصفح لتحرير الذاكرة
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
+                    browser = None
+                    try:
+                        pw.stop()
+                    except Exception:
+                        pass
+                    pw = None
+                continue
+            html2, out, ev, res = job
+            try:
+                if pw is None:
+                    pw = sync_playwright().start()
+                if browser is None or not browser.is_connected():
+                    browser = _launch(pw)
+                    if browser is None:
+                        raise RuntimeError("No Edge/Chrome/Chromium browser found for PDF export")
+                _render(browser, html2, out)
+                res["ok"] = os.path.exists(out) and os.path.getsize(out) > 500
+            except Exception as e:  # noqa: BLE001
+                res["ok"] = False
+                res["err"] = e
+                try:
+                    if browser is not None:
+                        browser.close()
+                except Exception:
+                    pass
+                browser = None
+            finally:
+                ev.set()
+    except Exception:
+        _persist_disabled["v"] = True
+
+
+def _persistent_pdf(html2, output_path, timeout=120):
+    if _persist_disabled["v"]:
+        return False
+    with _worker_lock:
+        if _worker["t"] is None or not _worker["t"].is_alive():
+            t = threading.Thread(target=_worker_main, name="pdf-browser", daemon=True)
+            t.start()
+            _worker["t"] = t
+    ev, res = threading.Event(), {}
+    _jobs.put((html2, output_path, ev, res))
+    if not ev.wait(timeout):
+        return False
+    return bool(res.get("ok"))
+
+
 def html_to_pdf(html_content: str, base_url: str, output_path: str) -> None:
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     try:
@@ -75,15 +174,14 @@ def html_to_pdf(html_content: str, base_url: str, output_path: str) -> None:
 
     html2 = _inject_base(html_content, base_url)
     try:
+        if _persistent_pdf(html2, output_path):
+            return
+    except Exception:
+        pass
+    try:
         with _playwright_lock:
             with sync_playwright() as p:
-                browser = None
-                for _ch in ("msedge", "chrome", None):
-                    try:
-                        browser = p.chromium.launch(channel=_ch) if _ch else p.chromium.launch()
-                        break
-                    except Exception:
-                        continue
+                browser = _launch(p)
                 if browser is None:
                     raise RuntimeError("No Edge/Chrome/Chromium browser found for PDF export")
                 try:
