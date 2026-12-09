@@ -966,6 +966,48 @@
     return go(0);
   }
 
+
+  // v245: تخمين ذكي لما يكتبه الموظف: بداية الاسم/الرمز بأي حالة أحرف وبأي نقاط (HB.ELECT ← Hb.Electrophoresis، hba1c، A1C ...).
+  // الترتيب: بداية رمز التحليل ← بداية اسمه ← احتواء (3 حروف فأكثر) ← خطأ إملائي بسيط. إن تعدّد المرشحون يُختار الأقرب ويظهر تنبيه بالبدائل.
+  let NV_REAL_KEYS = null;
+  function nvLev(a, b) {
+    const m = a.length, n = b.length; if (Math.abs(m - n) > 2) return 9;
+    let prev = []; for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+    return prev[n];
+  }
+  function nvFuzzyTest(tk) {
+    const k = nvNorm(tk); if (k.length < 3) return null;
+    if (!NV_REAL_KEYS) {
+      NV_REAL_KEYS = []; const codeKeys = {};
+      Object.keys(TEST_META).forEach(function (id) { const c = nvNorm(TEST_META[id].code); if (c) codeKeys[c] = 1; });
+      Object.keys(NV_TOKENS).forEach(function (key) { const id = NV_TOKENS[key]; if (id && String(id).indexOf('P:') !== 0) NV_REAL_KEYS.push({ key: key, id: String(id), isCode: !!codeKeys[key] }); });
+    }
+    const best = {};   // id -> أفضل {t: النوع, len}
+    function put(id, t, len) { const b = best[id]; if (!b || t < b.t || (t === b.t && len < b.len)) best[id] = { t: t, len: len }; }
+    NV_REAL_KEYS.forEach(function (e) {
+      if (e.key.indexOf(k) === 0) put(e.id, e.isCode ? 0 : 1, e.key.length);
+      else if (k.length >= 3 && e.key.indexOf(k) > 0) put(e.id, 2, e.key.length);
+    });
+    let ids = Object.keys(best);
+    if (!ids.length && k.length >= 4) {
+      const tol = k.length >= 7 ? 2 : 1;
+      NV_REAL_KEYS.forEach(function (e) {
+        if (e.key.length < k.length) return;
+        const d = nvLev(k, e.key.slice(0, k.length));
+        if (d <= tol) put(e.id, 3 + d, e.key.length);
+      });
+      ids = Object.keys(best);
+    }
+    if (!ids.length) return null;
+    ids.sort(function (a, b) { return best[a].t - best[b].t || best[a].len - best[b].len || (TEST_META[a].code || '').length - (TEST_META[b].code || '').length; });
+    const top = ids[0], same = ids.filter(function (x) { return x !== top && best[x].t === best[top].t; });
+    const nm = function (id) { return (TEST_META[id].code || TEST_META[id].name || id); };
+    let note = '«' + tk + '» فُهمت كـ ' + nm(top) + (best[top].t >= 3 ? ' (تصحيح إملائي)' : '');
+    if (same.length) note += ' ⚠ بدائل محتملة: ' + same.slice(0, 4).map(nm).join(' / ') + ' — اكتب حروفاً أكثر للتحديد';
+    return { id: top, note: note };
+  }
+
   function nvApplyTyped() {
     const inp = document.getElementById('typedTests');
     if (!inp) return;
@@ -981,6 +1023,8 @@
         if (ids.every(Boolean)) { ids.forEach(function (x, i) { addId(x, parts[i]); }); return; }
       }
       const sg = nvSegmentLoose(nvNorm(tk));
+      const fz = (sg.unknown.length || !sg.toks.length) ? nvFuzzyTest(tk) : null;
+      if (fz) { addId(fz.id, tk); nvNotes.unshift(fz.note); return; }
       if (sg.toks.length >= 2 || (sg.toks.length === 1 && !sg.unknown.length)) {
         sg.toks.forEach(function (k) { addId(NV_TOKENS[k], k.toUpperCase()); });
         nvNotes.unshift('«' + tk + '» فُهمت كـ ' + sg.toks.map(nvLabel).join(' + '));

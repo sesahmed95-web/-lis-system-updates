@@ -13045,7 +13045,7 @@ def _print_report_impl_v79(order_test_id):
         params_list=parameters,
         # v240: Comment بتقرير CBC مخفي افتراضياً؛ يظهر فقط إذا فُعِّل لهذا التقرير (أو ?show_comment=1)
         cbc_show_comment=_v243_cbc_comment_on(db, _v234_ed),   # v243: اختياري — مخفي افتراضياً ويظهر فقط عند تفعيله لهذا التقرير (v242 كان يخفيه إطلاقاً)
-        report_fmt_css="",
+        # v246: حُذف report_fmt_css="" — كان يحجب الدالة العامة report_fmt_css() (lab_fmt.py) فيكسر partials/fmt_style.html: TypeError 'str' object is not callable
         report_v242_html=_v242_payload(db, ot["test_definition_id"], parameters, params, units, _v234_ed),
         report_comment_cleared=("Comment" in (_v234_ed.get("values") or {}) and not str((_v234_ed.get("values") or {}).get("Comment") or "").strip()),
         # v242: تقرير CBC دائماً يلائم صفحة A4 واحدة تلقائياً (تصغير حتى الحد الأدنى results_autofit_min) سواء فيه Comment أو لا
@@ -20076,6 +20076,22 @@ def _v187_panel_defs():
     return out
 
 
+_V246_NO_TABLE_LINE = r'''<script id="v246-noline">(function(){try{
+function z(e){if(e&&e.style){e.style.setProperty('border-bottom','0','important');e.style.setProperty('box-shadow','none','important');}}
+document.querySelectorAll('table').forEach(function(t){
+  var h=(t.textContent||'');
+  if(!/Investigation/i.test(h)||!/Reference/i.test(h)||!/Result/i.test(h))return;
+  z(t);
+  t.querySelectorAll('tfoot,tfoot td,tfoot th').forEach(z);
+  var rows=t.querySelectorAll('tr');var last=rows[rows.length-1];
+  if(last){z(last);last.querySelectorAll('td,th').forEach(z);}
+  var tb=t.querySelectorAll('tbody');if(tb.length){z(tb[tb.length-1]);}
+  var n=t.nextElementSibling;
+  if(n&&(n.tagName==='HR'||(!(n.textContent||'').trim()&&n.getBoundingClientRect().height<=6))){n.style.setProperty('display','none','important');}
+});
+}catch(e){}})();</script>'''
+
+
 def _v187_enhance_html(html_content):
     """توحيد شكل التقرير بين الـLIS وسجل المرضى: خط موحّد لاسم التحليل/النتيجة + عنوان/هاتف المختبر بالأسفل إن لم يكن موجوداً.
     تعطيل: إعداد pdf_unify = 0 . الأحجام: pdf_font_name (14) و pdf_font_result (15)."""
@@ -20095,6 +20111,10 @@ def _v187_enhance_html(html_content):
         css = ('<style id="v187-unify">.rs-scope{--rs-name-size:%dpx !important;--rs-res-size:%dpx !important}'
                '.v187-foot{margin:16px 18px 0;padding-top:7px;border-top:1px dashed #94A3B8;font:12.5px Tahoma,Arial,sans-serif;'
                'text-align:center;color:#111;page-break-inside:avoid;direction:rtl}</style>' % (fn, fr))
+        _noline = ""
+        # v246: الخط الأسود الي يقفل جدول البارامترات (تحت آخر صف) يُزال؛ لإرجاعه: الإعداد report_table_bottom_line = 1. خط عنوان المختبر المنقّط يبقى.
+        if str(get_setting(db, "report_table_bottom_line", "0")) != "1":
+            _noline = _V246_NO_TABLE_LINE
         addr = (get_setting(db, "lab_address", "") or "").strip()
         phone = (get_setting(db, "lab_phone", "") or "").strip()
         email = (get_setting(db, "lab_email", "") or "").strip()
@@ -20114,6 +20134,8 @@ def _v187_enhance_html(html_content):
             html_content = css + html_content
         if foot:
             html_content = _lis_inj_last(html_content, foot) if "</body>" in html_content else html_content + foot
+        if _noline:
+            html_content = _lis_inj_last(html_content, _noline) if "</body>" in html_content else html_content + _noline
         # v188: سبب «التلاصق بين شهادات الأطباء» بالـPDF: سكربت ضبط الترويسة (lis-docfit) كان يُحقن فقط بصفحات المتصفح (after_request)
         # ولا يصل لمولّد الـPDF، فتبقى الشهادات ملتصقة ببرنامج سجل المرضى. نحقنه هنا فيظهر الـPDF مطابقاً لمعاينة الـLIS.
         if ('class="doctors-row"' in html_content or 'class="lh ' in html_content) and "lis-docfit" not in html_content:

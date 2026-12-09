@@ -356,7 +356,7 @@
   @media print { .preview-bar, .no-print { display: none; } }
 </style>
 {% block report_styles %}{{ shared.styles() }}{% endblock %}
-{% if report_fmt_css|default('') %}<style id="lis-v241-fmt">{{ report_fmt_css|safe }}</style>{% endif %}
+{% if report_fmt_css is string and report_fmt_css %}<style id="lis-v241-fmt">{{ report_fmt_css|safe }}</style>{% endif %}
 </head>
 <body>
 
