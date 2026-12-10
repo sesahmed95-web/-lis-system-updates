@@ -46,7 +46,7 @@
 {% set L = [] %}
 {% for lbl, key in left %}
   {% set val = params.get(key, '') %}
-  {% if key == 'NRBC' %}{% set un = ((units.get(key) or '/100 WBC') if val != '' else '') %}{% else %}{% set un = (units.get(key) or '%') %}{% endif %}
+  {% if key == 'NRBC' %}{% set un = (units.get(key) or '/100 WBC') %}{% else %}{% set un = (units.get(key) or '%') %}{% endif %}
   {% if (lbl|lower) not in _hid %}{% set _ = L.append({'label': lbl ~ ' :', 'val': val, 'unit': un, 'ex': false}) %}{% endif %}
 {% endfor %}
 {% if not fr %}{% for lbl, key in left_extra %}{% if params.get(key) and (lbl|lower) not in _hid %}{% set _ = L.append({'label': lbl ~ ' :', 'val': params.get(key), 'unit': (units.get(key) or '%'), 'ex': false}) %}{% endif %}{% endfor %}{% endif %}
@@ -69,7 +69,7 @@
 {% set R = [] %}
 {% for lbl, key, un in rdef %}
   {% set val = params.get(key, '') %}
-  {% if (lbl|replace(':','')|trim|lower) not in _hid and not (key == "Coomb's test" and val in ('', None)) %}{% set _ = R.append({'label': lbl, 'val': val, 'unit': (un if (val != '' or (fr and key != 'NRBC' and key != "Coomb's test")) else ''), 'ex': false}) %}{% endif %}
+  {% if (lbl|replace(':','')|trim|lower) not in _hid and not (key == "Coomb's test" and val in ('', None)) %}{% set _ = R.append({'label': lbl, 'val': val, 'unit': (un if (val != '' or key == 'NRBC' or (fr and key != "Coomb's test")) else ''), 'ex': false}) %}{% endif %}
 {% endfor %}
 {# --- باراميترات مضافة: الاسم|الوحدة|L أو R --- #}
 {% for it in (o.get('extra') or []) %}

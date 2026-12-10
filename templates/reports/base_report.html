@@ -517,6 +517,26 @@
             .lh-h5 .h5-doc .doc-eng { color: var(--h5-de); font-style: italic; direction: ltr; }
             .lh-h5 .h5-rule { border-top: 4px solid var(--h5-line); border-bottom: 1px solid var(--h5-line); height: 3px; margin-top: 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           </style>
+          {% if _hs == 'h5' and (report_header_compact|default('1')) != '0' %}<style id="lis-v252-compact">
+            .lh-h5 { margin-bottom: 2px; }
+            .lh-h5 .h5-top { justify-content: center; position: relative; min-height: 56px; gap: 0; }
+            .lh-h5 .h5-logo, .lh-h5 .h5-accred { position: absolute; top: 0; left: 0; }
+            .lh-h5 .h5-top.logo-right .h5-logo, .lh-h5 .h5-top.logo-right .h5-accred { left: auto; right: 0; }
+            .lh-h5 .h5-logo img { width: 56px !important; }
+            .lh-h5 .h5-accred img { height: 52px !important; }
+            .lh-h5 .h5-mid { flex: 0 1 auto; display: table; margin: 0 auto; padding: 4px 6px 2px; white-space: nowrap; border-bottom: 3px double var(--h5-name); }
+            .lh-h5 .h5-name, .lh-h5 .h5-sub { display: inline; border: 0; padding: 0; margin: 0; line-height: 1.15; vertical-align: baseline;
+                font-family: 'Sakkal Majalla','Traditional Arabic','Arabic Typesetting','Segoe UI',Tahoma,serif; font-weight: 700; }
+            .lh-h5 .h5-name { font-size: 30px; }
+            .lh-h5 .h5-sub { font-size: 24px; margin-inline-start: 10px; }
+            .lh-h5 .h5-band { display: none !important; }
+            .lh-h5 .h5-docs { margin-top: 4px; padding-top: 3px; }
+            .lh-h5 .h5-doc { line-height: 1.2; padding: 0 3px; }
+            .lh-h5 .h5-doc:not([style]) { font-size: 11px; }
+            .lh-h5 .h5-rule { margin-top: 4px; }
+            .patient-info-v2 { margin: 3px 0 4px 0 !important; font-size: 12.5px !important; line-height: 1.2 !important; }
+            .patient-info-v2 .info-row { padding: 1px 0 !important; margin-top: 0 !important; line-height: 1.2 !important; grid-template-columns: 92px 10px 1fr !important; }
+          </style>{% endif %}
           {% macro lh_doc(doc) %}<div class="lh-doc"{% if doc['font_size'] %} style="font-size:{{ doc['font_size'] }}px;"{% endif %}>
             <div class="doc-title">{{ doc['title'] or 'الدكتور' }}</div><div class="doc-name">{{ (doc['name']|trim)[2:]|trim if (doc['name']|trim).startswith('د.') else doc['name'] }}</div>
             {% if doc['degree_ar'] %}<div class="doc-degree">{{ doc['degree_ar']|replace('\n', '<br>')|safe }}</div>{% endif %}
@@ -552,7 +572,7 @@
                 <div class="doc-title">{{ doc['title'] or 'الدكتور' }}</div>
                 <div class="doc-name">{{ (doc['name']|trim)[2:]|trim if (doc['name']|trim).startswith('د.') else doc['name'] }}</div>
                 {% if doc['degree_ar'] %}{% for _ln in doc['degree_ar'].split('\n') %}<div class="doc-degree">{{ _ln }}</div>{% endfor %}{% endif %}
-                {% if doc['degree_en'] %}{% for _ln in doc['degree_en'].split('\n') %}<div class="doc-eng">{{ _ln }}</div>{% endfor %}{% endif %}
+                {% if doc['degree_en'] %}<div class="doc-eng">{{ doc['degree_en'].replace('\r','').split('\n')|map('trim')|select|join(', ') }}</div>{% endif %}
               </div>
               {% endfor %}
             </div>
@@ -829,9 +849,15 @@
         var base = parseFloat(getComputedStyle(col).fontSize) || 12, fs = base;
         col.style.fontSize = base + 'px';
         var guard = 0;
-        while (guard++ < 40 && fs > 8 && Array.prototype.some.call(col.children, function (c) { return c.scrollWidth > col.clientWidth - 6; })) {
+        var _w = function (c) { return c.scrollWidth > col.clientWidth - 6; };
+        while (guard++ < 40 && fs > 8 && Array.prototype.some.call(col.children, function (c) { return !c.classList.contains('doc-eng') && _w(c); })) {
           fs -= 0.5; col.style.fontSize = fs + 'px';
         }
+        /* v249: الشهادات الإنكليزية بسطر واحد: تصغَّر هي وحدها إن لزم دون المساس بخط بقية السطور */
+        Array.prototype.forEach.call(col.querySelectorAll('.doc-eng'), function (e) {
+          var ef = fs, g2 = 0; e.style.fontSize = ef + 'px';
+          while (g2++ < 40 && ef > 7 && _w(e)) { ef -= 0.5; e.style.fontSize = ef + 'px'; }
+        });
       });
     }
     window.addEventListener('load', fitH5Docs);

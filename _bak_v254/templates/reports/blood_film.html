@@ -1,0 +1,286 @@
+{% extends "reports/base_report.html" %}
+{% block report_body %}
+{% set rs = report_style('bf') %}
+{% if rs.id in ('boxed', 'framed') %}
+{# ===== ستايل جدول مؤطّر (حسب الصورة) — v31: يدعم hide / extra / shift / autofit + أدوات تعديل حيّة بالمعاينة ===== #}
+{% set fr = (rs.id == 'framed') %}
+{% set o = rs.opts %}
+{% set edit = (is_design_preview is defined and is_design_preview) and request.args.get('rs') %}
+{% set cv = lab_cbc_vals(ot) if o.show_cbc else {} %}
+{% set wbc = params.get('WBC count') or cv.get('wbc', '') %}
+{% set hb = params.get('Hb') or cv.get('hb', '') %}
+{% set plt = params.get('Platelet count') or cv.get('plt', '') %}
+{% set hct = params.get('HCT') or cv.get('hct', '') %}
+{# --- قوائم الإخفاء والإزاحة (الأسماء تُطابَق بدون نقطتين/مسافات وبحروف صغيرة) --- #}
+{% set _hid = [] %}
+{% for h in (o.get('hide') or []) %}{% set _ = _hid.append(h|replace(':','')|trim|lower) %}{% endfor %}
+{% set sm = {} %}
+{% for it in (o.get('shift') or []) %}{% set pp = it.split('|') %}{% set _ = sm.update({ (pp[:-1]|join('|')|replace(':','')|trim|lower): (pp[-1]|int(0)) }) %}{% endfor %}
+
+{% set rn = {} %}
+{% for it in (o.get('rename') or []) %}{% set pp = it.split('|') %}{% if pp|length > 1 %}{% set _ = rn.update({ (pp[0]|replace(':','')|trim|lower): pp[1:]|join('|') }) %}{% endif %}{% endfor %}
+
+{% macro un(u) -%}{%- set x = (u or '')|string|replace('^9','⁹')|replace('*9','⁹') -%}{%- if '⁹' in x -%}{{ x.split('⁹')[0] }}<sup>9</sup>{{ x.split('⁹')[1] }}{%- else -%}{{ x }}{%- endif -%}{%- endmacro %}
+{# --- وحدات خانات CBC الأربع: القيمة من CBC (ملء تلقائي) → وحدة CBC (حسب الجهاز)؛ القيمة اليدوية → وحدة باراميتر BF ثم الافتراضي من الستايل --- #}
+{% set _pw = params.get('WBC count') %}{% set _ph = params.get('Hb') %}{% set _pp = params.get('Platelet count') %}{% set _pc = params.get('HCT') %}
+{% set a_wbc = (cv.get('wbc', '') != '' and (_pw in ('', None) or _pw|string == cv.get('wbc')|string)) %}
+{% set a_hb = (cv.get('hb', '') != '' and (_ph in ('', None) or _ph|string == cv.get('hb')|string)) %}
+{% set a_plt = (cv.get('plt', '') != '' and (_pp in ('', None) or _pp|string == cv.get('plt')|string)) %}
+{% set a_hct = (cv.get('hct', '') != '' and (_pc in ('', None) or _pc|string == cv.get('hct')|string)) %}
+{% set u_wbc = ((cv.get('wbc_u') or units.get('WBC count') or o.get('unit_wbc') or 'X 10⁹/L') if a_wbc else (units.get('WBC count') or o.get('unit_wbc') or 'X 10⁹/L')) %}
+{% set u_hb = ((cv.get('hb_u') or units.get('Hb') or o.get('unit_hb') or 'g/dl') if a_hb else (units.get('Hb') or o.get('unit_hb') or 'g/dl')) %}
+{% set u_plt = ((cv.get('plt_u') or units.get('Platelet count') or o.get('unit_plt') or 'X 10⁹/L') if a_plt else (units.get('Platelet count') or o.get('unit_plt') or 'X 10⁹/L')) %}
+{% set u_hct = ((cv.get('hct_u') or units.get('HCT') or o.get('unit_hct') or '%') if a_hct else (units.get('HCT') or o.get('unit_hct') or '%')) %}
+
+{% macro labtd(label, sm, edit, ex=false, cls='l', style='', cs=1, rn={}) -%}
+{%- set nm = label|replace(':','')|trim -%}
+{%- set px = sm.get(nm|lower, 0) -%}
+{%- set shown = ((rn[nm|lower] ~ (' :' if ':' in label else '')) if (nm|lower) in rn else label) -%}
+<td class="{{ cls }}"{% if cs > 1 %} colspan="{{ cs }}"{% endif %} data-nm="{{ nm }}" style="{{ style }}{% if px %};text-indent:{{ px }}px{% endif %}">{{ shown }}{% if edit %}<span class="rs-t rs-np"><button type="button" data-rs="rename" data-row="{{ nm }}" data-cur="{{ shown|replace(':','')|trim }}" title="تعديل اسم الباراميتر">&#9998;</button>{% if ex %}<button type="button" data-rs="movex" data-row="{{ nm }}" title="تغيير موقع الباراميتر">&#8597;</button>{% endif %}<button type="button" data-rs="shift" data-row="{{ nm }}" data-dx="-8" title="&#1573;&#1586;&#1575;&#1581;&#1577; &#1610;&#1587;&#1575;&#1585;">&#9664;</button><button type="button" data-rs="shift" data-row="{{ nm }}" data-dx="8" title="&#1573;&#1586;&#1575;&#1581;&#1577; &#1610;&#1605;&#1610;&#1606;">&#9654;</button>{% if ex %}<button type="button" data-rs="rmextra" data-row="{{ nm }}" title="&#1581;&#1584;&#1601; &#1575;&#1604;&#1576;&#1575;&#1585;&#1575;&#1605;&#1610;&#1578;&#1585;">&#128465;</button>{% else %}<button type="button" data-rs="hide" data-row="{{ nm }}" title="&#1581;&#1584;&#1601; &#1607;&#1584;&#1575; &#1575;&#1604;&#1589;&#1601;">&#10005;</button>{% endif %}</span>{% endif %}</td>
+{%- endmacro %}
+
+{# --- الأعمدة الافتراضية --- #}
+{% set left = [('Neutrophils', 'Neutrophils'), ('Lymphocytes', 'Lymphocytes'), ('Monocytes', 'Monocytes'), ('Eosinophils', 'Eosinophils'), ('Basophils', 'Basophils')] %}
+{% if fr %}{% set left = left + [('Reactive lymphocytes' if params.get('Reactive lymphocytes') else 'Atypical lymphocytes', 'Reactive lymphocytes' if params.get('Reactive lymphocytes') else 'Atypical lymphocytes')] %}{% endif %}
+{% set left_extra = [('Band', 'Band'), ('Metamyelocytes', 'Metamyelocytes'), ('Myelocytes', 'Myelocytes'), ('Promyelocytes', 'Promyelocytes'), ('Reactive lymphocytes', 'Reactive lymphocytes'), ('Atypical lymphocytes', 'Atypical lymphocytes'), ('Blast', 'Blast')] %}
+{% set L = [] %}
+{% for lbl, key in left %}
+  {% set val = params.get(key, '') %}
+  {% if key == 'NRBC' %}{% set un = ((units.get(key) or '/100 WBC') if val != '' else '') %}{% else %}{% set un = (units.get(key) or '%') %}{% endif %}
+  {% if (lbl|lower) not in _hid %}{% set _ = L.append({'label': lbl ~ ' :', 'val': val, 'unit': un, 'ex': false}) %}{% endif %}
+{% endfor %}
+{% if not fr %}{% for lbl, key in left_extra %}{% if params.get(key) and (lbl|lower) not in _hid %}{% set _ = L.append({'label': lbl ~ ' :', 'val': params.get(key), 'unit': (units.get(key) or '%'), 'ex': false}) %}{% endif %}{% endfor %}{% endif %}
+
+{% if fr %}
+{# المؤطّر المرن: العمود الأيمن = Band / Metamyelocytes / Myelocytes / Promyelocytes / NRBCs / Blast (+ Coomb's لو أُرجع)، والريتك + Corrected أسفل Conclusion #}
+{% set rdef = [('Band :', 'Band', units.get('Band') or '%'),
+               ('Metamyelocytes :', 'Metamyelocytes', units.get('Metamyelocytes') or '%'),
+               ('Myelocytes :', 'Myelocytes', units.get('Myelocytes') or '%'),
+               ('Promyelocytes :', 'Promyelocytes', units.get('Promyelocytes') or '%'),
+               ('NRBCs :', 'NRBC', units.get('NRBC') or '/100 WBC'),
+               ('Blast :', 'Blast', units.get('Blast') or '%'),
+               ("Coomb's test :", "Coomb's test", '')] %}
+{% else %}
+{% set rdef = [("Retic count :", 'Reticulocyte count', units.get('Reticulocyte count') or '%'),
+               ("Corrected retic count:", 'Corrected Retic count', units.get('Corrected Retic count') or '%'),
+               ("Coomb's test :", "Coomb's test", ''),
+               ("NRBCs:", 'NRBC', units.get('NRBC') or '/100 WBC')] %}
+{% endif %}
+{% set R = [] %}
+{% for lbl, key, un in rdef %}
+  {% set val = params.get(key, '') %}
+  {% if (lbl|replace(':','')|trim|lower) not in _hid and not (key == "Coomb's test" and val in ('', None)) %}{% set _ = R.append({'label': lbl, 'val': val, 'unit': (un if (val != '' or (fr and key != 'NRBC' and key != "Coomb's test")) else ''), 'ex': false}) %}{% endif %}
+{% endfor %}
+{# --- باراميترات مضافة: الاسم|الوحدة|L أو R --- #}
+{% for it in (o.get('extra') or []) %}
+  {% set pp = it.split('|') %}
+  {% set nm = pp[0] %}
+  {% if (nm|replace(':','')|trim|lower) not in _hid %}
+    {% set item = {'label': nm ~ ' :', 'val': params.get(nm, ''), 'unit': (pp[1] if pp|length > 1 else ''), 'ex': true} %}
+    {% set tgt = R if (pp|length > 2 and pp[2] == 'R') else L %}
+    {% set anc = ((pp[3] if pp|length > 3 else '')|replace(':','')|trim|lower) %}
+    {% set ns = namespace(at=-1) %}
+    {% if anc == '__top__' %}{% set ns.at = 0 %}
+    {% elif anc %}{% for q in tgt %}{% if (q.label|replace(':','')|trim|lower) == anc and ns.at < 0 %}{% set ns.at = loop.index %}{% endif %}{% endfor %}{% endif %}
+    {% if ns.at >= 0 %}{% set _ = tgt.insert(ns.at, item) %}{% else %}{% set _ = tgt.append(item) %}{% endif %}
+  {% endif %}
+{% endfor %}
+{% set nrows = [L|length, R|length]|max %}
+<style>
+  .bf-box { width:100%; border-collapse:collapse; direction:ltr; font-size:{{ result_value_font_size|default(16) }}px; color:#111; }
+  .bf-box td { border:1.5px solid {{ o.border }}; padding:6px 9px; vertical-align:middle; }
+  .bf-box td.l { font-weight:700; background:{{ o.label_bg }}; white-space:nowrap; }
+  .bf-box td.v { text-align:center; }
+  .bf-box td.u { text-align:center; font-weight:700; width:11%; }
+  .bf-box td.sec { font-weight:700; background:{{ o.label_bg }}; text-decoration:underline; font-family:"Times New Roman", serif; }
+  .bf-box td.cap { font-weight:700; background:{{ o.label_bg }}; width:14%; }
+  .bf-box tr.concl td { background:{{ o.concl_bg }}; font-weight:700; }
+  .bf-box .rich-note { display:block; }
+  .rs-t { display:inline-block; margin-left:6px; text-indent:0; white-space:nowrap; opacity:.8; }
+  td:hover > .rs-t { opacity:1; }
+  .rs-t button { font-size:10px; line-height:1; padding:1px 3px; margin:0 1px; border:1px solid #bbb; border-radius:3px; background:#fff; cursor:pointer; }
+  .rs-bar { margin-top:12px; padding:10px 12px; border:1px dashed #94a3b8; border-radius:8px; background:#f8fafc; font-family:Tahoma, Arial, sans-serif; font-size:13px; line-height:2; direction:rtl; text-align:right; box-sizing:border-box; overflow:hidden; }
+  .rs-chip { display:inline-block; margin:0 4px; padding:0 8px; border:1px solid #cbd5e1; border-radius:12px; background:#fff; }
+  .rs-bar input, .rs-bar select, .rs-bar button { font-size:13px; padding:2px 6px; }
+  @media print { .rs-np { display:none !important; } }
+  /* v32: ستايل «مؤطّر» بنفس صورة المطلوب — خطوط جدول حقيقية (كان base_report يمسحها بقاعدة table.page-repeat-table td) + خط Arial + عناوين بالوسط */
+  table.bf-box.bf-fr, table.page-repeat-table table.bf-box.bf-fr { font-family:Arial, Helvetica, sans-serif; border-collapse:collapse; }
+  table.bf-box.bf-fr td, table.page-repeat-table table.bf-box.bf-fr td { border:1px solid {{ o.border }}; padding:4px 8px; line-height:1.35; }
+  table.bf-box.bf-fr td.l, table.bf-box.bf-fr td.cap { font-size:1em; }
+  table.bf-box.bf-fr td.sec, table.page-repeat-table table.bf-box.bf-fr td.sec { text-align:center; background:#fff; font-family:Arial, Helvetica, sans-serif; font-size:1em; }
+  table.bf-box.bf-fr td.u { font-weight:700; }
+  /* v221: كل خطوط تقرير BF بحجم واحد (الافتراضي 16 أو إعداد حجم النتيجة العام) */
+  /* v241: أحجام وخط Blood film الافتراضية حسب ملاحظات العميل — أسماء الباراميترات 16، النتائج والوحدات 14 بالوسط، عناوين الأقسام 18، نصوص RBC/WBC/Platelet/Conclusion 14، الخط Cambria.
+     تتغير لكل تقرير من «تعديل بيانات التقرير ← الأحجام والخط». (الأحجام السابقة كانت كلها بحجم واحد = result_value_font_size). */
+  table.bf-box, table.bf-box.bf-fr, table.page-repeat-table table.bf-box, table.page-repeat-table table.bf-box.bf-fr { font-family: Cambria, "Times New Roman", serif; }
+  table.bf-box.bf-fr td.sec, table.page-repeat-table table.bf-box.bf-fr td.sec { font-family: inherit; }
+  table.bf-box td, table.bf-box td *:not(sup):not(button):not(.rs-t):not(.rs-t *) { font-family: inherit; font-size:14px !important; }
+  table.bf-box td.l, table.bf-box td.cap, table.bf-box td.l *:not(sup):not(button):not(.rs-t):not(.rs-t *), table.bf-box td.cap *:not(sup):not(button):not(.rs-t):not(.rs-t *) { font-size:16px !important; }
+  table.bf-box td.sec, table.bf-box td.sec *:not(button):not(.rs-t):not(.rs-t *) { font-size:18px !important; }
+  table.bf-box td.v, table.bf-box td.u, table.bf-box td.v *:not(sup), table.bf-box td.u *:not(sup) { text-align:center !important; }
+  table.bf-box td.u { width:14%; white-space:nowrap; }
+  table.bf-box tr.concl td:not(.cap) { font-weight:400 !important; }   /* v242: Conclusion بنفس خط RBC/WBC/Platelet */
+  table.bf-box td sup { font-size:.7em !important; }
+</style>
+<table class="bf-box{{ ' bf-fr' if fr else '' }}">
+  <tr data-grp="cbc">
+    {% if 'wbc count' not in _hid %}{{ labtd('WBC Count:', sm, edit, false, 'l', 'width:23%', rn=rn) }}<td class="v" style="width:15%">{{ wbc }}</td><td class="u">{{ un(u_wbc) }}</td>
+    {% else %}<td class="l" style="width:23%"></td><td class="v" style="width:15%"></td><td class="u"></td>{% endif %}
+    {% if 'hb' not in _hid %}{{ labtd('Hb:', sm, edit, false, 'l', 'width:22%', rn=rn) }}<td class="v" style="width:13%">{{ hb }}</td><td class="u">{{ un(u_hb) }}</td>
+    {% else %}<td class="l" style="width:22%"></td><td class="v" style="width:13%"></td><td class="u"></td>{% endif %}
+  </tr>
+  <tr data-grp="cbc">
+    {% if 'platelet count' not in _hid %}{{ labtd('Platelet count:', sm, edit, rn=rn) }}<td class="v">{{ plt }}</td><td class="u">{{ un(u_plt) }}</td>
+    {% else %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}
+    {% if 'hct' not in _hid %}{{ labtd('HCT:', sm, edit, rn=rn) }}<td class="v">{{ hct }}</td><td class="u">{{ un(u_hct) }}</td>
+    {% else %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}
+  </tr>
+  {% if 'differential leucocyte count' not in _hid and 'differential wbcs count' not in _hid %}<tr data-grp="diff">{{ labtd('Differential WBCs Count:', sm, edit, false, 'sec', '', 6, rn=rn) }}</tr>{% endif %}
+  {% for i in range(nrows) %}
+  <tr data-grp="diff">
+    {% if i < L|length %}{{ labtd(L[i].label, sm, edit, L[i].ex, rn=rn) }}<td class="v">{{ L[i].val }}</td><td class="u">{{ un(L[i].unit) }}</td>
+    {% else %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}
+    {% if i < R|length %}{{ labtd(R[i].label, sm, edit, R[i].ex, rn=rn) }}<td class="v">{{ R[i].val }}</td><td class="u">{{ un(R[i].unit) }}</td>
+    {% else %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}
+  </tr>
+  {% endfor %}
+  {% if fr and 'blood film morphology' not in _hid %}<tr data-grp="morph">{{ labtd('Blood film morphology', sm, edit, false, 'sec', '', 6, rn=rn) }}</tr>{% endif %}
+  {% if 'rbc' not in _hid %}<tr data-grp="morph">{{ labtd('RBC:', sm, edit, false, 'cap', '', 1, rn=rn) }}<td colspan="5">{{ rich_note(order_test_id, 'RBC_desc', params.get('RBC_desc', ''), style='flex:1') }}</td></tr>{% endif %}
+  {% if 'wbc' not in _hid %}<tr data-grp="morph">{{ labtd('WBC:', sm, edit, false, 'cap', '', 1, rn=rn) }}<td colspan="5">{{ rich_note(order_test_id, 'WBC_desc', params.get('WBC_desc', ''), style='flex:1') }}</td></tr>{% endif %}
+  {% if 'platelet' not in _hid %}<tr data-grp="morph">{{ labtd('Platelet:', sm, edit, false, 'cap', '', 1, rn=rn) }}<td colspan="5">{{ rich_note(order_test_id, 'Platelets_desc', params.get('Platelets_desc', ''), style='flex:1') }}</td></tr>{% endif %}
+  {% if 'conclusion' not in _hid %}<tr class="concl" data-grp="morph">{{ labtd('Conclusion:', sm, edit, false, 'cap', 'background:transparent', 1, rn=rn) }}<td colspan="5">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), conclusion=True, style='flex:1') }}</td></tr>{% endif %}
+  {% if fr %}
+  {# v33: Retic count + Corrected retic count أسفل Conclusion (تظهر بالتقرير فقط لو فيها قيمة، وبالمعاينة دائماً للتعديل) #}
+  {% set _rv = params.get('Reticulocyte count', '') %}{% set _cv = params.get('Corrected Retic count', '') %}
+  {% set _show_rt = ((_rv != '' or _cv != '') or edit) %}
+  {% set _hr = ('retic count' in _hid) %}{% set _hc = ('corrected retic count' in _hid) %}
+  {% if _show_rt and not (_hr and _hc) %}
+  <tr data-grp="retic">
+    {% if not _hr %}{{ labtd('Retic count :', sm, edit, false, 'l', '', 1, rn=rn) }}<td class="v">{{ _rv }}</td><td class="u">{{ units.get('Reticulocyte count') or '%' }}</td>{% else %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}
+    {% if not _hc %}{{ labtd('Corrected retic count:', sm, edit, false, 'l', '', 1, rn=rn) }}<td class="v">{{ _cv }}</td><td class="u">{{ units.get('Corrected Retic count') or '%' }}</td>{% else %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}
+  </tr>
+  {% endif %}
+  {% endif %}
+  {% if params.get('Other Notes') and 'other notes' not in _hid %}<tr><td class="cap">Other Notes:</td><td colspan="5" style="font-weight:700;">{{ rich_note(order_test_id, 'Other Notes', params.get('Other Notes', ''), style='flex:1') }}</td></tr>{% endif %}
+</table>
+
+{% if edit %}
+<details class="rs-np" style="margin-top:10px;font-family:Tahoma,Arial,sans-serif;direction:rtl;text-align:right;"><summary style="cursor:pointer;font-size:13px;color:#475569;">&#128736; أدوات تعديل الصفوف (حذف / إضافة / إزاحة)</summary>
+<div class="rs-bar rs-np" id="rs-bar" data-key="{{ rs.key }}">
+  <div><b>&#1589;&#1601;&#1608;&#1601; &#1605;&#1582;&#1601;&#1610;&#1577;:</b>
+    {% if o.get('hide') %}{% for h in o.hide %}<span class="rs-chip">{{ h }} <button type="button" data-rs="show" data-row="{{ h }}">&#1575;&#1587;&#1578;&#1585;&#1580;&#1575;&#1593;</button></span>{% endfor %}{% else %}&#1604;&#1575; &#1610;&#1608;&#1580;&#1583;{% endif %}
+  </div>
+  <div>&#10133; &#1573;&#1590;&#1575;&#1601;&#1577; &#1576;&#1575;&#1585;&#1575;&#1605;&#1610;&#1578;&#1585; &#1580;&#1583;&#1610;&#1583;:
+    <input id="rs-n" placeholder="&#1575;&#1604;&#1575;&#1587;&#1605; (&#1593;&#1585;&#1576;&#1610; &#1571;&#1608; &#1573;&#1606;&#1603;&#1604;&#1610;&#1586;&#1610;)" size="22">
+    <input id="rs-u" placeholder="&#1575;&#1604;&#1608;&#1581;&#1583;&#1577;" size="7">
+    <select id="rs-s" title="موقع الباراميتر الجديد">
+      <option value="L|__top__">الأيسر ← بالأعلى</option>
+      {% for q in L %}<option value="L|{{ q.label|replace(':','')|trim }}"{% if loop.last %} selected{% endif %}>الأيسر ← بعد {{ q.label|replace(':','')|trim }}</option>{% endfor %}
+      <option value="R|__top__">الأيمن ← بالأعلى</option>
+      {% for q in R %}<option value="R|{{ q.label|replace(':','')|trim }}">الأيمن ← بعد {{ q.label|replace(':','')|trim }}</option>{% endfor %}
+    </select>
+    <button type="button" id="rs-add">&#1573;&#1590;&#1575;&#1601;&#1577;</button>
+  </div>
+  <div style="color:#64748b;font-size:12px">&#1575;&#1604;&#1576;&#1575;&#1585;&#1575;&#1605;&#1610;&#1578;&#1585; &#1575;&#1604;&#1605;&#1590;&#1575;&#1601; &#1610;&#1615;&#1606;&#1588;&#1571; &#1578;&#1604;&#1602;&#1575;&#1574;&#1610;&#1575;&#1611; &#1576;&#1578;&#1581;&#1604;&#1610;&#1604; Blood film &#1604;&#1573;&#1583;&#1582;&#1575;&#1604; &#1602;&#1610;&#1605;&#1578;&#1607;. &#10005; &#1581;&#1584;&#1601; &#1575;&#1604;&#1589;&#1601; &#183; &#9664; &#9654; &#1573;&#1586;&#1575;&#1581;&#1577; &#1575;&#1604;&#1593;&#1606;&#1608;&#1575;&#1606; &#183; &#128465; &#1581;&#1584;&#1601; &#1576;&#1575;&#1585;&#1575;&#1605;&#1610;&#1578;&#1585; &#1605;&#1590;&#1575;&#1601;.</div>
+</div>
+</details>
+<script>
+(function () {
+  var bar = document.getElementById('rs-bar'); if (!bar) return;
+  var key = bar.getAttribute('data-key');
+  function post(url, d) {
+    var fd = new FormData(); fd.append('key', key);
+    for (var k in d) fd.append(k, d[k]);
+    return fetch(url, {method: 'POST', body: fd, credentials: 'same-origin'}).then(function () { location.reload(); });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-rs]'); if (!b) return;
+    var a = b.getAttribute('data-rs'), row = b.getAttribute('data-row');
+    if (a === 'hide') post('/management/report-styles/hide-row', {row: row});
+    else if (a === 'show') post('/management/report-styles/hide-row', {row: row, mode: 'show'});
+    else if (a === 'shift') post('/management/report-styles/shift-row', {row: row, dx: b.getAttribute('data-dx')});
+    else if (a === 'rename') { var nv = window.prompt('اسم جديد للباراميتر (اتركه فاضي لإرجاع الاسم الأصلي):', b.getAttribute('data-cur') || row); if (nv === null) return; post('/management/report-styles/rename-row', {row: row, new: nv.trim()}); }
+    else if (a === 'movex') { var d = document.querySelector('details.rs-np'); if (d) d.open = true; var inp = document.getElementById('rs-n'); inp.value = row; inp.focus(); inp.scrollIntoView({block: 'center'}); }
+    else if (a === 'rmextra') post('/management/report-styles/extra-row', {name: row, mode: 'remove'});
+  });
+  document.getElementById('rs-add').addEventListener('click', function () {
+    var n = document.getElementById('rs-n').value.trim(); if (!n) return;
+    var pos = document.getElementById('rs-s').value.split('|');
+    post('/management/report-styles/extra-row', {name: n, unit: document.getElementById('rs-u').value, side: pos[0], after: pos.slice(1).join('|')});
+  });
+})();
+</script>
+{% endif %}
+{% if o.get('autofit') %}
+<script>
+/* v31: يفعّل «ملاءمة A4» الموجودة بـ base_report (نفس حساباتها لهوامش A4) بدل حساب منفصل */
+window.addEventListener('load', function () {
+  setTimeout(function () { var b = document.getElementById('rsA4'); if (b && !b.classList.contains('on')) b.click(); }, 250);
+});
+</script>
+{% endif %}
+
+{% else %}
+<div class="report-heading">Blood film and Morphology</div>
+<table class="data-table" style="direction:ltr;">
+  <tr>
+    <td class="field-name">Neutrophils :</td><td class="pct-val">{{ params.get('Neutrophils', '') }}</td><td class="unit-val">{{ units.get('Neutrophils') or '%' }}</td>
+    <td class="field-name">Band :</td><td class="pct-val">{{ params.get('Band', '') }}</td><td class="unit-val">{{ units.get('Band') or '%' }}</td>
+  </tr>
+  <tr>
+    <td class="field-name">Lymphocytes:</td><td class="pct-val">{{ params.get('Lymphocytes', '') }}</td><td class="unit-val">{{ units.get('Lymphocytes') or '%' }}</td>
+    <td class="field-name">Metamyelocytes:</td><td class="pct-val">{{ params.get('Metamyelocytes', '') }}</td><td class="unit-val">{{ units.get('Metamyelocytes') or '%' }}</td>
+  </tr>
+  <tr>
+    <td class="field-name">Monocytes :</td><td class="pct-val">{{ params.get('Monocytes', '') }}</td><td class="unit-val">{{ units.get('Monocytes') or '%' }}</td>
+    <td class="field-name">Myelocytes:</td><td class="pct-val">{{ params.get('Myelocytes', '') }}</td><td class="unit-val">{{ units.get('Myelocytes') or '%' }}</td>
+  </tr>
+  <tr>
+    <td class="field-name">Eosinophils :</td><td class="pct-val">{{ params.get('Eosinophils', '') }}</td><td class="unit-val">{{ units.get('Eosinophils') or '%' }}</td>
+    <td class="field-name">Promyelocytes :</td><td class="pct-val">{{ params.get('Promyelocytes', '') }}</td><td class="unit-val">{{ units.get('Promyelocytes') or '%' }}</td>
+  </tr>
+  <tr>
+    <td class="field-name">Basophils :</td><td class="pct-val">{{ params.get('Basophils', '') }}</td><td class="unit-val">{{ units.get('Basophils') or '%' }}</td>
+    <td class="field-name">NRBC :</td><td class="pct-val">{{ params.get('NRBC', '') }}</td><td class="unit-val">{{ units.get('NRBC') or '/100 WBC' }}</td>
+  </tr>
+  <tr>
+    <td class="field-name">{% if params.get('Reactive lymphocytes') %}Reactive lymphocytes{% else %}Atypical lymphocytes{% endif %} :</td>
+    <td class="pct-val">{{ params.get('Reactive lymphocytes') or params.get('Atypical lymphocytes', '') }}</td>
+    <td class="unit-val">{{ units.get('Reactive lymphocytes') or units.get('Atypical lymphocytes') or '%' }}</td>
+    <td class="field-name">Blast :</td>
+    <td class="pct-val">
+      {% set blast_val = params.get('Blast', '') %}
+      {% if blast_val %}<span style="color:#D40000; font-weight:bold;">{{ blast_val }}</span>{% else %}{{ blast_val }}{% endif %}
+    </td>
+    <td class="unit-val">{{ units.get('Blast') or '%' }}</td>
+  </tr>
+</table>
+
+<div class="box-field" style="display:flex;gap:6px;"><b>RBC:</b>{{ rich_note(order_test_id, 'RBC_desc', params.get('RBC_desc', ''), style='flex:1') }}</div>
+<div class="box-field" style="display:flex;gap:6px;"><b>WBC:</b>{{ rich_note(order_test_id, 'WBC_desc', params.get('WBC_desc', ''), style='flex:1') }}</div>
+<div class="box-field" style="display:flex;gap:6px;"><b>Platelets:</b>{{ rich_note(order_test_id, 'Platelets_desc', params.get('Platelets_desc', ''), style='flex:1') }}</div>
+<div class="box-field" style="display:flex;gap:6px;"><b>Conclusion:</b>{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), conclusion=True, style='flex:1') }}</div>
+
+{#
+  المطلوب 7: إخفاء تلقائي فقط لـReticulocyte count/Corrected Retic count
+  إذا فاضيين (بدون قيمة) — يختفي السطر بالكامل (الاسم + الوحدة) بدون أي
+  أثر بالتقرير المطبوع. باقي باراميترات هذا التقرير (RBC/WBC/Platelets/
+  Conclusion وجدول الديفرنشل أعلاه) تبقى ظاهرة دائماً كما هي بدون أي تغيير
+  حتى لو فاضية، بناءً على طلب المستخدم صراحة.
+#}
+{% set retic = params.get('Reticulocyte count', '') %}
+{% set corrected_retic = params.get('Corrected Retic count', '') %}
+{% if retic or corrected_retic %}
+<table style="width:100%; margin-top:10px; direction:ltr; text-align:left;">
+  <tr>
+    {% if retic %}
+    <td style="width:{{ '50%' if corrected_retic else '100%' }};"><b class="editable-label">Reticulocyte count:</b> {{ retic }} {{ units.get('Reticulocyte count') or '%' }}</td>
+    {% endif %}
+    {% if corrected_retic %}
+    <td{% if not retic %} style="width:100%;"{% endif %}><b class="editable-label">Corrected Retic count:</b> {{ corrected_retic }} {{ units.get('Corrected Retic count') or '%' }}</td>
+    {% endif %}
+  </tr>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}

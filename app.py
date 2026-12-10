@@ -69,6 +69,46 @@ from database import (get_db, init_db, hash_password, get_setting, set_setting,
                        get_visit_prev_pref, set_visit_prev_pref, effective_prev_count,
                        peek_next_sample_no, resolve_visit_sample_no)
 from daily_counter import get_patient_number_of_day
+
+# v254: قائمة الاستثناء الافتراضية للطباعة المجمّعة = التحاليل التي تُطبع بورقة لكل تحليل
+# (CBC, BF, BF+Retic, Hb electrophoresis, Retic, Hb.H, Sickling, Fluid, BMA, BMP/BMB).
+# تُضاف فقط إذا لم يحدد المستخدم قائمة خاصة به في «تصميم التقارير» (merged_exclude فارغ).
+_V254_EXCL = ("cbc", "blood film", "bfretic", "retic", "electrophoresis", "hb.h", "hbh", "hb h ",
+              "sickl", "fluid", "bma", "bmb", "bmp", "bone marrow")
+_v254_orig_mek = merged_exclude_keywords
+
+
+def merged_exclude_keywords(cfg):   # noqa: F811
+    kws = list(_v254_orig_mek(cfg) or [])
+    try:
+        if not str((cfg or {}).get("merged_exclude") or "").strip():
+            for k in _V254_EXCL:
+                if k not in kws:
+                    kws.append(k)
+    except Exception:
+        pass
+    return kws
+
+
+def _v254_is_panel_test(db, code, name):
+    """True = التحليل يُطبع ضمن الورقة المجمّعة (ليس من المستثنين ولا له قالب مستقل)."""
+    code = code or ""
+    if code in REPORT_TEMPLATE_MAP and code != "COAG":
+        return False
+    hay = (code + " " + (name or "")).lower()
+    return not any(k in hay for k in merged_exclude_keywords(get_result_layout(db)))
+
+
+def _v254_panel_css():
+    return ("<style id='lis-v254-panel'>"
+            ".lis-pn254 .rs-scope .rs-bg-name,.lis-pn254 .rs-scope .rs-bg-lab,.lis-pn254 .rs-scope .rs-bg-rng,"
+            ".lis-pn254 .rs-scope .rs-bg-tier,.lis-pn254 .rs-scope .rs-bg-val,.lis-pn254 .rs-scope .rs-bg-val .rs-num,"
+            ".lis-pn254 .rs-scope .rs-a-table td.rs-a-first,.lis-pn254 .rs-scope .rs-a-table .rs-a-res,"
+            ".lis-pn254 .rs-scope .rs-a-table .rs-a-res .rs-num,.lis-pn254 .rs-scope .rs-r2-table .rs-r2-res,"
+            ".lis-pn254 .rs-scope .rs-r2-table .rs-r2-res .rs-num,.lis-pn254 .rs-scope .rs-r3-table .rs-r3-name,"
+            ".lis-pn254 .rs-scope .rs-r3-table .rs-r3-res,.lis-pn254 .rs-scope .rs-r3-table .rs-r3-res .rs-num,"
+            ".lis-pn254 .rs-scope .rs-bc-name,.lis-pn254 .rs-scope .rs-bc-vals .rs-num"
+            "{font-family:%s !important;font-size:%spx !important;}</style>")
 import accounts_search as acs
 import excel_export
 
@@ -11472,7 +11512,7 @@ def _print_combined_panel_core(visit_id):
             _panel_number_of = get_patient_number_of_day(db, _t0["id"])
         except Exception:  # noqa: BLE001 — ما نوقف الطباعة لو تعذّر حساب العدد
             _panel_number_of = ""
-    return render_template(
+    _v254_html = render_template(
         "reports/combined_panel.html",
         patient_name_en=_panel_name_en, sample_time=_panel_time, number_of=_panel_number_of,
         panel_groups=panel_groups, logo_url=logo_url, from_other_lab=from_other_lab, other_lab_visit_id=visit["id"],
@@ -11498,6 +11538,18 @@ def _print_combined_panel_core(visit_id):
         digital_stamps=get_digital_stamps(db),
         stamp_placements=_serialize_stamp_placements(get_stamp_placements(db, "visit", visit_id)),
     )
+    try:
+        _fam = (get_setting(db, "panel_font_family", "Cambria") or "Cambria").strip()
+        _fam = (_fam + ", Georgia, serif") if "," not in _fam else _fam
+        _fam = re.sub(r"[^A-Za-z0-9 ,'\"\-]", "", _fam)
+        _sz = int(float(get_setting(db, "panel_font_size", "14") or 14))
+        if _sz > 0 and "<body" in _v254_html:
+            _v254_html = re.sub(r"(<body\b[^>]*>)", lambda m: m.group(1) + '<div class="lis-pn254">', _v254_html, count=1)
+            _v254_html = _v254_html[:_v254_html.rindex("</body>")] + "</div>" + _v254_html[_v254_html.rindex("</body>"):]
+            _v254_html = _v254_html.replace("</head>", _v254_panel_css() % (_fam, _sz) + "</head>", 1)
+    except Exception:
+        pass
+    return _v254_html
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/combined-panel")
@@ -11524,7 +11576,7 @@ def print_combined_panel(visit_id):
             extra_ids.append(r)
         else:
             panel_ids.append(r)
-    if not extra_ids:
+    if not extra_ids or request.args.get("panelonly") == "1":
         return _print_combined_panel_core(visit_id)
     extra_ids.sort(key=lambda r: (department_priority_rank(r["dept"]), r["id"]))
     # v79: أزواج BF+RETIC (و SICKLE+HBPREP) تُطبع بتقرير واحد: نُبقي تحليلًا واحدًا من كل زوج (print_report يدمج الثاني معه).
@@ -12131,7 +12183,13 @@ def _v242_payload(db, tdid, parameters, params, units, ed):
     data = {"def": _V242_DEF_FMT, "fmt": fmt, "params": plist,
             "rows": {k: v for k, v in rows.items() if k in names}, "extra": _v242_clean_extra((ed or {}).get("extra"))}
     js = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
-    return Markup("<script>" + _V242_ENGINE_JS.replace("__V242_DATA__", js) + "</script>")
+    extra = ""
+    try:   # v247: الخط الأسود تحت آخر باراميتر يُزال بكل التقارير (معاينة + PDF + مدمج). v251: الخط يظهر افتراضياً (طلب العميل)؛ لإزالته: report_table_bottom_line = 0
+        if str(get_setting(db, "report_table_bottom_line", "1")) != "1":
+            extra = _V246_NO_TABLE_LINE
+    except Exception:
+        pass
+    return Markup("<script>" + _V242_ENGINE_JS.replace("__V242_DATA__", js) + "</script>" + extra)
 
 
 @app.route("/api/report-edit/<int:order_test_id>/type", methods=["DELETE"])
@@ -13852,6 +13910,18 @@ def _archive_single_test_pdf(db, order_test_id):
             pass
 
 
+def _v254_card_print_url(db, ot, order_test_id):
+    """v254: زر 🖨️ بالبطاقة: التحاليل العادية (كيمياء/سيرولوجي/هرمونات...) تُطبع بورقة مجمّعة واحدة
+    مع بقية نتائج الزيارة المكتملة؛ التحاليل المستثناة (CBC/BF/Retic/...) تبقى بورقة لكل تحليل.
+    ?single=1 بالطلب يفرض الطباعة المنفردة."""
+    try:
+        if request.args.get("single") != "1" and _v254_is_panel_test(db, ot["test_code"], ot["test_name"]):
+            return url_for("print_combined_panel", visit_id=ot["visit_id"], panelonly=1)
+    except Exception:
+        pass
+    return url_for("print_report", order_test_id=order_test_id)
+
+
 @app.route("/reports/print-and-save/<int:order_test_id>", methods=["POST"])
 @login_required
 def print_and_save_result(order_test_id):
@@ -13917,7 +13987,7 @@ def print_and_save_result(order_test_id):
     log_action("PrintAndSaveResult", "order_test", order_test_id,
                f"saved={int(saved_any)} archived={int(archived)}")
     return jsonify({"ok": True, "saved": saved_any, "archived": archived,
-                    "print_url": url_for("print_report", order_test_id=order_test_id)})
+                    "print_url": _v254_card_print_url(db, ot, order_test_id)})
 
 
 def _whatsapp_generate_and_queue_multi(db, visit_row, patient_id, patient_name, phone, items):
@@ -20076,20 +20146,56 @@ def _v187_panel_defs():
     return out
 
 
-_V246_NO_TABLE_LINE = r'''<script id="v246-noline">(function(){try{
-function z(e){if(e&&e.style){e.style.setProperty('border-bottom','0','important');e.style.setProperty('box-shadow','none','important');}}
-document.querySelectorAll('table').forEach(function(t){
-  var h=(t.textContent||'');
-  if(!/Investigation/i.test(h)||!/Reference/i.test(h)||!/Result/i.test(h))return;
-  z(t);
-  t.querySelectorAll('tfoot,tfoot td,tfoot th').forEach(z);
-  var rows=t.querySelectorAll('tr');var last=rows[rows.length-1];
-  if(last){z(last);last.querySelectorAll('td,th').forEach(z);}
-  var tb=t.querySelectorAll('tbody');if(tb.length){z(tb[tb.length-1]);}
-  var n=t.nextElementSibling;
-  if(n&&(n.tagName==='HR'||(!(n.textContent||'').trim()&&n.getBoundingClientRect().height<=6))){n.style.setProperty('display','none','important');}
-});
-}catch(e){}})();</script>'''
+_V246_NO_TABLE_LINE = r'''<script id="v247-noline">(function () {
+  try {
+    var RES = document.querySelectorAll('[id=rptResults]'); if (!RES.length) RES = [document.body];
+    function px(v) { v = parseFloat(v); return isNaN(v) ? 0 : v; }
+    function dark(c) {
+      var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(c || ''); if (!m) return false;
+      if (m[4] !== undefined && +m[4] === 0) return false; return (+m[1] + +m[2] + +m[3]) / 3 < 120;
+    }
+    function thick(cs, side) {
+      var st = cs.getPropertyValue('border-' + side + '-style');
+      return px(cs.getPropertyValue('border-' + side + '-width')) >= 1.5 && (st === 'solid' || st === 'double') && dark(cs.getPropertyValue('border-' + side + '-color'));
+    }
+    function kill(e, side) { e.style.setProperty('border-' + side, '0', 'important'); e.style.setProperty('box-shadow', 'none', 'important'); }
+    function hasBorder(e, side) { return px(getComputedStyle(e).getPropertyValue('border-' + side + '-width')) >= 0.5 && getComputedStyle(e).getPropertyValue('border-' + side + '-style') !== 'none'; }
+    function inLetterhead(e) { return !!e.closest('.lh,.letterhead,.doctors-row,.footer-address,.v187-foot,thead'); }
+    function hideLine(n) {
+      var cs = getComputedStyle(n), h = n.getBoundingClientRect().height;
+      if (n.tagName === 'HR') { n.style.setProperty('display', 'none', 'important'); return true; }
+      if (!(n.textContent || '').trim() && !n.querySelector('img,svg,canvas,input,table')) {
+        if (h <= 8 && (dark(cs.backgroundColor) || thick(cs, 'top') || thick(cs, 'bottom'))) { n.style.setProperty('display', 'none', 'important'); return true; }
+      }
+      return false;
+    }
+    Array.prototype.forEach.call(RES, function (root) {
+      Array.prototype.forEach.call(root.querySelectorAll('table'), function (t) {
+        if (inLetterhead(t) || t.closest('.bf-box') || t.classList.contains('bf-box')) return;
+        var rows = Array.prototype.filter.call(t.rows, function (r) { return r.getClientRects().length && (r.textContent || '').trim(); });
+        if (rows.length < 3) return;
+        var last = rows[rows.length - 1], cells = Array.prototype.slice.call(last.cells);
+        /* جدول مؤطَّر بحدود لكل الخلايا = تصميم؛ نلمس فقط الجداول المفتوحة (آخر صف بلا حدود جانبية/علوية) */
+        if (cells.some(function (c) { return hasBorder(c, 'top') && hasBorder(c, 'left'); })) return;
+        var cands = [t, last].concat(cells);
+        Array.prototype.forEach.call(t.querySelectorAll('tfoot,tfoot tr,tfoot td,tfoot th'), function (e) { cands.push(e); });
+        var tbs = t.tBodies; if (tbs && tbs.length) cands.push(tbs[tbs.length - 1]);
+        cands.forEach(function (e) { var cs = getComputedStyle(e); if (thick(cs, 'bottom')) kill(e, 'bottom'); if (e.matches('tfoot td,tfoot th,tfoot tr,tfoot') && thick(cs, 'top')) kill(e, 'top'); });
+        /* ما يلي الجدول مباشرة: hr أو div رفيع أسود */
+        var n = t.nextElementSibling, guard = 0;
+        while (n && guard++ < 3) { if (!hideLine(n)) { if (!(n.textContent || '').trim()) { n = n.nextElementSibling; continue; } break; } n = n.nextElementSibling; }
+        /* غلاف الجدول بحدّ سفلي سميك وهو آخر عنصر ظاهر */
+        var p = t.parentElement, d = 0;
+        while (p && p !== root && d++ < 3) {
+          var le = p.lastElementChild; while (le && /^(SCRIPT|STYLE)$/.test(le.tagName)) le = le.previousElementSibling;
+          if (le && (le === t || le.contains(t)) && thick(getComputedStyle(p), 'bottom')) kill(p, 'bottom');
+          p = p.parentElement;
+        }
+      });
+    });
+  } catch (e) { }
+})();
+</script>'''   # v247: يعمل على أي جدول (كان v246 يطابق فقط ترويسة Investigation/Reference فلا يمسّ جدول CBC: Test/result/units)
 
 
 def _v187_enhance_html(html_content):
@@ -20113,7 +20219,7 @@ def _v187_enhance_html(html_content):
                'text-align:center;color:#111;page-break-inside:avoid;direction:rtl}</style>' % (fn, fr))
         _noline = ""
         # v246: الخط الأسود الي يقفل جدول البارامترات (تحت آخر صف) يُزال؛ لإرجاعه: الإعداد report_table_bottom_line = 1. خط عنوان المختبر المنقّط يبقى.
-        if str(get_setting(db, "report_table_bottom_line", "0")) != "1":
+        if str(get_setting(db, "report_table_bottom_line", "1")) != "1":
             _noline = _V246_NO_TABLE_LINE
         addr = (get_setting(db, "lab_address", "") or "").strip()
         phone = (get_setting(db, "lab_phone", "") or "").strip()

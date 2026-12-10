@@ -851,18 +851,20 @@
       alp:['ALP','Alk','Alkaline'], ggt:'GGT', hb:['Hemoglobin','Hb'], hct:'PCV', plt:'Platelet', tg:'Triglyceride', chol:'Cholesterol', hdl:'HDL', ldl:'LDL', vldl:'VLDL' };
     const keys = Object.keys(NV_TOKENS);
     const real = function (k) { return NV_TOKENS[k] && String(NV_TOKENS[k]).indexOf('P:') !== 0; };
+    const NV_BAD = { tsb: /DIRECT/, tbil: /DIRECT/, bil: /DIRECT/, dbil: function (k) { return /INDIRECT/.test(k.replace(/BILIRUBINDIRECT/g, 'X')); } };   // v253 (BILIRUBIN+DIRECT يحوي INDIRECT صدفة)
+    const nvOk = function (a, k) { const b = NV_BAD[a]; if (!b) return true; return !(typeof b === 'function' ? b(k) : b.test(k)); };
     Object.keys(AL).forEach(function (a) {
       const ka = nvNorm(a); if (NV_TOKENS[ka]) return;
       const cands = [].concat(AL[a]).map(nvNorm).filter(Boolean);
       let id = null;
       for (let i = 0; i < cands.length && !id; i++) {            // 1) تطابق تام ثم بداية الرمز
-        const t = cands[i]; if (real(t)) { id = NV_TOKENS[t]; break; }
-        const hit = keys.filter(function (k) { return k.indexOf(t) === 0 && real(k); }).sort(function (x, y) { return x.length - y.length; })[0];
+        const t = cands[i]; if (real(t) && nvOk(a, t)) { id = NV_TOKENS[t]; break; }
+        const hit = keys.filter(function (k) { return k.indexOf(t) === 0 && real(k) && nvOk(a, k); }).sort(function (x, y) { return x.length - y.length; })[0];
         if (hit) id = NV_TOKENS[hit];
       }
       for (let i = 0; i < cands.length && !id; i++) {            // 2) احتواء الاسم (مثلاً «SGOT(AST)» أو «S.GOT»)
         const t = cands[i]; if (t.length < 3) continue;
-        const hit = keys.filter(function (k) { return k.indexOf(t) >= 0 && real(k); }).sort(function (x, y) { return x.length - y.length; })[0];
+        const hit = keys.filter(function (k) { return k.indexOf(t) >= 0 && real(k) && nvOk(a, k); }).sort(function (x, y) { return x.length - y.length; })[0];
         if (hit) id = NV_TOKENS[hit];
       }
       if (id) NV_TOKENS[ka] = id;
@@ -883,7 +885,7 @@
     for (let i = 0; i < alts.length; i++) { const id = NV_TOKENS[nvNorm(alts[i])]; if (id && String(id).indexOf('P:') !== 0) return id; }
     for (let i = 0; i < alts.length; i++) {
       const k = nvNorm(alts[i]); if (k.length < 3) continue;
-      const hit = keys.filter(function (x) { return x.indexOf(k) === 0 && String(NV_TOKENS[x]).indexOf('P:') !== 0; }).sort(function (a, b) { return a.length - b.length; })[0];
+      const hit = keys.filter(function (x) { return x.indexOf(k) === 0 && String(NV_TOKENS[x]).indexOf('P:') !== 0 && (!/DIRECT/.test(x) || /DIRECT/.test(k)); }).sort(function (a, b) { return a.length - b.length; })[0];   // v253: Bilirubin ≠ Direct/Indirect
       if (hit) return NV_TOKENS[hit];
     }
     return null;

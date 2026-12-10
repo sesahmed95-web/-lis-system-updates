@@ -1198,6 +1198,8 @@
   var diffBoxes = []; // { box, coreInputs:[], nrbcInput, atypicalInput, atypicalCheck, reactiveInput, reactiveCheck, sumEl }
 
   document.querySelectorAll(".rb-box").forEach(function (box) {
+    var _c100 = (box.getAttribute("data-code") || "").toUpperCase();   /* v252: شرط الـ100 فقط لهذه التحاليل */
+    if (["CBC", "BF", "BFRETIC"].indexOf(_c100) < 0) return;
     var coreInputs = [], nrbcInput = null, atypicalInput = null, reactiveInput = null;
     box.querySelectorAll("table tbody tr").forEach(function (tr) {
       var firstCell = tr.querySelector("td");
