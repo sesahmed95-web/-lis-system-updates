@@ -8919,6 +8919,15 @@ def culture_antibiotic_list(db):
 # v179: «د.» قبل اسم الطبيب بحقل Consultant — فقط إذا الاسم اسم طبيب فعلاً (ليس فارغاً/شرطة/«لا يوجد»، وليس مختبراً/مركزاً، والتحليل ليس وارداً من مختبر آخر)
 def _dr_label(name, center=""):
     n = re.sub(r"\s+", " ", str(name or "")).strip()
+    try:   # v262: المريض مُرسَل من مختبر آخر → اسم المختبر يُذكر بحقل Consultant (الافتراضي)
+        _c = re.sub(r"\s+", " ", str(center or "")).strip()
+        if getattr(g, "v241_show_ref_lab", False) and _c and _c.lower() != "walk-in":
+            if not n:
+                return _c
+            if n != _c and _c not in n and not re.search(r"(مختبر|مركز|عيادة|مستشفى|مجمع|صيدلية|lab\b|laborator|clinic|center|centre|hospital)", n, re.I):
+                return n + " / " + _c
+    except RuntimeError:
+        pass
     if not n:
         return n
     # v241: بصفحات التقارير المطبوعة اسم المختبر/المركز المُرسِل مخفي افتراضياً (اختياري لكل تقرير من «تعديل بيانات التقرير»)
@@ -8942,6 +8951,9 @@ def _dr_label(name, center=""):
     if re.match(r"^(د\s*[\.\/]|د\s|دكتور|الدكتور|الدكتورة|دكتورة|أ\.?\s?د|prof|dr\b)", n, re.I):
         return n
     if re.search(r"(مختبر|مركز|عيادة|مستشفى|مجمع|صيدلية|lab\b|laborator|clinic|center|centre|hospital)", n, re.I):
+        return n
+    # v262: رموز الحالة (OP/IP/ER...) ليست أسماء أطباء: تُطبع كما كُتبت بدون «Dr.» أو «د.»
+    if re.fullmatch(r"(op|opd|o\.p\.?|ip|i\.p\.?|er|icu|ccu|nicu|picu|emergency|outpatient|inpatient|ward|walk[\s-]?in|طوارئ|ردهة|ردهه|خارجي|داخلي|مقيم)\.?", low, re.I):
         return n
     return ("د. " if re.search(r"[\u0600-\u06FF]", n) else "Dr. ") + n
 
@@ -11563,6 +11575,11 @@ def _form_text_style(prefix):
 
 def _print_combined_panel_core(visit_id):
     db = get_db()
+    try:   # v262: اسم المختبر المرسل بحقل Consultant (افتراضي)
+        g.v241_show_ref_lab = (str(get_setting(db, "report_show_ref_lab", "1")) == "1")
+        g.v241_hide_ref_lab = not g.v241_show_ref_lab
+    except Exception:
+        pass
     visit = db.execute(
         "SELECT v.*, p.full_name as patient_name, p.age, p.age_unit, p.gender, "
         "d.full_name as referring_doctor_name, rc.name as referral_center_name "
@@ -12537,7 +12554,7 @@ def _v234_effective(db, order_test_id):
             "show_comment": _v234_comment_shown(db, ed),
             "fmt": _fmt242, "def_fmt": _V242_DEF_FMT, "type_has": bool(_tp242["fmt"] or _tp242["rows"]), "tdid": row["test_definition_id"],
             "extra": _v242_clean_extra(ed.get("extra")),
-            "show_ref_lab": str(ed.get("show_ref_lab") or get_setting(db, "report_show_ref_lab", "0")) == "1",
+            "show_ref_lab": str(ed.get("show_ref_lab") or get_setting(db, "report_show_ref_lab", "1")) == "1",
             "fields": {k: (ed[k] if isinstance(ed.get(k), str) else base.get(k, "")) for k in _V234_EDIT_FIELDS},
             "edited": {k: (k in ed and isinstance(ed.get(k), str)) for k in _V234_EDIT_FIELDS},
             "params": [{"name": n, "unit": x["unit"], "label": x["label"], "orig": x["orig"], "value": (ev[n] if n in ev else x["orig"]), "edited": n in ev,
@@ -12650,10 +12667,9 @@ def api_report_edit(order_test_id):
                 out["extra"] = old["extra"]
             _sl = j.get("show_ref_lab")
             if isinstance(_sl, bool):
-                if _sl:
-                    out["show_ref_lab"] = "1"
-            elif old.get("show_ref_lab") == "1":
-                out["show_ref_lab"] = "1"
+                out["show_ref_lab"] = "1" if _sl else "0"
+            elif old.get("show_ref_lab") in ("1", "0"):
+                out["show_ref_lab"] = old.get("show_ref_lab")
             sc = j.get("show_comment")
             if isinstance(sc, bool):
                 out["show_comment"] = "1" if sc else "0"
@@ -12762,7 +12778,7 @@ h+='</div>'});
 h+='<h4>➕ باراميترات مضافة لهذا التقرير</h4><div id="v242ex"></div><button type="button" id="v242add" style="background:#dcfce7;color:#166534;border:1px solid #16a34a">➕ إضافة باراميتر</button><div class="g" style="margin-top:8px">';
 var hasC=false;
 if(hasC){h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v234sc" style="width:auto"'+(d.show_comment?' checked':'')+'> إظهار حقل Comment في هذا التقرير المطبوع (الافتراضي: مخفي)</label></div>'}
-h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v241rl" style="width:auto"'+(d.show_ref_lab?' checked':'')+'> إظهار اسم المختبر المرسل بحقل Consultant (الافتراضي: مخفي)</label></div>';
+h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v241rl" style="width:auto"'+(d.show_ref_lab?' checked':'')+'> إظهار اسم المختبر المرسل بحقل Consultant (الافتراضي: يظهر)</label></div>';
 var FM=d.fmt||{};var FL=[['name','حجم أسماء الباراميترات'],['val','حجم النتائج'],['unit','حجم الوحدات'],['sec','حجم عناوين الأقسام'],['txt','حجم نصوص الوصف/Conclusion']];
 h+='</div><h4>\uD83D\uDD20 الأحجام ونوع الخط (لهذا التقرير فقط — اتركها فارغة للافتراضي)</h4><div class="g">';
 var DEF=d.def_fmt||{};FL.forEach(function(x){h+='<div><label>'+x[1]+' <span style="color:#94a3b8">(الافتراضي '+(DEF[x[0]]||'')+')</span></label><input type="number" min="6" max="40" data-fm="'+x[0]+'" placeholder="'+(DEF[x[0]]||'')+'" value="'+(FM[x[0]]||'')+'"></div>'});
@@ -12874,7 +12890,7 @@ def _print_report_impl_v79(order_test_id):
     try:   # v241: اسم المختبر المرسل بحقل Consultant مخفي افتراضياً — اختياري لكل تقرير
         _ed241 = _v234_load_edits(db, order_test_id) or {}
         g.v241_hide_ref_lab = True
-        g.v241_show_ref_lab = (str(_ed241.get("show_ref_lab") or get_setting(db, "report_show_ref_lab", "0")) == "1")
+        g.v241_show_ref_lab = (str(_ed241.get("show_ref_lab") or get_setting(db, "report_show_ref_lab", "1")) == "1")
         if g.v241_show_ref_lab:
             g.v241_hide_ref_lab = False
     except Exception:
