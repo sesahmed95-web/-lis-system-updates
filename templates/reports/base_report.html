@@ -519,21 +519,23 @@
           </style>
           {% if _hs == 'h5' and (report_header_compact|default('1')) != '0' %}<style id="lis-v252-compact">
             .lh-h5 { margin-bottom: 2px; }
-            .lh-h5 .h5-top { justify-content: center; position: relative; min-height: 56px; gap: 0; }
+            .lh-h5 .h5-top { justify-content: center; position: relative; min-height: 62px; gap: 0; }
             .lh-h5 .h5-logo, .lh-h5 .h5-accred { position: absolute; top: 0; left: 0; }
             .lh-h5 .h5-top.logo-right .h5-logo, .lh-h5 .h5-top.logo-right .h5-accred { left: auto; right: 0; }
-            .lh-h5 .h5-logo img { width: 56px !important; }
+            .lh-h5 .h5-logo img { width: 115px !important; } /* v261 */
             .lh-h5 .h5-accred img { height: 52px !important; }
             .lh-h5 .h5-mid { flex: 0 1 auto; display: table; margin: 0 auto; padding: 4px 6px 2px; white-space: nowrap; border-bottom: 3px double var(--h5-name); }
             .lh-h5 .h5-name, .lh-h5 .h5-sub { display: inline; border: 0; padding: 0; margin: 0; line-height: 1.15; vertical-align: baseline;
                 font-family: 'Sakkal Majalla','Traditional Arabic','Arabic Typesetting','Segoe UI',Tahoma,serif; font-weight: 700; }
             .lh-h5 .h5-name { font-size: 30px; }
-            .lh-h5 .h5-sub { font-size: 24px; margin-inline-start: 10px; }
+            .lh-h5 .h5-sub { font-size: 30px; margin-inline-start: 22px; } /* v262 */
             .lh-h5 .h5-band { display: none !important; }
             .lh-h5 .h5-docs { margin-top: 4px; padding-top: 3px; }
             .lh-h5 .h5-doc { line-height: 1.2; padding: 0 3px; }
             .lh-h5 .h5-doc:not([style]) { font-size: 11px; }
             .lh-h5 .h5-rule { margin-top: 4px; }
+            .lh-h5 .h5-top:not(.logo-right) ~ .h5-docs { margin-left: 123px; }
+            .lh-h5 .h5-top.logo-right ~ .h5-docs { margin-right: 123px; }
             .patient-info-v2 { margin: 3px 0 4px 0 !important; font-size: 12.5px !important; line-height: 1.2 !important; }
             .patient-info-v2 .info-row { padding: 1px 0 !important; margin-top: 0 !important; line-height: 1.2 !important; grid-template-columns: 92px 10px 1fr !important; }
           </style>{% endif %}
@@ -1136,14 +1138,35 @@ window.lisTabSpaces = function (back) {
     var css = '';
     Object.keys(rules).forEach(function (s) {
       var r = rules[s]; if (!r) return;
-      if (r.hide) { css += s + '{display:none !important}\n'; return; }
-      if (r.fs) css += s + ',' + s + ' *{font-size:' + r.fs + 'px !important}\n';
-      if (r.w) css += s + '{width:' + r.w + 'px !important;max-width:none !important;height:auto !important}\n';
+      if (r.hide) { css += s + ':not(#rtwx){display:none !important}\n'; return; }
+      if (r.fs) css += s + ':not(#rtwx),' + s + ':not(#rtwx) *:not(sup){font-size:' + r.fs + 'px !important}\n';  /* v255-rtw: :not(#rtwx) يرفع التخصّص فيغلب قواعد القالب */
+      if (r.w) css += s + ':not(#rtwx){width:' + r.w + 'px !important;max-width:none !important;height:auto !important}\n';
     });
     styleEl.textContent = css;
+    try { rtwInline(); } catch (e) {}
     try { if (window.lhFitAll) window.lhFitAll(); } catch (e) {}
   }
+  // v255-rtw: عناصر عليها font-size مضمّن !important (محرك الأحجام/الخط) نفرض عليها قيمة الأداة أيضًا، ونرجّع الأصل عند الإلغاء
+  function rtwInline() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rtw-o]'), function (e) {
+      var o = (e.getAttribute('data-rtw-o') || '').split('|'); e.style.removeProperty('font-size');
+      if (o[0]) e.style.setProperty('font-size', o[0], o[1] || ''); e.removeAttribute('data-rtw-o');
+    });
+    Object.keys(rules).forEach(function (s) {
+      var r = rules[s]; if (!r || !r.fs || r.hide) return; var els; try { els = document.querySelectorAll(s); } catch (x) { return; }
+      Array.prototype.forEach.call(els, function (el) {
+        var list = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
+        list.forEach(function (n) {
+          if (n.tagName === 'SUP' || (n.closest && n.closest('.rtw-ui'))) return;
+          if (n.style.getPropertyPriority('font-size') !== 'important') return;
+          if (!n.hasAttribute('data-rtw-o')) n.setAttribute('data-rtw-o', n.style.getPropertyValue('font-size') + '|' + n.style.getPropertyPriority('font-size'));
+          n.style.setProperty('font-size', r.fs + 'px', 'important');
+        });
+      });
+    });
+  }
   render();
+  window.addEventListener('load', function () { setTimeout(render, 300); });
   window.addEventListener('beforeprint', render);
 
   function isUi(el) { return !!(el && el.closest && el.closest('.rtw-ui')); }

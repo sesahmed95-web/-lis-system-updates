@@ -1056,7 +1056,7 @@
                   title="إدراج علامة تعجب عند موضع المؤشر">!</button>
               </div>
               {% endif %}
-              <textarea id="{{ fid }}" name="ot{{ ot['id'] }}_param_{{ p['id'] }}" dir="ltr" style="text-align:left; width:100%;"
+              <textarea id="{{ fid }}" name="ot{{ ot['id'] }}_param_{{ p['id'] }}" autocomplete="off" dir="ltr" style="text-align:left; width:100%;"
                         rows="1" class="lis-autoresize" data-param-name="{{ p['name'] }}" spellcheck="true"
                         >{{ existing['value_text'] if existing else '' }}</textarea>
               <label class="muted lis-spell-row" style="display:flex; align-items:center; gap:4px; font-size:11px; margin-top:3px;">
@@ -1073,7 +1073,7 @@
                 title="يعبّي القيمة الطبيعية القياسية — يبقى الحقل قابلاً للتعديل الكامل بعدها">✓ Normal</button>
               {% endif %}
               {% else %}
-              <input type="text" id="{{ fid }}" name="ot{{ ot['id'] }}_param_{{ p['id'] }}" dir="ltr" style="text-align:left;"
+              <input type="text" id="{{ fid }}" name="ot{{ ot['id'] }}_param_{{ p['id'] }}" autocomplete="off" dir="ltr" style="text-align:left;"
                      data-param-name="{{ p['name'] }}"
                      {% if p['name'] == 'Corrected Retic count' %}data-auto-filled="{{ '0' if existing else '1' }}"{% endif %}
                      value="{{ existing['value_numeric'] if existing and existing['value_numeric'] is not none else (existing['value_text'] if existing else '') }}"

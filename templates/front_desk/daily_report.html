@@ -210,7 +210,7 @@ function ask(){
 }
 function save(id,field,val,cb){
   var body={visit_id:id,field:field,value:val};
-  if(field!=='tests'){var g=ask();if(!g){cb(false);return;}body.gate_username=g.u;body.gate_password=g.p;}
+  /*v260-pw*/ body.gate_username='';body.gate_password='';
   fetch('/api/daily/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   .then(function(r){return r.json();}).then(function(j){
     if(!j.ok){if(field!=='tests')gate=null;alert(j.error||'فشل الحفظ');cb(false);}else cb(true,j.value);

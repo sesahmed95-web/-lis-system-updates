@@ -615,7 +615,7 @@ EXAM_SIGNATURE_TEST_CODES = {"BF", "BFRETIC", "RETIC", "FLUIDEXAM", "HBPREP", "S
 # CBC results are grouped on the printed report with a blank spacer row
 # between each group, matching the reference report layout.
 CBC_ROW_GROUPS = [
-    ["WBCs", "NE", "Ly", "MO", "BA", "EO", "NE#", "LY#", "MO#", "BA#", "EO#"],
+    ["WBCs", "NE", "Ly", "MO", "EO", "BA", "NE#", "LY#", "MO#", "EO#", "BA#"],
     ["RBC", "HGB", "HCT", "MCV", "MCH", "MCHC", "RDW", "RDW-SD"],
     ["PLT", "MPV"],
 ]
@@ -1316,6 +1316,37 @@ def department_priority_rank(department):
     return len(DEPARTMENT_PRIORITY_KEYWORDS)  # قسم غير معروف/غير مذكور أعلاه — يظهر بالأخير
 
 
+def _v257_in_grace(db, ot_ids):
+    """v257: مهلة تصحيح بدون كلمة مرور — فحص «مكتمل» (ليس Verified) آخر إدخال له قبل أقل من result_edit_grace_min دقيقة
+    (الافتراضي 120؛ صفر = تعطيل) يُعدَّل/يُحذف بدون بوابة كلمة المرور. بعدها تُطلب كلمة المرور. المعتمَد دائماً محمي."""
+    try:
+        mins = int(float(get_setting(db, "result_edit_grace_min", "120") or 0))
+        ids = [int(i) for i in ot_ids]
+        if mins <= 0 or not ids:
+            return False
+        now = datetime.now()
+        for oid in ids:
+            r = db.execute("SELECT ot.status AS st, MAX(re.entered_at) AS last FROM order_tests ot "
+                           "LEFT JOIN results re ON re.order_test_id=ot.id WHERE ot.id=?", (oid,)).fetchone()
+            if not r or r["st"] != "Completed" or not r["last"]:
+                return False
+            dt = datetime.fromisoformat(str(r["last"]).replace("Z", "")[:19].replace(" ", "T"))
+            if (now - dt).total_seconds() > mins * 60 or dt > now + timedelta(minutes=5):
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def _v260_pw_off(db):
+    """v260: كلمات السر معطّلة افتراضياً (طلب العميل): تعديل/حذف أي نتيجة أو مريض بلا كلمة مرور.
+    لتفعيل الحماية: الإعداد passwords_enforced = 1 (من الإعدادات أو /admin-protection)."""
+    try:
+        return str(get_setting(db, "passwords_enforced", "0") or "0").strip() != "1"
+    except Exception:
+        return True
+
+
 def _check_completed_result_gate(db, form):
     """المطلوب 2: تعديل نتيجة مكتملة (order_tests.status == 'Completed')
     محمي بكلمة مرور خاصة (نفس مبدأ ميزة "تحليل مجاني" -- إعداد منفصل
@@ -1331,6 +1362,8 @@ def _check_completed_result_gate(db, form):
     # (كلمة مرور مشتركة fee_waiver_gate_password_hash) حتى ما تنكسر أي
     # شاشة قديمة لسا تستخدم الحقل القديم فقط (مثل تعديل معلومات المريض/
     # الزيارة اللي ما تغيّرت هون).
+    if _v260_pw_off(db):
+        return True, None
     entered_username = (form.get("gate_username") or "").strip()
     entered_password = form.get("gate_password", "")
     if entered_username:
@@ -1344,10 +1377,7 @@ def _check_completed_result_gate(db, form):
         return True, None
     stored_hash = get_setting(db, "fee_waiver_gate_password_hash", "")
     if not stored_hash:
-        if session.get("role") in ("admin", "supervisor"):
-            return True, None      # ما انضبط باسورد حماية: المشرف/الأدمن المسجّل دخوله يعدّل مباشرة
-        return False, ("تعديل قيمة محفوظة بنتيجة مكتملة يحتاج المشرف: سجّل دخول بحساب المشرف، "
-                       "أو يضبط المشرف كلمة مرور التعديل من «الإعدادات ← تحليل مجاني ← يوزر/باسوورد التعديل».")
+        return True, None      # v260: ما انضبط باسورد حماية = لا حماية؛ التعديل مسموح لأي موظف (طلب العميل)
     if hash_password(entered_password) != stored_hash:
         return False, "كلمة مرور الحماية غير صحيحة -- التعديل مرفوض."
     return True, None
@@ -2081,6 +2111,11 @@ def build_test_picker_context(db, tests, referral_labs):
     orphan = {"id": 0, "name": "بدون قسم", "parent_id": None, "tests": [], "children": []}
     code_to_id = {str(t["code"]).upper(): t["id"] for t in tests}
     test_meta = {}
+    try:   # v257: عدد باراميترات كل فحص (لتفكيك RFT/LFT حتى لو وُجد فحص بنفس الاسم بخانة واحدة)
+        _np = {r_["t"]: r_["n"] for r_ in db.execute(
+            "SELECT test_definition_id AS t, COUNT(*) AS n FROM test_parameters GROUP BY test_definition_id").fetchall()}
+    except Exception:
+        _np = {}
     for t in tests:
         sid = t["section_id"] if "section_id" in t.keys() else None
         node = nodes.get(sid) or orphan
@@ -2097,6 +2132,7 @@ def build_test_picker_context(db, tests, referral_labs):
             "section": (node["name"] if node is not orphan else ""),
             "aliases": [x.strip() for x in ((t["aliases"] or "") if "aliases" in t.keys() else "").split(",") if x.strip()],
             "requires": [str(x) for x in req],
+            "np": int(_np.get(t["id"], 0)),
         }
     roots = []
     for n in nodes.values():
@@ -4359,6 +4395,8 @@ def _check_delete_password(db, password, what="delete"):
     """v203: لا توجد كلمة دخول بالـLIS (الواجهات بلا كلمة)، لذلك «كلمة مرور المدير» تُضبط مرة واحدة من /admin-protection
     (الإعداد admin_password_hash) وتُستخدم لكل حذف/تعديل محمي. تُقبل أيضاً كلمة حساب مدير شخصي حقيقي إن وُجد.
     القفل: 5 محاولات خاطئة = انتظار 15 دقيقة."""
+    if _v260_pw_off(db):
+        return True, None
     uid = session.get("user_id") or 0
     now = time.time()
     fails = [t for t in _DP_FAILS.get(uid, []) if now - t < 900]
@@ -4397,6 +4435,8 @@ def _check_delete_password(db, password, what="delete"):
 
 def _admin_gate_on(db):
     """v201: هل «حماية التعديل» مفعّلة؟ الإعداد admin_pw_protect (1/0)؛ إن لم يُضبط تُعتبر مفعّلة لمن كان عنده رقم حذف سابقاً."""
+    if _v260_pw_off(db):
+        return False
     v = get_setting(db, "admin_pw_protect", "")
     if v in ("1", "0"):
         return v == "1"
@@ -6437,7 +6477,7 @@ def visit_remove_test(visit_id, order_test_id):
         return redirect(url_for("visit_edit", visit_id=visit_id))
     # المطلوب 2: حذف تحليل مكتمل (نتيجته جاهزة ومحفوظة) محمي بنفس كلمة
     # مرور حماية النتائج المكتملة أعلاه.
-    if ot_row["status"] in ("Completed", "Verified"):
+    if ot_row["status"] in ("Completed", "Verified") and not _v257_in_grace(db, [order_test_id]):
         ok, err = _check_completed_result_gate(db, request.form)
         if not ok:
             flash(err)
@@ -10337,7 +10377,8 @@ def result_entry(order_test_id):
     ).fetchall()
 
     if request.method == "POST":
-        if ot["status"] in ("Completed", "Verified") and _ot_has_result_changes(db, ot, parameters, request.form):
+        if (ot["status"] in ("Completed", "Verified") and _ot_has_result_changes(db, ot, parameters, request.form)
+                and not _v257_in_grace(db, [ot["id"]])):
             ok, err = _check_completed_result_gate(db, request.form)
             if not ok:
                 flash(err)
@@ -10841,7 +10882,8 @@ def visit_results_entry(visit_id):
             if ot["status"] in ("Completed", "Verified"):
                 _params = get_ordered_parameters(db, ot)
                 if _ot_has_result_changes(db, ot, _params, request.form, f"ot{ot['id']}_"):
-                    needs_gate = True
+                    if not _v257_in_grace(db, [ot["id"]]):
+                        needs_gate = True
                 else:
                     unchanged_done_ids.add(ot["id"])
         wants_json = request.headers.get("X-Requested-With") == "fetch"
@@ -11055,6 +11097,209 @@ def _row_extras_and_note(ctx, td_id, pname):
     return extras, note, key
 
 
+# ============== v256: تعديل المدى الطبيعي والوحدة داخل التقرير (اللوحة المجمّعة) ==============
+def _v256_pe_table(db):
+    db.execute("CREATE TABLE IF NOT EXISTS lis_panel_edits (scope TEXT NOT NULL, ref_id INTEGER NOT NULL, "
+               "param_name TEXT NOT NULL, unit TEXT, tiers TEXT, updated_at TEXT, updated_by INTEGER, "
+               "PRIMARY KEY (scope, ref_id, param_name))")
+
+
+def _v256_pe_load(db, ot_id, td_id):
+    """{param_name: {"unit": str|None, "tiers": list|None}} — تعديل هذا التقرير (ot) يغلب تعديل «كل تقارير الفحص» (td)."""
+    out = {}
+    try:
+        _v256_pe_table(db)
+        for scope, ref in (("td", td_id), ("ot", ot_id)):
+            for r in db.execute("SELECT param_name, unit, tiers FROM lis_panel_edits WHERE scope=? AND ref_id=?",
+                                (scope, ref)).fetchall():
+                d = out.setdefault(r["param_name"], {})
+                if r["unit"] is not None:
+                    d["unit"] = r["unit"]
+                if r["tiers"]:
+                    try:
+                        d["tiers"] = json.loads(r["tiers"])
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+    return out
+
+
+def _v256_clean_tiers(raw):
+    out = []
+    for t in (raw or [])[:8]:
+        if not isinstance(t, dict):
+            continue
+        v = re.sub(r"\s+", " ", str(t.get("value") or "")).strip()[:80]
+        l = re.sub(r"\s+", " ", str(t.get("label") or "")).strip()[:60]
+        if v:
+            out.append({"label": l or None, "value": v})
+    return out
+
+
+def _v256_apply_pe(row, ed):
+    if not ed:
+        return
+    if "unit" in ed and ed["unit"] is not None:
+        row["unit"] = ed["unit"]
+    if ed.get("tiers") is not None:
+        tiers = _v256_clean_tiers(ed["tiers"])
+        row["range_tiers"] = tiers
+        row["range_display"] = "; ".join(t["value"] for t in tiers)
+        row["range2"] = None
+        row["range2_display"] = None
+
+
+@app.route("/api/panel-edit/<int:visit_id>", methods=["POST", "DELETE"])
+@login_required
+def api_panel_edit(visit_id):
+    """يحفظ تعديل الوحدة/المدى الطبيعي من داخل التقرير: لهذا التقرير فقط (ot) أو لكل تقارير نفس الفحص (td)."""
+    db = get_db()
+    ots = {r["id"]: r["test_definition_id"] for r in db.execute(
+        "SELECT ot.id, ot.test_definition_id FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=?",
+        (visit_id,)).fetchall()}
+    if not ots:
+        return jsonify(ok=False, error="الزيارة غير موجودة"), 404
+    try:
+        _v256_pe_table(db)
+        now = datetime.now().isoformat(timespec="seconds")
+        if request.method == "DELETE":
+            all_td = (request.get_json(silent=True) or {}).get("all_type") is True
+            for oid, tdid in ots.items():
+                db.execute("DELETE FROM lis_panel_edits WHERE scope='ot' AND ref_id=?", (oid,))
+                if all_td:
+                    db.execute("DELETE FROM lis_panel_edits WHERE scope='td' AND ref_id=?", (tdid,))
+            db.commit()
+            log_action("PanelEditReset", "visit", visit_id, "all_type=%s" % all_td)
+            _post_save_background(visit_id, list(ots))
+            return jsonify(ok=True)
+        j = request.get_json(silent=True) or {}
+        apply_all = bool(j.get("apply_all"))
+        n = 0
+        touched = []
+        for r in (j.get("rows") or [])[:300]:
+            try:
+                oid = int(r.get("ot"))
+            except (TypeError, ValueError):
+                continue
+            pname = str(r.get("p") or "")[:200]
+            if oid not in ots or not pname:
+                continue
+            unit = r.get("unit")
+            unit = None if unit is None else re.sub(r"\s+", " ", str(unit)).strip()[:30]
+            tiers = r.get("tiers")
+            tiers_js = None if tiers is None else json.dumps(_v256_clean_tiers(tiers), ensure_ascii=False)
+            if unit is None and tiers_js is None:
+                continue
+            for scope, ref in ((("td", ots[oid]),) if apply_all else ()) + (("ot", oid),):
+                db.execute("INSERT INTO lis_panel_edits (scope, ref_id, param_name, unit, tiers, updated_at, updated_by) "
+                           "VALUES (?,?,?,?,?,?,?) ON CONFLICT(scope, ref_id, param_name) DO UPDATE SET "
+                           "unit=excluded.unit, tiers=excluded.tiers, updated_at=excluded.updated_at, updated_by=excluded.updated_by",
+                           (scope, ref, pname, unit, tiers_js, now, session.get("user_id")))
+            n += 1
+            touched.append(oid)
+        db.commit()
+        log_action("PanelEdit", "visit", visit_id, "rows=%d all=%s" % (n, apply_all))
+        _post_save_background(visit_id, sorted(set(touched)))
+        return jsonify(ok=True, saved=n)
+    except Exception as exc:  # noqa: BLE001
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        app.logger.exception("panel-edit failed")
+        return jsonify(ok=False, error="تعذّر الحفظ: %s" % (str(exc) or type(exc).__name__)[:160]), 500
+
+
+_V256_PE_JS = r'''(function(){
+  var D = __PE_DATA__; if (!D || !D.rows || !D.rows.length) return;
+  var VID = D.visit, on = false, bar, fab;
+  function trs(){ return Array.prototype.filter.call(document.querySelectorAll('.lis-pn254 .rs-a-table tr.rs-a-main'), function(t){ return t.querySelector('td.rs-a-res'); }); }
+  var T = trs(); if (T.length !== D.rows.length) return;      // لا نعدّل إلا لو طابقت الصفوف تماماً
+  function uc(tr){ return tr.querySelector('td.rs-unit'); }
+  function rc(tr){ var u = uc(tr); return u ? u.nextElementSibling : null; }
+  function ce(el, v){ if (v) { el.style.direction = 'ltr'; el.style.unicodeBidi = 'isolate'; } else { el.style.direction = ''; el.style.unicodeBidi = ''; } try { el.contentEditable = v ? 'plaintext-only' : 'false'; if (v && el.contentEditable !== 'plaintext-only') el.contentEditable = 'true'; } catch (e) {} if (!v) el.removeAttribute('contenteditable'); }
+  function txt(el){ return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function readTiers(cell){
+    var ts = cell.querySelectorAll('.rs-a-tier'), out = [], i;
+    if (ts.length) { for (i = 0; i < ts.length; i++) { var b = ts[i].querySelector('b'), s = ts[i].querySelector('span'); var v = s ? txt(s) : ''; if (v) out.push({label: b ? (txt(b) || null) : null, value: v}); } return out; }
+    var h0 = cell.querySelector('[data-pe-host]');
+    if (h0) { var t0 = txt(h0); return t0 ? [{label: null, value: t0}] : []; }
+    var c = cell.cloneNode(true); Array.prototype.forEach.call(c.querySelectorAll('[data-pe-ui],.rs-a-sec'), function(x){ x.remove(); });
+    var t = txt(c); return t ? [{label: null, value: t}] : [];
+  }
+  function addTier(cell){
+    if (!cell.querySelector('.rs-a-tier')) {            // تحويل المدى الواحد إلى نسب متعددة
+      var h1 = cell.querySelector('[data-pe-host]'), old = h1 ? txt(h1) : '';
+      if (h1) h1.remove();
+      cell.insertBefore(mk('', old), cell.firstChild);
+    }
+    var d = mk('', ''); var ui = cell.querySelector('[data-pe-ui]'); cell.insertBefore(d, ui || null);
+    var l = d.querySelector('b'); if (l) l.focus();
+  }
+  function mk(l, v){ var d = document.createElement('div'); d.className = 'rs-a-tier'; d.innerHTML = '<b></b><span></span>'; d.firstChild.textContent = l; d.lastChild.textContent = v; if (on) { ce(d.firstChild, 1); ce(d.lastChild, 1); } return d; }
+  function setEdit(v){
+    on = v;
+    T.forEach(function(tr){
+      var u = uc(tr), r = rc(tr); if (!u || !r) return;
+      ce(u, v); u.style.cssText = v ? 'outline:1.5px dashed #2563eb;outline-offset:-2px;background:#eff6ff;min-width:50px' : '';
+      r.style.cssText = v ? 'outline:1.5px dashed #2563eb;outline-offset:-2px;background:#eff6ff;position:relative;padding-bottom:16px' : '';
+      var ts = r.querySelectorAll('.rs-a-tier');
+      if (ts.length) { Array.prototype.forEach.call(ts, function(t){ Array.prototype.forEach.call(t.children, function(c){ ce(c, v); }); }); ce(r, false); }
+      else {
+        var hh = r.querySelector('[data-pe-host]');
+        if (v && !hh) {
+          hh = document.createElement('span'); hh.setAttribute('data-pe-host', '1');
+          var kids = Array.prototype.slice.call(r.childNodes).filter(function(n){ return !(n.nodeType === 1 && (n.classList.contains('rs-a-sec') || n.hasAttribute('data-pe-ui'))); });
+          r.insertBefore(hh, r.firstChild); kids.forEach(function(k){ hh.appendChild(k); });
+          if (!hh.children.length) hh.textContent = txt(hh);      // plaintext-only يعرض المسافات حرفيًا فنقصّها
+        }
+        if (hh) { ce(hh, v); hh.style.display = 'block'; hh.style.minHeight = '1em'; }
+      }
+      var ui = r.querySelector('[data-pe-ui]');
+      if (v && !ui) { var b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-pe-ui', '1'); b.contentEditable = 'false'; b.textContent = '＋ نسبة'; b.style.cssText = 'position:absolute;left:3px;bottom:2px;font:10px Tahoma;line-height:1.3;padding:0 5px;border:1px solid #2563eb;background:#fff;color:#2563eb;border-radius:4px;cursor:pointer'; b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); addTier(r); }; r.appendChild(b); }
+      if (!v && ui) ui.remove();
+    });
+    bar.style.display = v ? 'flex' : 'none'; fab.style.display = v ? 'none' : 'block';
+  }
+  function collect(){
+    var rows = [];
+    T.forEach(function(tr, i){
+      var m = D.rows[i], u = uc(tr), r = rc(tr); if (!u || !r) return;
+      var unit = txt(u), tiers = readTiers(r), o = {ot: m.ot, p: m.p}, ch = false;
+      if (unit !== (m.unit || '')) { o.unit = unit; ch = true; }
+      var norm = function(a){ return JSON.stringify((a || []).map(function(t){ return [t.label || '', t.value || '']; })); };
+      if (norm(tiers) !== norm(m.tiers)) { o.tiers = tiers; ch = true; }
+      if (ch) rows.push(o);
+    });
+    return rows;
+  }
+  function post(method, body){
+    return fetch('/api/panel-edit/' + VID, {method: method, credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}).then(function(r){ return r.json(); });
+  }
+  var css = document.createElement('style'); css.textContent = '@media print{.pe-ui{display:none !important}}.pe-ui button{font:13px Tahoma,Arial;border:1px solid #94a3b8;background:#f1f5f9;border-radius:6px;padding:4px 10px;cursor:pointer}.pe-ui button.pri{background:#1e3a8a;color:#fff;border-color:#1e3a8a}'; document.head.appendChild(css);
+  fab = document.createElement('div'); fab.className = 'pe-ui'; fab.style.cssText = 'position:fixed;top:8px;left:170px;z-index:99997;direction:rtl';
+  fab.innerHTML = '<button type="button" class="pri">✏️ تعديل المدى والوحدة</button>'; document.body.appendChild(fab);
+  bar = document.createElement('div'); bar.className = 'pe-ui'; bar.style.cssText = 'display:none;position:fixed;top:0;left:0;right:0;z-index:99997;background:#1e3a8a;color:#fff;font:13px Tahoma,Arial;padding:8px 12px;gap:12px;align-items:center;direction:rtl;flex-wrap:wrap';
+  bar.innerHTML = '<b style="background:#fff;color:#1e3a8a;padding:3px 10px;border-radius:5px">✏️ وضع التعديل</b><span>اضغط على الوحدة أو المدى الطبيعي وعدّله مباشرة</span>' +
+    '<label><input type="checkbox" id="peAll"> طبّق على كل تقارير هذا الفحص (المرضى القادمين أيضاً)</label>' +
+    '<button type="button" class="pri" id="peSave">💾 حفظ</button><button type="button" id="peReset">↺ إرجاع الأصلي</button><button type="button" id="peClose">إغلاق</button><span id="peMsg"></span>';
+  document.body.appendChild(bar);
+  fab.firstChild.onclick = function(){ setEdit(true); };
+  bar.querySelector('#peClose').onclick = function(){ if (collect().length && !confirm('في تعديلات غير محفوظة. إغلاق بدون حفظ؟')) return; location.reload(); };
+  bar.querySelector('#peSave').onclick = function(){
+    var rows = collect(), m = bar.querySelector('#peMsg'); if (!rows.length) { m.textContent = 'لا يوجد تعديل.'; return; }
+    m.textContent = 'جارِ الحفظ…';
+    post('POST', {rows: rows, apply_all: bar.querySelector('#peAll').checked}).then(function(j){ if (j && j.ok) location.reload(); else m.textContent = (j && j.error) || 'تعذّر الحفظ'; }).catch(function(){ m.textContent = 'تعذّر الاتصال'; });
+  };
+  bar.querySelector('#peReset').onclick = function(){
+    var all = bar.querySelector('#peAll').checked;
+    if (!confirm(all ? 'إرجاع الوحدات والمدى الأصلي لهذا التقرير ولكل تقارير هذه الفحوصات؟' : 'إرجاع الوحدات والمدى الأصلي لهذا التقرير؟')) return;
+    post('DELETE', {all_type: all}).then(function(j){ if (j && j.ok) location.reload(); });
+  };
+})();'''
+
+
 def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
     """يبني صفوف عرض تحليل واحد (اسم/نتيجة/وحدة/مدى طبيعي/نتيجة سابقة...)
     بنفس المنطق حرفيًا -- تُستخدم من مسارين: اللوحة المجمّعة (print_combined_panel،
@@ -11077,6 +11322,7 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
     results_by_name = {r["pname"]: r for r in results}
     multi_param = len(params) > 1
     rows = []
+    _pe_map = _v256_pe_load(db, ot["id"], ot["test_definition_id"])   # v256: تعديلات المدى/الوحدة من داخل التقرير
     # التخثر: قيمة "PT Control" / "PTT Control" ما تنعرض كصف مستقل، تُرفق مع صف PT/PTT نفسه
     # (نفس فكرة عمود Control بقالب coagulation.html القديم، ويظهر فقط لو PT أو PTT موجود).
     _is_coag = (ot["test_code"] or "") == "COAG"
@@ -11165,7 +11411,9 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
             "previous_display": previous_display,
             "color": p["panel_color"] or ot["panel_color"] or None,
             "_own_page_break": bool(p["panel_page_break"]),
+            "_pe": {"ot": ot["id"], "td": ot["test_definition_id"], "p": p["name"]},
         })
+        _v256_apply_pe(rows[-1], _pe_map.get(p["name"]))
     if not rows:
         return []
     for row in rows:
@@ -11539,16 +11787,25 @@ def _print_combined_panel_core(visit_id):
         stamp_placements=_serialize_stamp_placements(get_stamp_placements(db, "visit", visit_id)),
     )
     try:
+        if "<body" in _v254_html and "</body>" in _v254_html:
+            _v254_html = re.sub(r"(<body\b[^>]*>)", lambda m: m.group(1) + '<div class="lis-pn254">', _v254_html, count=1)
+            _i = _v254_html.rindex("</body>")
+            _pe_rows = [{"ot": r["_pe"]["ot"], "td": r["_pe"]["td"], "p": r["_pe"]["p"], "unit": r.get("unit") or "",
+                         "tiers": [{"label": t.get("label"), "value": t.get("value")} for t in (r.get("range_tiers") or [])]}
+                        for r in all_rows if r.get("_pe") and r.get("result") not in (None, "")]
+            _pe_js = ""
+            if _pe_rows:
+                _pe_js = "<script>" + _V256_PE_JS.replace(
+                    "__PE_DATA__", json.dumps({"visit": visit_id, "rows": _pe_rows}, ensure_ascii=False).replace("<", "\\u003c")) + "</script>"
+            _v254_html = _v254_html[:_i] + "</div>" + _pe_js + _v254_html[_i:]
         _fam = (get_setting(db, "panel_font_family", "Cambria") or "Cambria").strip()
         _fam = (_fam + ", Georgia, serif") if "," not in _fam else _fam
         _fam = re.sub(r"[^A-Za-z0-9 ,'\"\-]", "", _fam)
         _sz = int(float(get_setting(db, "panel_font_size", "14") or 14))
-        if _sz > 0 and "<body" in _v254_html:
-            _v254_html = re.sub(r"(<body\b[^>]*>)", lambda m: m.group(1) + '<div class="lis-pn254">', _v254_html, count=1)
-            _v254_html = _v254_html[:_v254_html.rindex("</body>")] + "</div>" + _v254_html[_v254_html.rindex("</body>"):]
+        if _sz > 0:
             _v254_html = _v254_html.replace("</head>", _v254_panel_css() % (_fam, _sz) + "</head>", 1)
     except Exception:
-        pass
+        app.logger.exception("panel post-process failed")
     return _v254_html
 
 
@@ -12588,6 +12845,30 @@ def report_repair_v234():
     return jsonify(ok=True, cleaned=n)
 
 
+def _v255_heal_row_defs(row_defs, parameters, params):
+    """v255: قالب التقرير المصمَّم (report_templates.rows_json) يحفظ قائمة صفوف ثابتة. أي باراميتر يُضاف للتحليل
+    بعدها (زر إضافة حقل بشاشة الإدخال) كان يُحفظ بالنتيجة لكنه لا يطلع بالطباعة. هنا نُدخل كل باراميتر
+    له نتيجة مكتوبة وغير موجود بالقالب، بمكانه حسب ترتيب الباراميترات (بعد الباراميتر الذي قبله)."""
+    try:
+        defs = [dict(r) for r in (row_defs or []) if isinstance(r, dict)]
+        have = {str(r.get("param_name", "")) for r in defs}
+        order = [p["name"] for p in parameters]
+        for i, nm in enumerate(order):
+            if nm in have or params.get(nm) in ("", None):
+                continue
+            pos = 0
+            for prev in reversed(order[:i]):
+                idx = next((k for k, r in enumerate(defs) if r.get("param_name") == prev), None)
+                if idx is not None:
+                    pos = idx + 1
+                    break
+            defs.insert(pos, {"param_name": nm})
+            have.add(nm)
+        return defs
+    except Exception:
+        return row_defs
+
+
 def _print_report_impl_v79(order_test_id):
     db = get_db()
     try:   # v241: اسم المختبر المرسل بحقل Consultant مخفي افتراضياً — اختياري لكل تقرير
@@ -12883,6 +13164,7 @@ def _print_report_impl_v79(order_test_id):
         custom_heading_align = custom_template["heading_align"] or "center"
         custom_rows_align = custom_template["rows_align"] or "right"
         row_defs = json.loads(custom_template["rows_json"] or "[]")
+        row_defs = _v255_heal_row_defs(row_defs, parameters, params)   # v255: باراميتر أُضيف بعد حفظ القالب (مثل Coombs) يظهر بالطباعة
         custom_rows = []
         for rd in row_defs:
             pname = rd.get("param_name", "")
@@ -13957,7 +14239,7 @@ def print_and_save_result(order_test_id):
         params = get_ordered_parameters(db, t)
         prefix = f"ot{t['id']}_"
         changed = _ot_has_result_changes(db, t, params, request.form, prefix)
-        if t["status"] in done and changed:
+        if t["status"] in done and changed and not _v257_in_grace(db, [t["id"]]):
             needs_gate = True
         plan.append((t, params, prefix, changed))
     if needs_gate:
@@ -20123,16 +20405,16 @@ _V187_PANELS = {
     "LIPID": {"names": ["Lipid Profile", "Lipid Panel", "Lipid"],
               "members": [["Cholesterol", "S.Cholesterol"], ["Triglyceride", "TG", "S.Triglyceride"], ["HDL", "S.HDL"], ["LDL", "S.LDL"], ["VLDL", "S.VLDL"]]},
     "RFT": {"names": ["RFT", "Renal Function", "Renal Function Test", "KFT", "Kidney Function"],
-            "members": [["Urea", "Blood Urea"], ["Creatinine", "S.Creatinine", "Creat"], ["Uric Acid", "S.Uric Acid", "Uric"]]},
+            "members": [["Urea", "Blood Urea"], ["Creatinine", "S.Creatinine", "Creat"]]},
     "LFT": {"names": ["LFT", "Liver Function", "Liver Function Test"],
             "members": [["Total Bilirubin", "Bilirubin Total", "TSB", "Bilirubin"], ["Direct Bilirubin", "Bilirubin Direct"],
                         ["SGOT", "AST", "GOT"], ["SGPT", "ALT", "GPT"], ["ALP", "Alkaline Phosphatase"], ["GGT"],
-                        ["Total Protein"], ["Albumin"]]},
+                        ["Total Protein"], ["Albumin"]], "optional": [6, 7]},
 }
 
 
 def _v187_panel_defs():
-    out = {k: {"names": list(v["names"]), "members": [list(m) for m in v["members"]]} for k, v in _V187_PANELS.items()}
+    out = {k: {"names": list(v["names"]), "members": [list(m) for m in v["members"]], "optional": list(v.get("optional") or [])} for k, v in _V187_PANELS.items()}
     try:
         raw = get_setting(get_db(), "panel_defs_json", "")
         o = json.loads(raw) if raw else {}
@@ -25561,6 +25843,19 @@ def _catalog_sync_once():
             if str(get_setting(_db, "report_design_exam", "1") or "1") in ("1", ""):
                 set_setting(_db, "report_design_exam", "5")
             set_setting(_db, "exam_design_v175", "1")
+            _db.commit()
+        # v257: مرة واحدة — أسلوب جدول النتائج الافتراضي = a1 (جدول واحد: Test/Result/Unit/Normal Range) بدون أسماء الأقسام.
+        # بعدها يبقى اختيارك (من لوحة النتائج أو تصميم التقارير) هو المعتمد.
+        if get_setting(_db, "panel_style_v257", "") != "1":
+            try:
+                _lc = get_result_layout(_db)
+                if "a1" in list(RESULT_STYLES):
+                    _lc["style"] = "a1"
+                _lc["dept_headings"] = "hide"
+                save_result_layout(_db, _lc)
+            except Exception as _e2:  # noqa: BLE001
+                print("panel_style_v257:", _e2)
+            set_setting(_db, "panel_style_v257", "1")
             _db.commit()
         _r = catalog_sync.auto_apply(_db, get_setting, set_setting)
         if _r:

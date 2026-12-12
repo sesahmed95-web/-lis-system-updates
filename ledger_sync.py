@@ -508,7 +508,7 @@ def _cbc_design(db):
             plist = db.execute("SELECT * FROM test_parameters WHERE test_definition_id=? ORDER BY id", (tid,)).fetchall()
         except Exception:
             return None
-    groups = [["WBCs", "NE", "Ly", "MO", "BA", "EO", "NE#", "LY#", "MO#", "BA#", "EO#"],
+    groups = [["WBCs", "NE", "Ly", "MO", "EO", "BA", "NE#", "LY#", "MO#", "EO#", "BA#"],
               ["RBC", "HGB", "HCT", "MCV", "MCH", "MCHC", "RDW", "RDW-SD"], ["PLT", "MPV"]]
     try:
         _m = __import__("__main__")

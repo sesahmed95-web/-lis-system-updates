@@ -180,7 +180,7 @@
   // تحليل لسا Pending/Collected/Accepted يبقى نفس تأكيد الحذف العادي.
   // ------------------------------------------------------------------
   function handleOrderDeleteSubmit(e, form, testName, status) {
-    if (status === 'Completed' || status === 'Verified') {
+    if (false /*v260-pw*/ && (status === 'Completed' || status === 'Verified')) {
       if (!confirm('هذا التحليل نتيجته مكتملة (' + testName + ') -- حذفه محمي بكلمة مرور خاصة حتى لو كنت أدمن. متابعة؟')) {
         return false;
       }

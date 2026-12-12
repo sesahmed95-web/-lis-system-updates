@@ -1,0 +1,14 @@
+<script>
+function lisDelete(kind, id, label, after){
+  var msg = kind==='patient'
+    ? 'حذف المريض «'+label+'» مع كل زياراته ونتائجه وفواتيره نهائيًا. اكتب كلمة مرور الحذف:'
+    : 'حذف زيارة «'+label+'» نهائيًا. اكتب كلمة مرور الحذف:';
+  var pw = prompt(msg); if(pw===null || pw==='') return;
+  fetch('/api/delete/'+kind+'/'+id, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw})})
+  .then(function(r){ return r.text().then(function(t){ var j=null; try{ j=JSON.parse(t); }catch(e){} return {r:r,j:j,t:t}; }); })
+  .then(function(x){ var j=x.j;
+    if(!j){ alert('فشل الحذف — ردّ السيرفر غير متوقع (HTTP '+x.r.status+'). '+String(x.t||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,160)); return; }
+    if(!j.ok){ alert(j.error||'فشل الحذف'); return; } if(after) after(); else location.reload(); })
+  .catch(function(e){ alert('تعذر الاتصال بالسيرفر ('+(e&&e.message||e)+')'); });
+}
+</script>

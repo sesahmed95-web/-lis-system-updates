@@ -873,10 +873,15 @@
 
   // v187: حزم التحاليل (TFT/LFT/TORCH/...): تُسجَّل كرموز خاصة 'P:<id>' إن لم يكن لها تحليل بنفس الاسم بالقائمة
   const NV_PANELS = {{ (panel_defs|default({}))|tojson }};
+  const NV_SHADOW = {};   // v257: id فحص ببارامتر واحد اسمه مثل حزمة (RFT) ← اسم الحزمة
   (function () {
     Object.keys(NV_PANELS).forEach(function (pid) {
       const p = NV_PANELS[pid] || {};
-      [pid].concat(p.names || []).forEach(function (n) { const k = nvNorm(n); if (k && !NV_TOKENS[k]) NV_TOKENS[k] = 'P:' + pid; });
+      [pid].concat(p.names || []).forEach(function (n) {
+        const k = nvNorm(n); if (!k) return; const cur = NV_TOKENS[k];
+        if (!cur) { NV_TOKENS[k] = 'P:' + pid; return; }
+        if (String(cur).indexOf('P:') !== 0 && ((TEST_META[cur] || {}).np || 0) <= 1) { NV_SHADOW[String(cur)] = pid; NV_TOKENS[k] = 'P:' + pid; }   // v257
+      });
     });
   })();
   function nvLabel(k) { const v = NV_TOKENS[k]; const code = (v && String(v).indexOf('P:') !== 0 && (TEST_META[v] || {}).code) || ''; const kk = k.toUpperCase(); return code && nvNorm(code) !== k ? kk + ' (' + code + ')' : (code || kk); }
@@ -893,11 +898,14 @@
   function nvExpandPanel(pid, found, via) {
     const p = NV_PANELS[pid]; if (!p) return;
     const ok = [], miss = [];
-    (p.members || []).forEach(function (alts) {
+    const optIdx = (p.optional || []);
+    (p.members || []).forEach(function (alts, mi) {
+      if (optIdx.indexOf(mi) >= 0) return;   // v260: الأعضاء الاختيارية (Total Protein/Albumin) لا تُضاف تلقائياً — تُضاف يدوياً عند الحاجة
       const id = nvResolveMember(alts);
       if (id) { found[id] = true; ok.push((TEST_META[id] || {}).code || alts[0]); } else miss.push(alts[0]);
     });
-    nvNotes.push('«' + via + '» يضم ' + (p.members || []).length + ' تحاليل: ' + ok.concat(miss).join(' + '));
+    const opt = (p.optional || []).map(function (i) { const m = (p.members || [])[i]; return m ? m[0] : ''; }).filter(Boolean);
+    nvNotes.push('«' + via + '» يضم ' + (ok.length + miss.length) + ' تحاليل: ' + ok.concat(miss).join(' + ') + (opt.length ? ' — غير مضمّنة تلقائياً (أضفها يدوياً عند الحاجة): ' + opt.join('، ') : ''));
     if (miss.length) nvNotes.push('⚠ غير موجود بقائمة التحاليل (أضفه أو غيّر الاسم): ' + miss.join('، '));
   }
 
@@ -1249,6 +1257,17 @@
   function nvMainCheckboxChanged() {
     const cb = this;
     const testId = cb.value;
+    if (cb.checked && NV_SHADOW[testId] && NV_PANELS[NV_SHADOW[testId]]) {   // v257: اختيار RFT/LFT من الشجرة = اختيار مكوّناته
+      const miss = [];
+      (NV_PANELS[NV_SHADOW[testId]].members || []).forEach(function (alts) {
+        const mid = nvResolveMember(alts);
+        const t = mid ? document.querySelector('.test-check[value="' + mid + '"]') : null;
+        if (t) { if (!t.checked) { t.checked = true; t.dispatchEvent(new Event('change', { bubbles: true })); } } else miss.push(alts[0]);
+      });
+      cb.checked = false;
+      if (miss.length) alert('⚠ غير موجود بقائمة التحاليل (أضفه أو غيّر اسمه): ' + miss.join('، '));
+      refreshPrices(); return;
+    }
     if (cb.checked && nvSelectedParamIds(testId).length) {
       const hidden = document.getElementById('selected_params_' + testId);
       hidden.value = '';
