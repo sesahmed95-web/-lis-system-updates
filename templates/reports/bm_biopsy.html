@@ -17,9 +17,15 @@
   .bm-blue .bm-concl ul { margin:2px 0; padding-inline-start:18px; }
   .bm-blue .bm-concl li::marker { content:"• "; }
 </style>
+<style>
+  .bm-xline { direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px; margin:0 0 8px; min-height:1.5em; }
+  @media screen { .bm-xline { border-bottom:1px dashed #94a3b8; } }
+  @media print { .bm-xline.x-empty { display:none !important; } }
+</style>
 <div class="bm-blue">
   <div class="bm-bar">{{ o.no_label or 'BM biopsy No.:' }} {{ sample_no or '' }}</div>
   <div class="bm-bar">Bone Marrow Biopsy Examination Report:</div>
+  <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm-body bm-notes">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), bullets=True, style='min-height:60px;') }}</div>
   <div class="bm-bar">Conclusion:</div>
   <div class="bm-body bm-concl">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), bullets=True, style='min-height:50px;') }}</div>
@@ -29,6 +35,12 @@
 {# تقرير خزعة نقي العظم (Bone marrow biopsy): v231 — بلا سطر Biopsy No. (رقم العينة موجود بترويسة المريض)،
    وعنوانا «Clinical notes» و«Conclusion» بخط 16 افتراضياً وقابلان للتعديل والتنسيق (تغيير الحجم/اللون) مثل باقي نصوص التقرير. #}
 <div class="report-heading" style="text-decoration:underline; font-style:italic;">Bone marrow biopsy report</div>
+<style>
+  .bm-xline { direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px; margin:0 0 8px; min-height:1.5em; }
+  @media screen { .bm-xline { border-bottom:1px dashed #94a3b8; } }
+  @media print { .bm-xline.x-empty { display:none !important; } }
+</style>
+<div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
 {% set notes_txt = (params.get('Clinical notes', '') or '')|string %}
 {# v232: Clinical notes ليست دائماً مطلوبة — لو فارغة لا يُطبع عنوانها ولا مكانها (تبقى ظاهرة على الشاشة للكتابة) #}
 <style>@media print { .bmb-cn.cn-empty { display:none !important; } }</style>
@@ -48,4 +60,9 @@
   window.addEventListener('beforeprint', f); document.addEventListener('input', f); })();
 </script>
 {% endif %}
+<script>
+// v273: السطر الحر الفارغ لا يُطبع (يبقى ظاهراً بالمعاينة للكتابة)
+(function(){ function f(){ var d=document.querySelector('.bm-xline'); if(!d) return; d.classList.toggle('x-empty', !(d.textContent||'').trim()); }
+  f(); window.addEventListener('beforeprint', f); document.addEventListener('input', f); })();
+</script>
 {% endblock %}

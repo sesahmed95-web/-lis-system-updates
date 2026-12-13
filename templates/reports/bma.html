@@ -22,9 +22,15 @@
   .bm-blue .rich-note { display:inline; }
   .bm-blue .bm-concl .rich-note { display:block; }
 </style>
+<style>
+  .bm-xline { direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px; margin:0 0 8px; min-height:1.5em; }
+  @media screen { .bm-xline { border-bottom:1px dashed #94a3b8; } }
+  @media print { .bm-xline.x-empty { display:none !important; } }
+</style>
 <div class="bm-blue">
   <div class="bm-bar">{{ o.no_label or 'BM aspirate No.:' }} {{ sample_no or '' }}{% if params.get('Biopsy No') %} &nbsp;&nbsp;|&nbsp;&nbsp; Biopsy No.: {{ params.get('Biopsy No') }}{% endif %}</div>
   <div class="bm-bar" style="text-align:center">Bone marrow aspirate report</div>
+  <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm-body">
     <ul class="bm-list">
       {% for key in fixed %}
@@ -45,6 +51,11 @@
    حقل Clinical notes بالأعلى، سطر Examiner + تاريخ (يوم/شهر قابلان للكتابة + السنة). بدون Aspirate/Biopsy No. #}
 {% set _yr = ((visit_date or '').split('/')[-1]).strip() %}
 <style>
+  .bm-xline { direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px; margin:0 0 8px; min-height:1.5em; }
+  @media screen { .bm-xline { border-bottom:1px dashed #94a3b8; } }
+  @media print { .bm-xline.x-empty { display:none !important; } }
+</style>
+<style>
   .bm2 { direction:ltr; text-align:left; font-family:'Times New Roman',serif; font-style:italic; font-size:{{ result_value_font_size|default(16) }}px; color:#000; margin-top:6px; }
   .bm2 .bm2-title { text-align:center; font-weight:700; font-size:{{ (result_value_font_size|default(16)|int) + 1 }}px; text-decoration:underline; margin:4px 0 10px; }
   .bm2 .bm2-box { border:1.2px solid #000; }
@@ -64,6 +75,7 @@
 </style>
 <div class="bm2">
   <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
+  <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm2-box">
     <div class="bm2-row bm2-note" data-nm="clinical note"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical Note:', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), style='display:inline; min-width:120px') }}</span></div>
     {% for key in ['Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis'] %}
@@ -89,4 +101,9 @@
   window.addEventListener('beforeprint',function(){ f(); }); window.addEventListener('afterprint',function(){ var r=document.querySelector('.bm2-note'); if(r) r.style.display=''; }); })();
 </script>
 {% endif %}
+<script>
+// v273: السطر الحر الفارغ لا يُطبع (يبقى ظاهراً بالمعاينة للكتابة)
+(function(){ function f(){ var d=document.querySelector('.bm-xline'); if(!d) return; d.classList.toggle('x-empty', !(d.textContent||'').trim()); }
+  f(); window.addEventListener('beforeprint', f); document.addEventListener('input', f); })();
+</script>
 {% endblock %}

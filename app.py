@@ -512,7 +512,7 @@ REPORT_TEMPLATE_MAP = {
     "BFRETIC": "reports/blood_film.html",
     "RETIC": "reports/retic_only.html",
     "WBCDIFF": "reports/wbc_differential.html",
-    "FLUIDEXAM": "reports/fluid_examination.html",
+    "FLUIDEXAM": "reports/fluid_exam_v2.html",   # v269: 4 ستايلات (القالب القديم fluid_examination.html يبقى بالمجلد كما هو، للرجوع إليه)
     "COAG": "reports/coagulation.html",
     "GUE": "reports/urine_exam.html",
     "GSE": "reports/stool_exam.html",
@@ -1740,7 +1740,7 @@ def inject_globals():
     # letterhead_font_size أعلاه: محقونة هنا مرة وحدة فتنطبق تلقائيًا على كل
     # قوالب reports/* (وbase_report.html) دون تمريرها يدويًا من كل route.
     test_name_font_size = get_setting(db, "test_name_font_size", "16")
-    result_value_font_size = get_setting(db, "result_value_font_size", "16")
+    result_value_font_size = _rv_font_size(db)
     # v26: مقياس خط كل نتائج التقرير (نسبة %) + ملاءمة تلقائية لصفحة A4 واحدة
     results_font_scale = get_setting(db, "results_font_scale", "100")
     results_autofit_a4 = get_setting(db, "results_autofit_a4", "0")
@@ -10298,6 +10298,11 @@ def _apply_retic_correction(db, ot, parameters, form, field_prefix, user_id, now
     corrected_param = by_name.get("Corrected Retic count")
     if not (retic_param and hct_param and corrected_param):
         return  # قاعدة بيانات قديمة ما انزرعت لها هذي الحقول بعد
+    try:
+        if lis_corr_off_order(db, ot["order_id"]):
+            return  # v273: العميل حذف Corrected لهذا المريض — لا يُحسب تلقائياً
+    except Exception:
+        pass
 
     corrected_field = f"{field_prefix}param_{corrected_param['id']}"
     if (form.get(corrected_field, "") or "").strip() != "":
@@ -17049,6 +17054,89 @@ def _rich_note(ot_id, key, fallback="", conclusion=False, style="", hide_empty=F
 app.jinja_env.globals["rich_note"] = _rich_note
 
 
+# v270: ستايل تقرير Fluid examination الافتراضي (1..5؛ 5 = شبكة Blood film) — يُحفظ بإعداد fluid_report_style
+def _fluid_style_default():
+    try:
+        v = get_setting(get_db(), "fluid_report_style", "5")
+    except Exception:
+        v = "5"
+    return v if v in ("1", "2", "3", "4", "5", "6", "7", "8", "9") else "5"
+
+
+app.jinja_env.globals["fluid_style_default"] = _fluid_style_default
+
+
+@app.route("/api/fluid-style", methods=["POST"])
+@login_required
+def api_fluid_style():
+    st = str((request.get_json(silent=True) or {}).get("style", ""))
+    if st not in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
+        return jsonify(ok=False, error="ستايل غير صحيح"), 400
+    db = get_db()
+    set_setting(db, "fluid_report_style", st)
+    db.commit()
+    try:
+        log_action("ReportStyle", "fluid", 0, "style=%s" % st)
+    except Exception:
+        pass
+    return jsonify(ok=True, style=st)
+
+
+# v271: حجم خط النتائج الافتراضي بكل التقارير = 14. القيمة القديمة المحفوظة (16) تُتجاهل مرة وحدة؛
+# وبعد ما يحفظ المستخدم حجماً من الإعدادات (Management) يُعتمد رقمه.
+def _rv_font_size(db):
+    try:
+        if get_setting(db, "result_value_font_size_v271", "") == "1":
+            return get_setting(db, "result_value_font_size", "14")
+    except Exception:
+        pass
+    return "14"
+
+
+# v270: ألوان خطوط تقرير Fluid (الأسماء / النتائج) — الافتراضي أسود، قابلة للتعديل لكل تقرير من صفحة إدخال النتائج أو من شريط التقرير
+_FLUID_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _fluid_fmt(order_test_id=None):
+    import json as _json
+    out = {}
+    try:
+        db = get_db()
+        for key in (("fluid_fmt_%s" % int(order_test_id)) if order_test_id else None, "fluid_fmt_default"):
+            if not key:
+                continue
+            raw = get_setting(db, key, "")
+            if raw:
+                d = _json.loads(raw)
+                for f in ("name", "val"):
+                    if f not in out and _FLUID_HEX.match(str(d.get(f, ""))):
+                        out[f] = d[f]
+    except Exception:
+        pass
+    return out
+
+
+app.jinja_env.globals["fluid_fmt"] = _fluid_fmt
+
+
+@app.route("/api/fluid-fmt", methods=["GET", "POST"])
+@login_required
+def api_fluid_fmt():
+    import json as _json
+    if request.method == "GET":
+        return jsonify(ok=True, **_fluid_fmt(request.args.get("ot", type=int)))
+    d = request.get_json(silent=True) or {}
+    name, val = str(d.get("name", "")), str(d.get("val", ""))
+    if not (_FLUID_HEX.match(name) and _FLUID_HEX.match(val)):
+        return jsonify(ok=False, error="لون غير صحيح"), 400
+    ot = int(d.get("ot") or 0)
+    key = "fluid_fmt_default" if (d.get("scope") == "all" or not ot) else ("fluid_fmt_%d" % ot)
+    db = get_db()
+    set_setting(db, key, _json.dumps({"name": name, "val": val}))
+    db.commit()
+    return jsonify(ok=True)
+
+
 # v222: موضع (يسار/وسط/يمين) سطر Examiner + التاريخ بتقرير نخاع العظم — يُحفظ كإعداد عام ويظهر زر تبديله بمعاينة التصميم فقط
 app.jinja_env.globals["bma_sign_align"] = lambda: (get_setting(get_db(), "bma_sign_align", "left") if get_setting(get_db(), "bma_sign_align", "left") in ("left", "center", "right") else "left")
 
@@ -17495,6 +17583,7 @@ def app_settings():
             try:
                 rv_size = max(8, min(30, int(rv_size_raw)))
                 set_setting(db, "result_value_font_size", str(rv_size))
+                set_setting(db, "result_value_font_size_v271", "1")   # v271: بعد أول حفظ يدوي يُحترم الرقم المحفوظ
             except ValueError:
                 pass
 
@@ -17803,7 +17892,7 @@ def app_settings():
         "lab_title_font_size": get_setting(db, "lab_title_font_size", "20"),
         "letterhead_font_family": get_setting(db, "letterhead_font_family", "Segoe UI, Tahoma, Arial, sans-serif"),
         "test_name_font_size": get_setting(db, "test_name_font_size", "16"),
-        "result_value_font_size": get_setting(db, "result_value_font_size", "16"),
+        "result_value_font_size": _rv_font_size(db),
         "results_font_scale": get_setting(db, "results_font_scale", "100"),
         "results_autofit_a4": get_setting(db, "results_autofit_a4", "0"),
         "results_autofit_min": get_setting(db, "results_autofit_min", "70"),
@@ -20504,9 +20593,12 @@ def _v80_sync_bf_to_retic(db, ot, parameters, user_id, now, patient_id):
         def _has(r):
             return r is not None and (r["value_numeric"] is not None or (r["value_text"] or "") != "")
         copied = False
+        _corr_off_now = lis_corr_off_order(db, ot["order_id"])
         for nm, bp in bf_params.items():
             rp = rby.get(nm)
             if not rp:
+                continue
+            if _corr_off_now and nm == "Corrected Retic count":
                 continue
             src = db.execute("SELECT * FROM results WHERE order_test_id=? AND test_parameter_id=?", (ot["id"], bp["id"])).fetchone()
             if not _has(src):
@@ -20531,7 +20623,7 @@ def _v80_sync_bf_to_retic(db, ot, parameters, user_id, now, patient_id):
         # Corrected لو ما انكتب ببطاقة BF: يُحسب (من HCT الـCBC) ثم يُنسخ لبطاقة BF حتى يظهر هناك
         cbp = bf_params.get("Corrected Retic count")
         crp = rby.get("Corrected Retic count")
-        if copied and cbp and crp:
+        if copied and cbp and crp and not _corr_off_now:
             bsrc = db.execute("SELECT * FROM results WHERE order_test_id=? AND test_parameter_id=?", (ot["id"], cbp["id"])).fetchone()
             if not _has(bsrc):
                 _apply_retic_correction(db, rt, rparams, {}, "", user_id, now, patient_id)
@@ -20954,7 +21046,7 @@ _V86_LIVE_JS = r"""<script id="lis-v86-live">
   function calcCor(){
     cards(['Reticulocyte count','Corrected Retic count']).forEach(function(c){
       var rt=inp(findRow(c,'Reticulocyte count')), co=inp(findRow(c,'Corrected Retic count'));
-      if(!rt||!co) return;
+      if(!rt||!co||co.disabled) return;
       var h=cbcHct();
       if(h==null && CFG.hct) h=CFG.hct;
       if(h==null){ var hr=inp(findRow(c,'HCT')); if(hr) h=num(hr.value); }
@@ -24934,6 +25026,89 @@ except Exception as _ai_e:   # الذكاء الصناعي ميزة إضافية
     print("AI assistant not loaded:", _ai_e)
 
 
+
+# ====================== v273: حذف Corrected Retic لكل مريض + سطر ملاحظة حر بتقرير BMA ======================
+def lis_corr_off_order(db, order_id):
+    """True إذا العميل حذف Corrected Retic لهذا الطلب (order) — يمنع الحساب التلقائي ويخفيه من التقرير."""
+    try:
+        return get_setting(db, "corr_off_%s" % int(order_id), "") == "1"
+    except Exception:
+        return False
+
+
+def _lis_order_of_ot(db, ot_id):
+    try:
+        r = db.execute("SELECT order_id FROM order_tests WHERE id=?", (int(ot_id),)).fetchone()
+        return r["order_id"] if r else None
+    except Exception:
+        return None
+
+
+def lis_corr_off(ot_id):
+    """للقوالب: lis_corr_off(order_test_id)."""
+    try:
+        db = get_db()
+        oid = _lis_order_of_ot(db, ot_id)
+        return bool(oid) and lis_corr_off_order(db, oid)
+    except Exception:
+        return False
+
+
+def lis_test_code(ot_id):
+    try:
+        r = get_db().execute("SELECT td.code AS c FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id WHERE ot.id=?",
+                             (int(ot_id),)).fetchone()
+        return (r["c"] or "") if r else ""
+    except Exception:
+        return ""
+
+
+app.jinja_env.globals["lis_corr_off"] = lis_corr_off
+app.jinja_env.globals["lis_test_code"] = lis_test_code
+
+
+@app.route("/api/order-tests/<int:order_test_id>/corrected-off", methods=["POST"])
+@login_required
+def api_corrected_off(order_test_id):
+    db = get_db()
+    oid = _lis_order_of_ot(db, order_test_id)
+    if not oid:
+        return jsonify({"ok": False, "error": "التحليل غير موجود"}), 404
+    off = bool((request.get_json(silent=True) or {}).get("off"))
+    set_setting(db, "corr_off_%d" % oid, "1" if off else "")
+    if off:
+        # امسح قيمة Corrected المحفوظة (محسوبة أو مكتوبة) من كل تحاليل هذا الطلب — بدون حذف الصفوف حتى يبقى السجل سليماً
+        db.execute("UPDATE results SET value_numeric=NULL, value_text=NULL, flag=NULL, note=NULL "
+                   "WHERE test_parameter_id IN (SELECT id FROM test_parameters WHERE name='Corrected Retic count') "
+                   "AND order_test_id IN (SELECT id FROM order_tests WHERE order_id=?)", (oid,))
+    log_action("CorrectedRetic", "order", oid, "off" if off else "on")
+    db.commit()
+    return jsonify({"ok": True, "off": off})
+
+
+def _lis_ensure_bma_fields(db):
+    """BMA / BM Biopsy: يضمن وجود حقل 'Clinical notes' (أول حقل) كباراميتر نص — مرة وحدة."""
+    for code in ("BMA", "BMBIOPSY"):
+        td = db.execute("SELECT id FROM test_definitions WHERE code=?", (code,)).fetchone()
+        if not td:
+            continue
+        names = [(r["name"] or "").strip().lower() for r in db.execute("SELECT name FROM test_parameters WHERE test_definition_id=?", (td["id"],))]
+        if not any(n.startswith("clinical note") for n in names):
+            mn = db.execute("SELECT COALESCE(MIN(sort_order),0) AS m FROM test_parameters WHERE test_definition_id=?", (td["id"],)).fetchone()["m"]
+            db.execute("INSERT INTO test_parameters (test_definition_id, name, unit, result_type, sort_order) VALUES (?, 'Clinical notes', '', 'Text', ?)",
+                       (td["id"], (mn or 0) - 1))
+    db.commit()
+
+
+def ensure_bma_fields():
+    try:
+        _db = get_db()
+        _lis_ensure_bma_fields(_db)
+        _db.close()
+    except Exception as _e:
+        print("ensure_bma_fields:", _e)
+
+
 def ensure_blank_report_test():
     """يضيف تحاليل النظام الخاصة (Blank Report + Culture & Sensitivity) مرة وحدة إذا مو موجودة."""
     specs = [("BLANK", "Blank Report", "Special", "Comment"),
@@ -26471,6 +26646,7 @@ if __name__ == "__main__":
         pass
     init_db()
     ensure_blank_report_test()
+    ensure_bma_fields()
     _startup_mark("انتهى init_db")
     # v108: وحدة NRBC تصير "/100 WBC" (مرة واحدة فقط؛ لا تكتب فوق وحدة عدّلها المشرف يدوياً بعد ذلك)
     try:

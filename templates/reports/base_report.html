@@ -1238,5 +1238,102 @@ window.lisTabSpaces = function (back) {
 })();
 </script>
 
+
+{# v273: حذف Corrected Retic لهذا المريض — الزر شاشة فقط #}
+{% set _x_ot = order_test_id|default(0) %}
+{% set _x_tc = lis_test_code(_x_ot) if _x_ot else '' %}
+{% set _x_off = lis_corr_off(_x_ot) if _x_ot else False %}
+<style>
+.lis-x-bar{position:fixed;bottom:14px;right:14px;z-index:9997;display:flex;gap:8px;font:700 12px Tahoma,Arial,sans-serif;direction:rtl}
+.lis-x-bar button{background:#7c2d12;color:#fff;border:0;border-radius:9px;padding:8px 12px;cursor:pointer;opacity:.9}
+.lis-x-bar button.on{background:#166534}
+@media print{.lis-x-bar{display:none!important}}
+</style>
+<script id="lis-v273-extras">
+(function(){
+  var OT = {{ _x_ot|int }}, TC = {{ _x_tc|tojson }}, OFF = {{ 1 if _x_off else 0 }};
+  function norm(e){ return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
+  /* ---- 1) إزالة Corrected Retic (الاسم + القيمة + الوحدة) لو العميل حذفه ---- */
+  function dropCorrected(){
+    if(!OFF) return;
+    var els = Array.prototype.slice.call(document.querySelectorAll('td,th,div,p,span,b,li,label'));
+    els.forEach(function(e){
+      if(!e.isConnected || e.closest('.lis-x-bar,script,style')) return;
+      var t = norm(e);
+      if(!/^Corrected\s*retic/i.test(t) || t.length > 90) return;
+      if(e.tagName === 'TD' || e.tagName === 'TH'){
+        var n1 = e.nextElementSibling, n2 = n1 && n1.nextElementSibling;
+        var rm = [e];
+        if(n1 && n1.tagName === 'TD' && !/[A-Za-z]{4,}/.test(norm(n1))) rm.push(n1);
+        if(n2 && n2.tagName === 'TD' && rm.length === 2 && !/[A-Za-z]{4,}/.test(norm(n2))) rm.push(n2);
+        rm.forEach(function(x){ var b = document.createElement('td'); b.innerHTML = '&nbsp;'; x.parentNode.replaceChild(b, x); });
+        return;
+      }
+      /* عنصر مستقل: اصعد لأكبر أب يحوي Corrected فقط */
+      var h = e;
+      while(h.parentElement && h.parentElement !== document.body){
+        var pt = norm(h.parentElement);
+        if(/^Corrected\s*retic/i.test(pt) && pt.length <= 90 && !/^(TABLE|TBODY|TR|TD)$/.test(h.parentElement.tagName)) h = h.parentElement; else break;
+      }
+      if(h.parentNode) h.parentNode.removeChild(h);
+    });
+  }
+  /* ---- 3) زر حذف/إرجاع Corrected (شاشة فقط) ---- */
+  function addBtn(){
+    if(!OT || !(TC === 'BF' || TC === 'BFRETIC' || TC === 'RETIC')) return;
+    var bar = document.createElement('div'); bar.className = 'lis-x-bar no-print';
+    var b = document.createElement('button'); b.type = 'button'; b.className = OFF ? 'on' : '';
+    b.textContent = OFF ? '↩ إرجاع Corrected Retic' : '🚫 حذف Corrected Retic لهذا المريض';
+    b.onclick = function(){
+      b.disabled = true;
+      fetch('/api/order-tests/' + OT + '/corrected-off', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({off: !OFF})})
+        .then(function(r){ return r.json(); }).then(function(j){ if(j && j.ok) location.reload(); else { b.disabled = false; alert('تعذّر التنفيذ'); } })
+        .catch(function(){ b.disabled = false; });
+    };
+    bar.appendChild(b); document.body.appendChild(bar);
+  }
+  function go(){ try{ dropCorrected(); addBtn(); }catch(e){} }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+  window.addEventListener('load', function(){ setTimeout(dropCorrected, 60); });
+  window.addEventListener('beforeprint', dropCorrected);
+})();
+</script>
+
+<script id="lis-v271-retic-line">
+/* v271: مع تقرير Blood film فقط: Reticulocyte count وCorrected Retic count بسطر واحد جنب بعض (مو فوق بعض).
+   تقرير Retic لوحده (بدون Blood film) ما يتأثر. يعمل بدون الاعتماد على شكل القالب: يدمج العنصرين بسطر flex. */
+(function(){
+  function run(){ try{
+    if(!/Blood film/i.test(document.body.innerText || '')) return;
+    if(document.querySelector('.lis-retic-line')) return;
+    var all = Array.prototype.slice.call(document.querySelectorAll('div,p,span,li,b,strong,label,h3,h4,h5'));
+    function norm(e){ return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
+    function pick(re, notRe){
+      var hit = null;
+      for(var i = 0; i < all.length && !hit; i++){
+        var e = all[i]; if(e.closest('table.bf-box, table, .lis-retic-line')) continue;
+        var t = norm(e); if(!re.test(t) || (notRe && notRe.test(t)) || t.length > 90) continue;
+        hit = e;
+      }
+      if(!hit) return null;
+      while(hit.parentElement && hit.parentElement !== document.body){
+        var pt = norm(hit.parentElement);
+        if(re.test(pt) && !(notRe && notRe.test(pt)) && pt.length <= 90 && !/^(TABLE|TBODY|TR|TD)$/.test(hit.parentElement.tagName)) hit = hit.parentElement; else break;
+      }
+      return hit;
+    }
+    var a = pick(/^Reticulocyte count/i, /Corrected/i), b = pick(/^Corrected Retic/i, null);
+    if(!a || !b || a === b || a.contains(b) || b.contains(a)) return;
+    var w = document.createElement('div'); w.className = 'lis-retic-line';
+    w.style.cssText = 'display:flex;flex-wrap:nowrap;gap:70px;align-items:baseline;direction:ltr;text-align:left;';
+    a.parentNode.insertBefore(w, a); w.appendChild(a); w.appendChild(b);
+    [a, b].forEach(function(x){ x.style.display = 'block'; x.style.margin = '0'; x.style.whiteSpace = 'nowrap'; x.style.fontSize = '14px'; x.style.fontStyle = 'normal'; Array.prototype.forEach.call(x.querySelectorAll('*'), function(c){ c.style.fontSize = '14px'; c.style.fontStyle = 'normal'; }); });
+    /* إزالة <br> فاصل صار يتيماً بين العنصرين */
+    Array.prototype.slice.call(w.parentNode.children).forEach(function(n){ if(n.tagName === 'BR' && n.previousElementSibling === w) n.parentNode.removeChild(n); });
+  }catch(e){} }
+  window.addEventListener('load', function(){ setTimeout(run, 120); });
+  window.addEventListener('beforeprint', run);
+})();
+</script>
 </body>
 </html>

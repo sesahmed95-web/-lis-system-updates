@@ -1005,6 +1005,68 @@
         {% endif %}
       {% endif %}
 
+      {% if ot['test_code'] == 'FLUIDEXAM' %}
+      {# v270: ألوان خط تقرير Fluid (الافتراضي أسود) تُعدَّل أثناء كتابة النتيجة؛ الوحدات تُعدَّل بالضغط على خانة «الوحدة» بالجدول #}
+      {% set _fm = fluid_fmt(ot['id']) if fluid_fmt is defined else {} %}
+      <div class="fx-entry-colors" style="margin:6px 0 8px; padding:6px 10px; border:1px dashed #94a3b8; border-radius:8px; background:#f8fafc; font-size:13px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <b>🎨 ألوان تقرير Fluid:</b>
+        <label>الأسماء <input type="color" id="fxEn{{ ot['id'] }}" value="{{ _fm.get('name') or '#111111' }}" style="width:34px;height:24px;padding:0;vertical-align:middle;"></label>
+        <label>النتائج والوحدات <input type="color" id="fxEv{{ ot['id'] }}" value="{{ _fm.get('val') or '#111111' }}" style="width:34px;height:24px;padding:0;vertical-align:middle;"></label>
+        <button type="button" class="btn small secondary" id="fxEr{{ ot['id'] }}">⚫ أسود</button>
+        <button type="button" class="btn small secondary" id="fxEa{{ ot['id'] }}" title="يصير هذا اللون الافتراضي لكل تقارير Fluid">اجعله الافتراضي</button>
+        <span id="fxEm{{ ot['id'] }}" style="color:#15803d"></span>
+        <span class="muted" style="font-size:12px;">الوحدة: اضغط على خانة «الوحدة» بالجدول لتعديلها (اكتب - لإخفائها).</span>
+      </div>
+      <script>
+      (function () {
+        var id = {{ ot['id'] }}, n = document.getElementById('fxEn' + id), v = document.getElementById('fxEv' + id), m = document.getElementById('fxEm' + id);
+        function save(scope) {
+          fetch('/api/fluid-fmt', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ot: id, name: n.value, val: v.value, scope: scope }) })
+            .then(function (r) { return r.json(); }).then(function (j) { m.style.color = j && j.ok ? '#15803d' : '#b91c1c'; m.textContent = j && j.ok ? 'تم الحفظ ✓' : ((j && j.error) || 'تعذّر الحفظ'); })
+            .catch(function () { m.style.color = '#b91c1c'; m.textContent = 'تعذّر الاتصال'; });
+        }
+        n.addEventListener('change', function () { save('one'); }); v.addEventListener('change', function () { save('one'); });
+        document.getElementById('fxEa' + id).addEventListener('click', function () { save('all'); });
+        document.getElementById('fxEr' + id).addEventListener('click', function () { n.value = '#111111'; v.value = '#111111'; save('one'); });
+      })();
+      </script>
+      {% endif %}
+
+      {% if ot['test_code'] in ('RETIC', 'BF', 'BFRETIC') %}
+      {# v273: حذف Corrected Retic لهذا المريض (الاسم + النتيجة) — بدونه يرجع يُحسب تلقائياً #}
+      {% set _co = lis_corr_off(ot['id']) %}
+      <div class="lis-corr-bar" data-ot="{{ ot['id'] }}" data-off="{{ 1 if _co else 0 }}" style="margin:6px 0 8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:13px;">
+        <button type="button" class="btn small secondary lis-corr-btn" style="padding:3px 10px;">{{ '↩ إرجاع Corrected Retic' if _co else '🚫 حذف Corrected Retic لهذا المريض' }}</button>
+        <span class="muted lis-corr-msg" style="font-size:12px;">{{ 'محذوف: لا يُحسب ولا يظهر بالتقرير.' if _co else 'يُحسب تلقائياً من HCT — اضغط الزر إذا ما تريده بالتقرير.' }}</span>
+      </div>
+      <script>
+      (function () {
+        var bar = document.currentScript.previousElementSibling, id = bar.getAttribute('data-ot');
+        function applyOff(off) {
+          var ins = document.querySelectorAll('[name^="ot' + id + '_param_"]');
+          Array.prototype.forEach.call(ins, function (el) {
+            var tr = el.closest('tr'); var nm = tr && tr.querySelector('.lis-pname');
+            if (!nm || !/^\s*Corrected\s*Retic/i.test(nm.textContent)) return;
+            if (off) { el.value = ''; el.disabled = true; tr.style.display = 'none'; } else { el.disabled = false; tr.style.display = ''; }
+          });
+        }
+        if (bar.getAttribute('data-off') === '1') { applyOff(true); document.addEventListener('DOMContentLoaded', function () { applyOff(true); }); }
+        bar.querySelector('.lis-corr-btn').addEventListener('click', function () {
+          var off = bar.getAttribute('data-off') !== '1', btn = this, msg = bar.querySelector('.lis-corr-msg');
+          btn.disabled = true;
+          fetch('/api/order-tests/' + id + '/corrected-off', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ off: off }) })
+            .then(function (r) { return r.json(); }).then(function (j) {
+              btn.disabled = false;
+              if (!j || !j.ok) { msg.textContent = 'تعذّر التنفيذ'; return; }
+              bar.setAttribute('data-off', off ? '1' : '0'); applyOff(off);
+              btn.textContent = off ? '↩ إرجاع Corrected Retic' : '🚫 حذف Corrected Retic لهذا المريض';
+              msg.textContent = off ? 'محذوف: لا يُحسب ولا يظهر بالتقرير.' : 'رجع يُحسب تلقائياً من HCT.';
+            }).catch(function () { btn.disabled = false; msg.textContent = 'تعذّر الاتصال'; });
+        });
+      })();
+      </script>
+      {% endif %}
+
       <table>
         <thead><tr>
           <th>{{ t('parameter') }}</th><th>{{ t('unit') }}</th><th>{{ t('range') }}</th><th>{{ t('result') }}</th><th>{{ t('flag') }}</th>
@@ -1025,6 +1087,15 @@
               {% endif %}
             </td>
             <td>
+              {% if ot['test_code'] == 'FLUIDEXAM' and (p['name']|lower|replace(' ','')) in ('specimen', 'sampletype', 'fluidtype') %}
+              {# v269: اختيار نوع السائل بضغطة (يُكتب داخل التقرير) — يبقى الحقل قابلاً للكتابة الحرة #}
+              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:4px;">
+                {% for sp in ['CSF', 'Ascitic fluid', 'Pleural aspirate', 'Synovial fluid', 'Pericardial effusion'] %}
+                <button type="button" class="btn small secondary" style="padding:2px 9px; font-size:13px;"
+                  onclick="var f=document.getElementById('{{ fid }}'); f.value='{{ sp }}'; f.dispatchEvent(new Event('input', {bubbles: true})); f.dispatchEvent(new Event('change', {bubbles: true}));">{{ sp }}</button>
+                {% endfor %}
+              </div>
+              {% endif %}
               {% if p['result_type'] == 'Text' %}
               {% if p['name'] in ('Cellularity', 'Megakaryocytes', 'Myelopoiesis', 'Erythropoiesis', 'Clinical notes', 'Conclusion', 'Sickling Test', 'Hb H preparation', 'Biopsy No') %}
               <div class="math-toolbar" style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:4px;">
