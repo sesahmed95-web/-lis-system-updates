@@ -26,6 +26,7 @@ supervisor can see exactly what the analyzer sent and adjust the Mapcodes
 table or the analyzer's Specimen ID entry accordingly.
 """
 
+import re
 import socket
 import threading
 import time
@@ -100,6 +101,29 @@ def _normalize_test_code_candidates(field: str):
 
 
 
+def _normalize_component_delim(records):
+    """v259: بعض الأجهزة (Beckman DxH 520 حسب سجل الجهاز) ترسل ! بدل ^ كفاصل مكوّنات
+    (^^^WBC تصل !!!WBC، والعينة 004^ تصل 004!). نقرأ الفاصل المعلن بسجل H (الحرف الرابع: H|\\^&)،
+    ولو ما اتضح نكتشفه من أكواد R التي تبدأ بـ !!! ثم نحوّله إلى ^ ليمر على نفس منطق المطابقة. آمن للتكرار."""
+    comp = None
+    for rec in records:
+        if rec[:1].upper() == "H" and len(rec) >= 5:
+            c = rec[3]
+            if c not in "^|\\&.,;: \t" and not c.isalnum():
+                comp = c
+            break
+    if comp is None:
+        for rec in records:
+            if rec[:1].upper() == "R":
+                f = rec.split("|")
+                if len(f) > 2 and f[2].startswith("!!!"):
+                    comp = "!"
+                    break
+    if comp:
+        return [r if r[:1].upper() == "H" else r.replace(comp, "^") for r in records]
+    return records
+
+
 # ----------------------------------------------------------------------------
 # مطابقة العينة + المريض + الأعلام (تحسينات هذي النسخة)
 # ----------------------------------------------------------------------------
@@ -122,6 +146,11 @@ def _id_variants(sid):
     return out
 
 
+def _today_sql():
+    """تاريخ اليوم كنص SQL (دالة منفصلة ليسهل اختبارها)."""
+    return "date('now','localtime')"
+
+
 def _find_specimen_order_tests(db, specimen_id):
     """كل صفوف order_tests العائدة لهذا الـSpecimen ID. الترتيب:
     1) tube_barcode (مثل 19011T1)  2) barcode التحليل  3) رقم تسجيل الزيارة
@@ -139,6 +168,17 @@ def _find_specimen_order_tests(db, specimen_id):
             rows = db.execute(base + where + tail, params).fetchall()
             if rows:
                 return rows
+    # v264: رقم العينة اليومي (Sample No. مثل 004) — الجهاز يرسل هذا الرقم كـSpecimen ID. يتكرر كل يوم،
+    # فنأخذ زيارات اليوم فقط (والأحدث أولاً) حتى لا نكتب على مريض يوم سابق.
+    for sid in _id_variants(specimen_id):
+        if not sid or not sid.isdigit():
+            continue
+        rows = db.execute(
+            base + "WHERE EXISTS (SELECT 1 FROM visits v WHERE v.id=o.visit_id AND v.sample_no IS NOT NULL "
+            "AND v.sample_no<>'' AND CAST(v.sample_no AS INTEGER)=CAST(? AS INTEGER) "
+            "AND substr(v.created_at,1,10)=" + _today_sql() + ")" + tail, (sid,)).fetchall()
+        if rows:
+            return rows
     sid = _clean_id(specimen_id)
     if sid:
         rows = db.execute(base + "WHERE ot.tube_barcode LIKE ? OR ot.barcode LIKE ?" + tail,
@@ -389,6 +429,7 @@ def _send_astm_message(conn, records):
 def process_astm_message(records):
     """records: list of ASTM record strings (already split on CR), e.g.
     ['H|\\^&|...', 'P|1||009||SALIH ABASS...', 'O|1|009||...', 'R|1|^^^WBC|7.87|10*3/uL|...', 'L|1|N']"""
+    records = _normalize_component_delim(records)   # v264: فاصل مكوّنات !
     db = get_db()
     specimen_id = None
     specimen_tests = None      # order_tests العائدة لهذي العينة (تُحمَّل مرة وحدة)
@@ -403,16 +444,18 @@ def process_astm_message(records):
         rec_type = fields[0][:1].upper() if fields[0] else ""
 
         if rec_type == "O" and len(fields) > 2 and fields[2].strip():
-            specimen_id = _clean_id(fields[2])
+            specimen_id = _clean_id(fields[2].split("^")[0])
             specimen_tests = None
         elif rec_type == "P" and not specimen_id and len(fields) > 3 and fields[3].strip():
             # fallback: some analyzers only send the ID in the Patient record
-            specimen_id = _clean_id(fields[3])
+            specimen_id = _clean_id(fields[3].split("^")[0])
             specimen_tests = None
 
         elif rec_type == "R" and len(fields) > 4:
             test_field = fields[2]
             value_field = fields[3].strip()
+            if "^" in value_field and re.match(r"^[-+]?\d", value_field):   # v264: 6.82^ h → 6.82 (الجهاز يلصق علَماً بالقيمة)
+                value_field = value_field.split("^")[0].strip()
             units_field = fields[4].strip() if len(fields) > 4 else ""
             candidates = _normalize_test_code_candidates(test_field)
 
@@ -593,7 +636,7 @@ def _handle_connection(conn, addr):
                     if frames_text:
                         full_text = "".join(frames_text)
                         raw_log = full_text.replace("\r", " | ")
-                        records = full_text.split("\r")
+                        records = _normalize_component_delim(full_text.split("\r"))
                         query_ids = _extract_query_ids(records)
                         if query_ids:
                             # الجهاز يسأل عن معلومات عينة (بعد قراءة الباركود) —
@@ -657,10 +700,38 @@ def _serve_forever(host, port):
         pass
 
 
+def _v264_fix_mapcodes():
+    """v264 (مرة عند كل تشغيل، آمنة للتكرار): (1) حذف أكواد !!!XXX التي أنشأها الربط التلقائي بسبب فاصل ! (كان بينها !!!HCT مربوط بـRetic Count)،
+    (2) إضافة LY/MO/NE/EO/BA (نسب بلا %) لأجهزة DxH من أكواد LY%/MO%/NE%/EO%/BA% الموجودة."""
+    try:
+        db = get_db()
+        db.execute("DELETE FROM mapcodes WHERE machine_code LIKE '%!%'")
+        for base in ("LY", "MO", "NE", "EO", "BA"):
+            db.execute(
+                "INSERT INTO mapcodes (test_parameter_id, machine_name, machine_code, send_enabled, receive_enabled) "
+                "SELECT m.test_parameter_id, m.machine_name, ?, 0, 1 FROM mapcodes m "
+                "WHERE m.machine_code=? AND m.machine_name LIKE '%DxH%' AND NOT EXISTS ("
+                "SELECT 1 FROM mapcodes x WHERE x.machine_name=m.machine_name AND x.machine_code=?)",
+                (base, base + "%", base))
+        db.commit()
+        db.close()
+    except Exception:
+        pass
+
+
 def start_listener_if_enabled():
     """Call once at application startup. Reads settings and starts the
     background listener thread if the supervisor has enabled it."""
     global _server_thread
+    _v264_fix_mapcodes()
+    try:
+        restore_analyzer_backup()   # v266
+    except Exception:
+        pass
+    try:
+        start_persist_thread()      # v266
+    except Exception:
+        pass
     db = get_db()
     enabled = get_setting(db, "host_listener_enabled", "0") == "1"
     host = get_setting(db, "host_listener_ip", "0.0.0.0")
@@ -682,3 +753,166 @@ def stop_listener():
             _server_socket.close()
         except OSError:
             pass
+
+
+# =====================================================================
+# v266: حفظ إعدادات ربط الأجهزة بنسخة احتياطية مستقلة عن قاعدة البيانات
+# السبب: عند انطفاء الحاسبة فجأة أو تشغيل البرنامج من مجلد/قاعدة مختلفة كانت إعدادات المستمع
+# (التفعيل/المنفذ/IP) واسم الجهاز (analyzer_ip_map) وتعريفات الأجهزة (plus_devices) والرموز (mapcodes)
+# تضيع أو ترجع قديمة. الآن تُحفظ كل ٣٠ ثانية وعند كل تغيير بملفّين JSON (بجانب القاعدة + ProgramData)
+# مع fsync، وتُسترجع عند كل تشغيل قبل بدء المستمعات. (idempotent؛ لا تكتب فوق شيء أحدث من النسخة).
+# =====================================================================
+import json as _json
+import os as _os
+
+_PERSIST_KEY_RE = re.compile(r"^(host_|analyzer_|plus_hl7|plus_serial)")
+_persist_thread = None
+_persist_last = None
+
+
+def _persist_paths():
+    paths = []
+    try:
+        from database import DB_PATH
+        paths.append(_os.path.join(_os.path.dirname(_os.path.abspath(DB_PATH)), "analyzer_settings_backup.json"))
+    except Exception:
+        pass
+    base = _os.environ.get("PROGRAMDATA") or _os.environ.get("APPDATA") or _os.path.expanduser("~")
+    paths.append(_os.path.join(base, "LabSystem", "analyzer_settings_backup.json"))
+    return paths
+
+
+def _persist_collect():
+    db = get_db()
+    try:
+        data = {"v": 1, "saved_at": datetime.now().isoformat(timespec="seconds"), "settings": {}, "devices": [], "mapcodes": []}
+        for r in db.execute("SELECT key, value FROM settings").fetchall():
+            k = r[0]
+            if k and _PERSIST_KEY_RE.match(str(k)):
+                data["settings"][k] = r[1]
+        try:
+            for r in db.execute("SELECT name, brand, model, profile, mapping, created_at FROM plus_devices ORDER BY id").fetchall():
+                data["devices"].append(list(r))
+        except Exception:
+            pass
+        try:
+            for r in db.execute("SELECT test_parameter_id, machine_name, machine_code, send_enabled, receive_enabled FROM mapcodes").fetchall():
+                data["mapcodes"].append(list(r))
+        except Exception:
+            pass
+        return data
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+
+
+def save_analyzer_backup(force=False):
+    """يكتب نسخة الإعدادات بملفّين (تكتب فقط لو تغيّر المحتوى). يرجّع True إن كتب."""
+    global _persist_last
+    try:
+        data = _persist_collect()
+        body = {k: v for k, v in data.items() if k != "saved_at"}
+        sig = _json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
+        if not force and sig == _persist_last:
+            return False
+        txt = _json.dumps(data, ensure_ascii=False, indent=1, default=str)
+        ok = False
+        for p in _persist_paths():
+            try:
+                _os.makedirs(_os.path.dirname(p), exist_ok=True)
+                tmp = p + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(txt)
+                    f.flush()
+                    _os.fsync(f.fileno())
+                _os.replace(tmp, p)
+                ok = True
+            except Exception:
+                pass
+        if ok:
+            _persist_last = sig
+        return ok
+    except Exception:
+        return False
+
+
+def _persist_read():
+    """أحدث نسخة سليمة من الملفّين."""
+    best = None
+    for p in _persist_paths():
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                d = _json.load(f)
+            if isinstance(d, dict) and d.get("settings") is not None:
+                if best is None or str(d.get("saved_at", "")) > str(best.get("saved_at", "")):
+                    best = d
+        except Exception:
+            continue
+    return best
+
+
+def restore_analyzer_backup():
+    """يسترجع الإعدادات من النسخة الاحتياطية إن كانت قاعدة البيانات ناقصة أو أقدم منها. يرجّع عدد ما استُرجع."""
+    d = _persist_read()
+    if not d:
+        return 0
+    n = 0
+    db = None
+    try:
+        db = get_db()
+        for k, v in (d.get("settings") or {}).items():
+            if not _PERSIST_KEY_RE.match(str(k)):
+                continue
+            cur = get_setting(db, k, None)
+            if cur is None or str(cur) != str(v):
+                set_setting(db, k, "" if v is None else str(v))
+                n += 1
+        try:
+            have = db.execute("SELECT COUNT(*) FROM plus_devices").fetchone()[0]
+            if have == 0:
+                for r in d.get("devices") or []:
+                    db.execute("INSERT INTO plus_devices (name, brand, model, profile, mapping, created_at) VALUES (?,?,?,?,?,?)", r)
+                    n += 1
+        except Exception:
+            pass
+        try:
+            for r in d.get("mapcodes") or []:
+                if "!" in str(r[2] or ""):   # v268: أكواد !!!XXX خاطئة (ينظفها التشغيل) لا تُسترجع
+                    continue
+                x = db.execute("SELECT 1 FROM mapcodes WHERE test_parameter_id=? AND machine_name=? AND machine_code=? COLLATE NOCASE", (r[0], r[1], r[2])).fetchone()
+                if not x:
+                    db.execute("INSERT INTO mapcodes (test_parameter_id, machine_name, machine_code, send_enabled, receive_enabled) VALUES (?,?,?,?,?)", r)
+                    n += 1
+        except Exception:
+            pass
+        db.commit()
+    except Exception:
+        n = 0
+    finally:
+        try:
+            if db:
+                db.close()
+        except Exception:
+            pass
+    if n:
+        log_message("SYS", "restore_analyzer_backup", "Restored", f"استُرجع {n} عنصر من نسخة إعدادات الأجهزة")
+    return n
+
+
+def _persist_loop():
+    while not _stop_flag.is_set():
+        save_analyzer_backup()
+        for _ in range(30):
+            if _stop_flag.is_set():
+                break
+            time.sleep(1)
+
+
+def start_persist_thread():
+    global _persist_thread
+    if _persist_thread and _persist_thread.is_alive():
+        return
+    _persist_thread = threading.Thread(target=_persist_loop, daemon=True)
+    _persist_thread.start()

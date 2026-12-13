@@ -2765,6 +2765,10 @@ fetch('/api/inr-settings',{credentials:'same-origin'}).then(function(r){return r
 def _blank_btn(page_html):
     """يضيف زر «طباعة تقرير فارغ» بجانب أزرار الزيارة (قبل زر التقرير الشامل) بأي صفحة فيها رابط print/full-report. أي فشل = لا شي."""
     try:
+        # v268: الزر يظهر فقط بصفحة الزيارة (إدخال النتائج) وليس بقوائم النتائج/الطلبات/تاريخ المريض
+        from flask import request as _rq
+        if not re.fullmatch(r"/front-desk/visits/\d+/results/?", _rq.path or ""):
+            return ""
         m = re.search(r"/front-desk/visits/(\d+)/print/full-report", page_html)
         if not m or "lisBlankBtn" in page_html:
             return ""
@@ -2886,7 +2890,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
   <div class="cell" data-k="sex" data-l="الجنس"><div class="k" contenteditable="true">Sex</div><div class="v" contenteditable="true">{{ info.sex }}</div></div>
   <div class="cell" data-k="date" data-l="التاريخ"><div class="k" contenteditable="true">Sample Date</div><div class="v" contenteditable="true">{{ info.date }}</div></div>
   <div class="cell" data-k="time" data-l="الوقت"><div class="k" contenteditable="true">Sample Time</div><div class="v" contenteditable="true">{{ info.time }}</div></div>
-  {% if not info.other_lab %}<div class="cell" data-k="ref" data-l="الدكتور / Consultant"><div class="k" contenteditable="true">Consultant</div><div class="v" contenteditable="true">{{ info.ref }}</div></div>{% endif %}
+  {% if not info.other_lab %}<div class="cell" data-k="ref" data-l="الدكتور / Referred from"><div class="k" contenteditable="true">Referred from</div><div class="v" contenteditable="true">{{ info.ref }}</div></div>{% endif %}
   <div class="cell" data-k="reg" data-l="رقم المريض"><div class="k" contenteditable="true">Patient No.</div><div class="v" contenteditable="true">{{ info.reg }}</div></div>
   <div class="cell" data-k="sample" data-l="رقم العينة"><div class="k" contenteditable="true">Sample No.</div><div class="v" contenteditable="true">{{ info.sample }}</div></div>
  </div>

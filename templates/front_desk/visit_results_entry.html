@@ -738,7 +738,7 @@
       var chks = document.querySelectorAll('.lisCtrlPChk');
       for (var i = 0; i < chks.length; i++) chks[i].checked = false;
       if (box && box.id) { var c0 = document.querySelector('.lisCtrlPChk[value="' + box.id.replace('rbox_', '') + '"]'); if (c0 && !c0.disabled) c0.checked = true; }
-      try { document.getElementById('lisCtrlPNew').checked = localStorage.getItem('lisCtrlNew') === '1'; } catch (e) {}
+      try { document.getElementById('lisCtrlPNew').checked = false; } catch (e) {}   // v265: «الجديد فقط» لا يُحفظ بالمتصفح
       fetch(PRINTED_URL).then(function (r) { return r.json(); }).then(function (m) {
         var marks = document.querySelectorAll('.lisCtrlPMark');
         for (var i = 0; i < marks.length; i++) { var x = m[marks[i].getAttribute('data-id')]; marks[i].textContent = x && x.printed ? '🖨 طُبع' : (x && x.done ? '🆕 جديد' : ''); }
@@ -755,7 +755,7 @@
       var onlyNew = document.getElementById('lisCtrlPNew').checked;
       if (mode === 'test' && !ids.length) { alert('اختر تحليلاً واحداً على الأقل'); return; }
       closeDlg();
-      try { localStorage.setItem('lisCtrlNew', onlyNew ? '1' : '0'); localStorage.setItem('lisCtrlEnterMode', mode === 'test' ? 'all' : mode); } catch (e) {}
+      try { localStorage.setItem('lisCtrlNew', '0');   /* v265 */ localStorage.setItem('lisCtrlEnterMode', mode === 'test' ? 'all' : mode); } catch (e) {}
       var q = onlyNew ? 'new=1' : '';
       if (mode === 'test') {
         if (ids.length === 1 && !onlyNew) { lisPrintOne(parseInt(ids[0], 10)); return; }
@@ -772,7 +772,7 @@
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
         e.preventDefault(); e.stopPropagation();
         if (isOpen()) { go(); return; }
-        var m = 'all', nw = ''; try { m = localStorage.getItem('lisCtrlEnterMode') || 'all'; if (localStorage.getItem('lisCtrlNew') === '1') nw = 'new=1'; } catch (x) {}
+        var m = 'all', nw = ''; try { m = localStorage.getItem('lisCtrlEnterMode') || 'all'; } catch (x) {}
         if (m === 'panel') lisTopPrintBtn(withQ(PANEL_URL, nw), 'اللوحة المجمّعة'); else lisTopPrintBtn(withQ(ALL_URL, nw), 'طباعة النتائج المكتملة');
         return;
       }
@@ -783,7 +783,7 @@
         // v225: Ctrl+P = يفتح PDF النتائج المكتملة فوراً (بدون نافذة اختيار وبدون Enter). Ctrl+Shift+P = نافذة الخيارات.
         if (e.shiftKey) { if (!isOpen()) openDlg(); return; }
         if (isOpen()) { go(); return; }
-        var m2 = 'all', nw2 = ''; try { m2 = localStorage.getItem('lisCtrlEnterMode') || 'all'; if (localStorage.getItem('lisCtrlNew') === '1') nw2 = 'new=1'; } catch (x) {}
+        var m2 = 'all', nw2 = ''; try { m2 = localStorage.getItem('lisCtrlEnterMode') || 'all'; } catch (x) {}
         if (m2 === 'panel') lisTopPrintBtn(withQ(PANEL_URL, nw2), 'اللوحة المجمّعة'); else lisTopPrintBtn(withQ(ALL_URL, nw2), 'طباعة النتائج المكتملة');
         return;
       }
