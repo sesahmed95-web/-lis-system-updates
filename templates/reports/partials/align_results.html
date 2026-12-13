@@ -3,8 +3,10 @@
    تعطيل لمرة: أضف ?align=0 للرابط. استثناء جدول/عمود: أضف class="no-align" للجدول أو للخلية. #}
 <style>
   .ar-n { text-align:left !important; direction:ltr !important; padding-left:18px !important; }
-  .ar-rl, .ar-rh { display:inline-block; width:6.6ch; text-align:left; white-space:nowrap; }
-  .ar-rd { display:inline-block; width:2.4ch; text-align:center; }
+  /* v267: الرقمان قريبان من الشرطة (كان 6.6ch + 2.4ch + 6.6ch يباعدهم). min-width بدل width كي لا تتداخل الأرقام الطويلة */
+  .ar-rl { display:inline-block; min-width:3.6ch; text-align:right; white-space:nowrap; }
+  .ar-rh { display:inline-block; min-width:3.6ch; text-align:left; white-space:nowrap; }
+  .ar-rd { display:inline-block; min-width:1.4ch; text-align:center; }
   td.ar-r { text-align:center; direction:ltr; unicode-bidi:isolate; white-space:nowrap; }
   .ar-u { text-align:left !important; direction:ltr !important; padding-left:10px !important; white-space:nowrap; }
 </style>

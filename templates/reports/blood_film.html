@@ -122,6 +122,22 @@
   table.bf-box tr.concl td:not(.cap) { font-weight:400 !important; }   /* v242: Conclusion بنفس خط RBC/WBC/Platelet */
   table.bf-box td sup { font-size:.7em !important; }
 </style>
+<script id="lis-v263-morph">/* v263: خط RBC/WBC/Platelet/Conclusion = خط الحقل المقابل */
+(function(){function fix(){try{
+ var sz=0,rows=document.querySelectorAll('table.bf-box tr[data-grp="morph"]');
+ for(var i=0;i<rows.length&&!sz;i++){var v=rows[i].querySelector('td[colspan]');if(!v)continue;
+  var w=document.createTreeWalker(v,NodeFilter.SHOW_TEXT,null),n,el=null;
+  while((n=w.nextNode())){if((n.nodeValue||'').trim()&&n.parentNode&&!(n.parentNode.closest&&n.parentNode.closest('.rs-t,button'))){el=n.parentNode;break;}}
+  if(!el)continue;
+  sz=parseFloat(getComputedStyle(el).fontSize)||0;}
+ if(!sz){var vv=document.querySelector('table.bf-box tr[data-grp="morph"] td[colspan]');if(vv)sz=parseFloat(getComputedStyle(vv).fontSize)||0;}
+ if(!sz)return;
+ document.querySelectorAll('table.bf-box tr[data-grp="morph"] td.cap').forEach(function(td){
+  td.style.setProperty('font-size',sz+'px','important');
+  td.querySelectorAll('*').forEach(function(e){if(e.tagName!=='SUP'&&e.tagName!=='BUTTON')e.style.setProperty('font-size',sz+'px','important');});});
+ }catch(e){}}
+ window.addEventListener('load',function(){setTimeout(fix,60);});
+})();</script>
 <table class="bf-box{{ ' bf-fr' if fr else '' }}">
   <tr data-grp="cbc">
     {% if 'wbc count' not in _hid %}{{ labtd('WBC Count:', sm, edit, false, 'l', 'width:23%', rn=rn) }}<td class="v" style="width:15%">{{ wbc }}</td><td class="u">{{ un(u_wbc) }}</td>

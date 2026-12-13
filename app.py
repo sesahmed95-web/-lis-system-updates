@@ -264,6 +264,15 @@ from translations import t
 from barcode_gen import generate_code39, generate_code128, generate_qr
 import cloud_sync
 import astm_host
+
+
+def _astm_persist_now():
+    """v266: نسخة فورية لإعدادات ربط الأجهزة (بجانب النسخة الدورية كل ٣٠ ثانية) كي لا يضيع تغيير عند انطفاء الحاسبة."""
+    try:
+        astm_host.save_analyzer_backup()
+    except Exception:
+        pass
+
 import license_manager
 import auto_updater
 import secrets
@@ -7932,6 +7941,12 @@ def _v219_ensure_printed(db):
         pass
 
 
+# v263: «الجديد فقط» = لم يُطبع أبداً، أو عُدّلت نتيجته بعد آخر طباعة (قبل: تحليل مطبوع ثم معدَّل كان يختفي من الطباعة)
+_V263_PRINTED_OK = ("SELECT p.order_test_id FROM ot_printed p WHERE datetime(p.printed_at) >= datetime(COALESCE("
+                    "(SELECT MAX(r.entered_at) FROM results r WHERE r.order_test_id=p.order_test_id), '1970-01-01'))")
+_V263_NEW_FRAG = " AND ot.id NOT IN (" + _V263_PRINTED_OK + ")"
+
+
 def _v219_sel_sql(only_ots=False):
     """جزء SQL إضافي يُضاف لاستعلامات الطباعة حسب ?ots= و ?new=1 (أرقام فقط → آمن)."""
     try:
@@ -7943,7 +7958,7 @@ def _v219_sel_sql(only_ots=False):
                 frag += " AND ot.id IN (%s)" % ",".join(ids)
         if request.args.get("new") == "1" and not only_ots:
             _v219_ensure_printed(get_db())
-            frag += " AND ot.id NOT IN (SELECT order_test_id FROM ot_printed)"
+            frag += _V263_NEW_FRAG
         return frag
     except Exception:
         return ""
@@ -7968,7 +7983,8 @@ def v219_printed_status(visit_id):
     db = get_db()
     _v219_ensure_printed(db)
     rows = db.execute(
-        "SELECT ot.id, ot.status, (SELECT 1 FROM ot_printed p WHERE p.order_test_id=ot.id) AS pr "
+        "SELECT ot.id, ot.status, (SELECT 1 FROM ot_printed p WHERE p.order_test_id=ot.id AND datetime(p.printed_at) >= "
+        "datetime(COALESCE((SELECT MAX(r.entered_at) FROM results r WHERE r.order_test_id=ot.id), '1970-01-01'))) AS pr "
         "FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=?", (visit_id,)).fetchall()
     return jsonify({str(r["id"]): {"done": r["status"] in ("Completed", "Verified"), "printed": bool(r["pr"])} for r in rows})
 
@@ -11425,9 +11441,12 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
             "_own_page_break": bool(p["panel_page_break"]),
             "_pe": {"ot": ot["id"], "td": ot["test_definition_id"], "p": p["name"]},
         })
+        _v265_coag_label_row(db, rows[-1], p["name"], display_name)
         _v256_apply_pe(rows[-1], _pe_map.get(p["name"]))
     if not rows:
         return []
+    if _is_coag:
+        rows = _v263_coag_sort(rows)
     for row in rows:
         if row.pop("_own_page_break", False):
             row["page_break_before"] = True
@@ -11703,6 +11722,9 @@ def _print_combined_panel_core(visit_id):
                 dept_order.append(dept)
             groups_by_dept[dept].extend(prev_rows)
 
+    for _d in dept_order:   # v265: ترتيب التخثر داخل القسم
+        groups_by_dept[_d] = _v265_coag_sort_group(groups_by_dept[_d])
+
     # ترتيب طباعة أقسام اللوحة المجمّعة — افتراضيًا أبجدي (كما هو بالاستعلام
     # فوق)؛ لو الأدمن حدد ترتيبًا مخصصًا من الإعدادات (combined_panel_group_order)
     # نقدّم الأقسام المذكورة هناك بنفس ترتيبها، وأي قسم غير مذكور يبقى بعدها
@@ -11961,6 +11983,143 @@ def _coag_view(view, is_coag):
     if view is not None and is_coag:
         view["range_col3"] = True
     return view
+
+
+# v265: أسماء التخثر الطويلة كما بالورقة المعتمدة + ترتيب موحّد داخل أي قسم يضم تحاليل تخثر (PT, INR, aPTT, Fibrinogen, BT, D-dimer)
+_V265_COAG_LABELS = {0: "Prothrombin time (P.T)", 1: "INR", 2: "Active partial thromboplastin time (aPTT)",
+                     3: "Fibrinogen level", 4: "Bleeding time", 5: "D-dimer"}
+
+
+def _v265_coag_name_rank(*names):
+    for nm in names:
+        k = re.sub(r"\s+", " ", (nm or "").strip().lower())
+        if not k or k.endswith(" control"):
+            continue
+        rk = _v263_coag_rank(k)
+        if rk in _V265_COAG_LABELS:
+            return rk
+    return None
+
+
+def _v265_coag_label_row(db, row, *names):
+    """يعيد تسمية صف تخثر بالاسم الطويل (الإعداد coag_long_names=0 يعطّل). تعديل الاسم من التقرير يغلب لأنه يُطبَّق بعدها."""
+    try:
+        if str(get_setting(db, "coag_long_names", "1")) != "1":
+            return
+        rk = _v265_coag_name_rank(*names)
+        if rk is not None:
+            row["name"] = _V265_COAG_LABELS[rk]
+    except Exception:
+        pass
+
+
+def _v265_coag_sort_group(rows):
+    """يرتّب صفوف قسم فيه تخثر: PT ثم INR ثم aPTT ثم Fibrinogen ثم BT ثم D-dimer؛ غيرها تبقى بترتيبها بعدهم. لا يمس قسماً بلا تخثر."""
+    try:
+        ranks = [_v265_coag_name_rank(r.get("_pe", {}).get("p") if isinstance(r.get("_pe"), dict) else None, r.get("name")) for r in rows]
+        if not any(x is not None for x in ranks):
+            return rows
+        idx = list(range(len(rows)))
+        idx.sort(key=lambda i: (ranks[i] if ranks[i] is not None else 9, i))
+        return [rows[i] for i in idx]
+    except Exception:
+        return rows
+
+
+_V263_COAG_ORDER = [
+    (("pt", "pt control", "prothrombin time", "prothrombin"), 0),
+    (("inr",), 1),
+    (("ptt", "aptt", "a.p.t.t", "ptt control", "aptt control", "partial thromboplastin time"), 2),
+    (("fibrinogen", "plasma fibrinogen con", "plasma fibrinogen", "fibrinogen level"), 3),
+    (("bleeding time", "bt"), 4),
+    (("d. dimer", "d.dimer", "d dimer", "d-dimer", "ddimer"), 5),
+]
+
+
+def _v263_coag_rank(nm):
+    k = re.sub(r"\s+", " ", (nm or "").strip().lower())
+    if k.endswith(" control") and k[:-8].strip() in ("pt", "ptt", "aptt"):
+        return _v263_coag_rank(k[:-8]) + 0.5
+    for names, rk in _V263_COAG_ORDER:
+        if k in names:
+            return rk
+    k2 = k.replace("-", " ").replace(".", " ")
+    k2 = re.sub(r"\s+", " ", k2).strip()
+    if k2.startswith("pt ") or k2 == "pt":
+        return 0
+    if k2.startswith("inr"):
+        return 1
+    if k2.startswith("ptt") or k2.startswith("aptt"):
+        return 2
+    if "fibrinogen" in k2:
+        return 3
+    if "bleeding" in k2:
+        return 4
+    if "dimer" in k2:
+        return 5
+    if "prothrombin" in k2:   # v265: "Prothrombin Time (PT)" وأمثالها
+        return 0
+    if "thromboplastin" in k2:   # v265: "Activated Partial Thromboplastin Time (aPTT)"
+        return 2
+    return 9
+
+
+def _v263_coag_sort(rows):
+    """ترتيب التخثر: PT ثم INR ثم PTT/aPTT ثم Fibrinogen ثم Bleeding time ثم D-Dimer؛ غيرها بعدهم بترتيبها الأصلي."""
+    try:
+        idx = list(enumerate(rows))
+        idx.sort(key=lambda t: (_v263_coag_rank(t[1].get("param_name") or (t[1].get("_pe") or {}).get("p") or t[1].get("name")), t[0]))
+        return [r for _, r in idx]
+    except Exception:
+        return rows
+
+
+_V263_COAG_UI = r"""<div class="pe-ui lis-coag-ui" style="direction:rtl">
+<button type="button" id="cgOpen" class="cg-b cg-pri" style="position:fixed;top:8px;left:170px;z-index:99997">✏️ الوحدة والمدى الطبيعي</button>
+<div id="cgBox" style="display:none;position:fixed;top:44px;left:12px;z-index:99998;width:560px;max-width:96vw;max-height:80vh;overflow:auto;background:#fff;border:1.5px solid #1e3a8a;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px;font:13px Tahoma,Arial">
+<div style="font-weight:700;color:#1e3a8a;margin-bottom:8px">اكتب الوحدة والمدى الطبيعي لكل تحليل ثم احفظ</div>
+<table id="cgTbl" style="width:100%;border-collapse:collapse"></table>
+<label style="display:block;margin:8px 0"><input type="checkbox" id="cgAll" checked> احفظها لكل تقارير هذا الفحص (المرضى القادمين أيضاً)</label>
+<div style="display:flex;gap:8px;align-items:center"><button type="button" class="cg-b cg-pri" id="cgSave">💾 حفظ</button><button type="button" class="cg-b" id="cgReset">↺ إرجاع الأصلي</button><button type="button" class="cg-b" id="cgClose">إغلاق</button><span id="cgMsg"></span></div>
+</div>
+<style>@media print{.pe-ui{display:none !important}}.cg-b{font:13px Tahoma,Arial;border:1px solid #94a3b8;background:#f1f5f9;border-radius:6px;padding:4px 10px;cursor:pointer}.cg-pri{background:#1e40af;color:#fff;border-color:#1e40af}#cgTbl td,#cgTbl th{padding:4px;border-bottom:1px solid #e2e8f0;text-align:right}#cgTbl input{width:100%;box-sizing:border-box;direction:ltr;font:13px Arial;padding:4px;border:1px solid #94a3b8;border-radius:4px}</style>
+<script>(function(){var D=__CG_DATA__,$=function(i){return document.getElementById(i)};
+var t=$('cgTbl');t.innerHTML='<tr><th>التحليل</th><th style="width:90px">الوحدة</th><th>المدى الطبيعي</th></tr>';
+D.rows.forEach(function(r,i){var tr=document.createElement('tr');tr.innerHTML='<td></td><td><input data-k="u"></td><td><input data-k="r"></td>';
+tr.children[0].textContent=r.p;tr.querySelector('[data-k=u]').value=r.unit||'';tr.querySelector('[data-k=r]').value=r.range||'';t.appendChild(tr)});
+$('cgOpen').onclick=function(){$('cgBox').style.display='block'};$('cgClose').onclick=function(){$('cgBox').style.display='none'};
+function post(m,b){return fetch('/api/panel-edit/'+D.visit,{method:m,credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){return r.json()})}
+$('cgSave').onclick=function(){var rows=[];Array.prototype.forEach.call(t.querySelectorAll('tr'),function(tr,i){if(!i)return;var m=D.rows[i-1],u=tr.querySelector('[data-k=u]').value.trim(),g=tr.querySelector('[data-k=r]').value.trim();
+var o={ot:m.ot,p:m.p};var ch=false;if(u!==(m.unit||'')){o.unit=u;ch=true}if(g!==(m.range||'')){o.tiers=g?[{label:null,value:g}]:[];ch=true}if(ch)rows.push(o)});
+if(!rows.length){$('cgMsg').textContent='لا تغيير';return}
+$('cgMsg').textContent='...';post('POST',{rows:rows,apply_all:$('cgAll').checked}).then(function(j){if(j.ok){location.reload()}else{$('cgMsg').textContent=j.error||'تعذّر الحفظ'}}).catch(function(){$('cgMsg').textContent='تعذّر الاتصال'})};
+$('cgReset').onclick=function(){if(!confirm('إرجاع الوحدة والمدى الأصليين؟'))return;post('DELETE',{all_type:$('cgAll').checked}).then(function(){location.reload()})};
+})();</script></div>"""
+
+
+def _v263_coag_inject(html, ot, rows):
+    """يضيف نافذة تعديل الوحدة/المدى لتقرير التخثر المنفرد (تعمل مع أي أسلوب جدول)."""
+    try:
+        data = []
+        for r in rows:
+            if r.get("result") in (None, ""):
+                continue
+            pn = (r.get("param_name") or r.get("name") or "").strip()
+            if not pn:
+                continue
+            tiers = r.get("range_tiers") or []
+            rng = "; ".join(str(t.get("value") or "") for t in tiers if t.get("value")) or (r.get("normal_range") or "")
+            data.append({"ot": ot["id"], "p": pn, "unit": r.get("unit") or "", "range": rng})
+        if not data or "</body>" not in html:
+            return html
+        payload = json.dumps({"visit": ot["visit_id"], "rows": data}, ensure_ascii=False).replace("<", "\\u003c")
+        ui = _V263_COAG_UI.replace("__CG_DATA__", payload)
+        i = html.rindex("</body>")
+        return html[:i] + ui + html[i:]
+    except Exception:
+        app.logger.exception("coag editor inject failed")
+        return html
+
 
 
 def _coag_fold_control(rows):
@@ -12587,7 +12746,7 @@ def api_report_edit(order_test_id):
             out = {}
             for k in _V234_EDIT_FIELDS:
                 v = j.get(k)
-                if isinstance(v, str) and v.strip() != (eff["base"].get(k) or "").strip():
+                if isinstance(v, str) and v.strip() != str(eff["base"].get(k) or "").strip():
                     out[k] = v.strip()[:200]
             pv = j.get("values") if isinstance(j.get("values"), dict) else {}
             orig = {p["name"]: p["orig"] for p in eff["params"]}
@@ -12778,7 +12937,7 @@ h+='</div>'});
 h+='<h4>➕ باراميترات مضافة لهذا التقرير</h4><div id="v242ex"></div><button type="button" id="v242add" style="background:#dcfce7;color:#166534;border:1px solid #16a34a">➕ إضافة باراميتر</button><div class="g" style="margin-top:8px">';
 var hasC=false;
 if(hasC){h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v234sc" style="width:auto"'+(d.show_comment?' checked':'')+'> إظهار حقل Comment في هذا التقرير المطبوع (الافتراضي: مخفي)</label></div>'}
-h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v241rl" style="width:auto"'+(d.show_ref_lab?' checked':'')+'> إظهار اسم المختبر المرسل بحقل Consultant (الافتراضي: يظهر)</label></div>';
+h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v241rl" style="width:auto"'+(d.show_ref_lab?' checked':'')+'> إظهار اسم المختبر المرسل بحقل Referred from (الافتراضي: يظهر)</label></div>';
 var FM=d.fmt||{};var FL=[['name','حجم أسماء الباراميترات'],['val','حجم النتائج'],['unit','حجم الوحدات'],['sec','حجم عناوين الأقسام'],['txt','حجم نصوص الوصف/Conclusion']];
 h+='</div><h4>\uD83D\uDD20 الأحجام ونوع الخط (لهذا التقرير فقط — اتركها فارغة للافتراضي)</h4><div class="g">';
 var DEF=d.def_fmt||{};FL.forEach(function(x){h+='<div><label>'+x[1]+' <span style="color:#94a3b8">(الافتراضي '+(DEF[x[0]]||'')+')</span></label><input type="number" min="6" max="40" data-fm="'+x[0]+'" placeholder="'+(DEF[x[0]]||'')+'" value="'+(FM[x[0]]||'')+'"></div>'});
@@ -13312,7 +13471,17 @@ def _print_report_impl_v79(order_test_id):
     if _coag_table and custom_rows is not None:
         # التخثر بأسلوب الجدول: Control يندمج مع PT/PTT (لا يُطبع كصف مستقل)
         _hasres = [_r for _r in custom_rows if _r["result"] not in (None, "")]
-        custom_rows = _coag_fold_control(_hasres)
+        try:
+            _v263_pe = _v256_pe_load(db, ot["id"], ot["test_definition_id"])
+            for _r in _hasres:
+                _v256_apply_pe(_r, _v263_pe.get((_r.get("param_name") or _r.get("name") or "").strip()))
+                if _r.get("range_tiers"):
+                    _r["normal_range"] = "; ".join(str(_t.get("value") or "") for _t in _r["range_tiers"])
+        except Exception:
+            app.logger.exception("coag pe apply failed")
+        custom_rows = _v263_coag_sort(_coag_fold_control(_hasres))
+        for _r in custom_rows:
+            _v265_coag_label_row(db, _r, _r.get("param_name"), _r.get("name"))
     elif auto_template:
         # تصميم تلقائي: نعرض فقط الباراميترات اللي انكتبت لها نتيجة حالية
         custom_rows = [_r for _r in custom_rows if _r["result"] not in (None, "")]
@@ -13331,7 +13500,7 @@ def _print_report_impl_v79(order_test_id):
     _v234_sample_no = _v234_pf.get("sample_no", (ot["visit_sample_no"] or (ot["barcode"] if "barcode" in ot.keys() else "") or ""))
     _v234_sample_time = _v234_pf.get("sample_time", _fmt_hhmm((ot["collected_at"] or ot["accessioned_at"] or "") if "collected_at" in ot.keys() else ""))
 
-    return render_template(
+    _v263_html = render_template(
         template_name,
         ot=ot, params=params, ranges=ranges, units=units, notes=notes, cbc_groups=cbc_groups,
         custom_rows=custom_rows, custom_heading=custom_heading,
@@ -13409,6 +13578,9 @@ def _print_report_impl_v79(order_test_id):
            if ot["test_code"] == "CBC" else {}),
     )
 
+    if _coag_table and custom_rows:
+        _v263_html = _v263_coag_inject(_v263_html, ot, custom_rows)
+    return _v263_html
 
 
 # ---------------------------------------------------------------- exam reports --
@@ -14079,7 +14251,72 @@ def _post_save_background(visit_id, order_test_ids=()):
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def _maybe_archive_visit_pdf(db, visit_id):
+def _v264_visit_sig(db, visit_id):
+    """v264: بصمة محتوى الزيارة (المريض + الزيارة + التحاليل + النتائج). تتغير عند إضافة تحليل أو تعديل نتيجة/ملاحظة."""
+    import hashlib as _hl
+    try:
+        v = db.execute("SELECT * FROM visits WHERE id=?", (visit_id,)).fetchone()
+        parts = [str(tuple(v)) if v else ""]
+        if v:
+            pr = db.execute("SELECT * FROM patients WHERE id=?", (v["patient_id"],)).fetchone()
+            parts.append(str(tuple(pr)) if pr else "")
+        for ot in db.execute("SELECT ot.* FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=? ORDER BY ot.id", (visit_id,)).fetchall():
+            parts.append(str(tuple(ot)))
+            for _tb, _sc in (("lis_panel_edits", "ot"), ("lis_panel_edits", "td"), ("lis_report_edits", None)):   # v265: تعديل الوحدة/المدى/بيانات التقرير يغيّر البصمة
+                try:
+                    if _tb == "lis_report_edits":
+                        _er = db.execute("SELECT * FROM lis_report_edits WHERE order_test_id=?", (ot["id"],)).fetchall()
+                    else:
+                        _er = db.execute("SELECT * FROM lis_panel_edits WHERE scope=? AND ref_id=? ORDER BY param_name",
+                                         (_sc, ot["id"] if _sc == "ot" else ot["test_definition_id"])).fetchall()
+                    parts.extend(str(tuple(x)) for x in _er)
+                except Exception:
+                    pass
+            for r in db.execute("SELECT * FROM results WHERE order_test_id=? ORDER BY id", (ot["id"],)).fetchall():
+                parts.append(str(tuple(r)))
+        return _hl.md5("\n".join(parts).encode("utf-8", "ignore")).hexdigest()
+    except Exception:
+        return ""
+
+
+def _v264_sig_get(db, visit_id):
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS visit_pdf_sig (visit_id INTEGER PRIMARY KEY, sig TEXT)")
+        r = db.execute("SELECT sig FROM visit_pdf_sig WHERE visit_id=?", (visit_id,)).fetchone()
+        return r["sig"] if r else None
+    except Exception:
+        return None
+
+
+def _v264_sig_set(db, visit_id, sig):
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS visit_pdf_sig (visit_id INTEGER PRIMARY KEY, sig TEXT)")
+        db.execute("INSERT OR REPLACE INTO visit_pdf_sig(visit_id, sig) VALUES(?,?)", (visit_id, sig))
+        db.commit()
+    except Exception:
+        pass
+
+
+def _v264_refresh_stale_archive(db, visit_id):
+    """v264: PDF الأرشيف الموجود قد يكون أقدم من آخر تعديل (تحليل أُضيف/نتيجة عُدّلت بعد الحفظ، أو توليد الخلفية لم ينتهِ).
+    قبل فتحه/طباعته نقارن بصمة الزيارة بالمحفوظة ونعيد توليده فوراً إن اختلفت (أو لو ما فيه بصمة: أرشيف قديم)."""
+    try:
+        cur = _v264_visit_sig(db, visit_id)
+        if cur and _v264_sig_get(db, visit_id) == cur:
+            return False
+        with _POSTSAVE_LOCKS_GUARD:
+            lk = _POSTSAVE_LOCKS.setdefault(visit_id, threading.Lock())
+        with lk:
+            cur = _v264_visit_sig(db, visit_id)
+            if cur and _v264_sig_get(db, visit_id) == cur:
+                return False
+            return bool(_maybe_archive_visit_pdf(db, visit_id, force=True))
+    except Exception:
+        _v74_log_exc("v264 refresh stale archive")
+        return False
+
+
+def _maybe_archive_visit_pdf(db, visit_id, force=False):
     """يحفظ نسخة PDF دائمة (موحّدة لكل نتائج الزيارة) بمجلد الأرشيف الثابت،
     بس إذا: (1) المدير ظبط مجلد أرشفة من الإعدادات، و(2) كل تحليل مطلوب
     بهذي الزيارة صار Completed أو Verified. تُستدعى من نفس نقطتي حفظ
@@ -14108,8 +14345,12 @@ def _maybe_archive_visit_pdf(db, visit_id):
         "SELECT ot.status FROM order_tests ot JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=?",
         (visit_id,),
     ).fetchall()]
-    if not statuses or any(s not in ("Completed", "Verified") for s in statuses):
+    if force:   # v264: فتح/طباعة يدوية: نولّد بما هو مكتمل حتى لو بقي تحليل بلا نتيجة (لازم ≥1 مكتمل)
+        if not any(s in ("Completed", "Verified") for s in statuses):
+            return False
+    elif not statuses or any(s not in ("Completed", "Verified") for s in statuses):
         return False  # لسا فيه تحليل ناقص نتيجة — ما نؤرشف بعد
+    _v264_sig_before = _v264_visit_sig(db, visit_id)   # بصمة قبل التوليد: لو تغيّر شيء أثناءه نكتشفه لاحقاً
 
     # v72: نفس "اللوحة المجمّعة" المصممة اللي تنطبع بالضبط؛ لو فشلت نرجع لمولّد التصاميم القديم
     html_content = None
@@ -14159,6 +14400,7 @@ def _maybe_archive_visit_pdf(db, visit_id):
         db.execute("DELETE FROM archive_deleted WHERE visit_id=?", (visit_id,)); db.commit()
     except Exception:
         pass
+    _v264_sig_set(db, visit_id, _v264_sig_before)
     return True
 
 
@@ -14545,6 +14787,9 @@ def pdf_archive_open(visit_id):
     db = get_db()
     _v90_fix_saved_reports(db)
     row = get_saved_report(db, visit_id)
+    if row and row["pdf_path"] and os.path.exists(row["pdf_path"]):
+        _v264_refresh_stale_archive(db, visit_id)   # v264: لا نفتح نسخة أقدم من آخر تعديل
+        row = get_saved_report(db, visit_id)
     if not row or not row["pdf_path"] or not os.path.exists(row["pdf_path"]):
         # v72: غير مؤرشف (زيارة قديمة أو انحذف الملف) => نولّده الآن من نفس اللوحة المصممة ونحفظه
         try:
@@ -15021,6 +15266,7 @@ def mapcodes_bulk_add_test():
         )
         added += 1
     db.commit()
+    _astm_persist_now()   # v267
     flash(f"تمت إضافة {added} عنصر — راجع وصحّح الأكواد بالأكواد الحقيقية من جهازك. ({skipped} كانوا موجودين مسبقاً وتُخطّوا)" if added or skipped else "هذا التحليل ما عنده عناصر رقمية.")
     return redirect(url_for("mapcodes_list"))
 
@@ -15041,6 +15287,7 @@ def mapcodes_list():
             (param_id, machine_name, machine_code, send_enabled, receive_enabled),
         )
         db.commit()
+        _astm_persist_now()   # v267
         flash("Mapcode added.")
         return redirect(url_for("mapcodes_list"))
 
@@ -15072,6 +15319,7 @@ def update_mapcode(mapcode_id):
         (machine_name, machine_code, send_enabled, receive_enabled, mapcode_id),
     )
     db.commit()
+    _astm_persist_now()   # v267
     flash(t(session.get("lang", "en"), "mapcode_updated"))
     return redirect(url_for("mapcodes_list"))
 
@@ -15082,6 +15330,7 @@ def delete_mapcode(mapcode_id):
     db = get_db()
     db.execute("DELETE FROM mapcodes WHERE id=?", (mapcode_id,))
     db.commit()
+    _astm_persist_now()   # v267
     flash(t(session.get("lang", "en"), "mapcode_deleted"))
     return redirect(url_for("mapcodes_list"))
 
@@ -15491,6 +15740,7 @@ def analyzer_ip_map():
                     lines.append(k.strip() + "=" + v.strip())
         set_setting(db, "analyzer_ip_map", ";".join(lines))
         db.commit()
+        _astm_persist_now()
         flash("تم حفظ ربط الأجهزة")
         return redirect(url_for("analyzer_ip_map"))
     cur = (get_setting(db, "analyzer_ip_map", "") or "").replace(";", "\n")
@@ -15520,6 +15770,7 @@ def host_interface():
         set_setting(db, "host_listener_port", port)
         set_setting(db, "host_auto_send_to_reception", "1" if request.form.get("auto_send_to_reception") else "0")
         db.commit()
+        _astm_persist_now()
         flash(t(session.get("lang", "en"), "host_settings_saved"))
         return redirect(url_for("host_interface"))
 
@@ -20826,7 +21077,10 @@ def _v87_archive_path(db, visit_id):
             _V88_ARCHIVE_ERR[visit_id] = "%s: %s" % (type(_e).__name__, _e)
         row = get_saved_report(db, visit_id)
     if row and row["pdf_path"] and os.path.exists(row["pdf_path"]):
-        return row["pdf_path"]
+        _v264_refresh_stale_archive(db, visit_id)   # v264
+        row = get_saved_report(db, visit_id) or row
+        if row["pdf_path"] and os.path.exists(row["pdf_path"]):
+            return row["pdf_path"]
     return None
 
 
@@ -22881,6 +23135,8 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         finally:
             try: db.close()
             except Exception: pass
+            if "plus_devices" in sql or "mapcodes" in sql:
+                _astm_persist_now()
 
     _HAS_RESULT = ("EXISTS(SELECT 1 FROM results r WHERE r.order_test_id=ot.id AND "
                    "(r.value_numeric IS NOT NULL OR TRIM(COALESCE(r.value_text,''))<>''))")
@@ -23234,6 +23490,7 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         finally:
             try: db.close()
             except Exception: pass
+        _astm_persist_now()
 
 
     # ---------------------------------------------------------------- تعلّم تلقائي: رموز الجهاز غير المربوطة تُربط بالمعاملات (بالاسم/الأسماء الشائعة) وتُعاد معالجة العينة
@@ -24187,6 +24444,10 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
 
     try:
         _plus_routes()
+        try:
+            astm_host.restore_analyzer_backup()   # v266: استرجاع إعدادات الأجهزة قبل تشغيل الجسور
+        except Exception:
+            pass
         _bridges_boot()
     except Exception as _pe:   # الإضافات اختيارية: أي خطأ فيها لا يوقف المساعد ولا البرنامج
         print("LIS-PLUS not loaded:", _pe)
