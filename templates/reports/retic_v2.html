@@ -21,13 +21,30 @@
 {% if ('Corrected Retic count' in params) and not _off and (params.get('Corrected Retic count', '')|string|trim) %}
   {% set _ = ITEMS.append(('Corrected Retic count', params.get('Corrected Retic count', ''), unit_of('Corrected Retic count', '%')|trim)) %}
 {% endif %}
+{# v286: Conclusion / Comment / Note / Remark (كباراميتر) ما تدخل الشبكة كحقل صغير — تصير صف نص كامل داخل الجدول #}
+{% set NOTE_ROWS = [] %}
+{% set CONC = {'fb': '', 'cm': '', 'nt': ''} %}
 {% for k, v in params.items() %}
   {% set kk = nk(k)|trim %}
   {% if kk not in ('reticulocytecount','correctedreticcount','hct','hematocrit') and (v is not none) and (v|string|trim) and not (k|string).endswith('_desc') %}
-    {% set _ = ITEMS.append((k, v|string|trim, unit_of(k, '')|trim)) %}
+    {% if kk == 'conclusion' %}
+      {% set _ = CONC.update({'fb': v|string|trim}) %}
+    {% elif kk.startswith('comment') and not CONC.cm %}
+      {% set _ = CONC.update({'cm': v|string|trim}) %}
+    {% elif kk in ('note','notes') and not CONC.nt %}
+      {% set _ = CONC.update({'nt': v|string|trim}) %}
+    {% elif kk.startswith('comment') or kk.startswith('note') or kk.startswith('remark') or kk.startswith('clinicalnote') or kk.startswith('interpretation') %}
+      {% set _ = NOTE_ROWS.append((k, v|string|trim)) %}
+    {% else %}
+      {% set _ = ITEMS.append((k, v|string|trim, unit_of(k, '')|trim)) %}
+    {% endif %}
   {% endif %}
 {% endfor %}
 {% set corr_note = (notes.get('Corrected Retic count', '') if (notes is defined and not _off and (params.get('Corrected Retic count', '')|string|trim)) else '') %}
+{% if corr_note and not CONC.nt %}{% set _ = CONC.update({'nt': corr_note}) %}{% endif %}
+{# ثلاث خانات اختيارية يكتب بأي وحدة منها العميل (بالمعاينة) وتنطبع هي فقط؛ الفاضية ما تنطبع #}
+{% set OPT = [('Conclusion', 'retic-concl', CONC.fb), ('Comment', 'retic-comment', CONC.cm), ('Note', 'retic-note', CONC.nt)] %}
+{% set span = 3 * per %}
 
 <style>
   .rt { direction:ltr; text-align:left; font-family:Cambria, "Times New Roman", serif; color:#111; margin-top:10px; }
@@ -41,6 +58,21 @@
   @media screen { .rt-concl.x-empty { opacity:.75; } .rt-concl .cb { border:1px dashed #94a3b8; border-radius:6px; padding:4px 8px; min-height:44px; } }
   @media print { .rt-concl.x-empty { display:none !important; } }
   .rt-note { font-size:12px; font-style:italic; color:#444; margin-top:6px; }
+  /* v286: صفوف Conclusion / Note / Comment داخل الجدول */
+  .rt table.rg th { padding:6px 8px; font-size:15px; font-weight:700; text-align:center; border:1px solid #111; background:#eee; white-space:nowrap; }
+  .rt.s3 table.rg th { border-color:#5b7db1; background:#d5e2f7; }
+  .rt.s4 table.rg th { border-color:#555; background:#e3e3e3; }
+  .rt.s5 table.rg th { border:0; border-right:1px solid #b9dde1; border-bottom:1px solid #b9dde1; background:#d3edf0; }
+  .rt.s5 table.rg th:last-child { border-right:0; }
+  .rt.s7 table.rg th { border:0; border-top:2px solid #111; border-bottom:1px solid #9aa3b2; background:#f4f4f4; }
+  .rt table.rg td.nt { text-align:left; white-space:normal; font-size:14px; padding:6px 10px; }
+  .rt table.rg tr.rt-crow td.nt .cb { font-size:14px; min-height:1.5em; }
+  @media screen { .rt table.rg tr.rt-crow.x-empty td.nt { background:#fafcff; } .rt table.rg tr.rt-crow td.nt .cb { min-height:34px; } }
+  @media print {
+    .rt table.rg tr.rt-crow.x-empty { display:none !important; }
+    .rt.s5 table.rg tr:has(+ .rt-crow.x-empty):not(:has(~ .rt-crow:not(.x-empty))) td { border-bottom:0; }
+    .rt.s7 table.rg tr:has(+ .rt-crow.x-empty):not(:has(~ .rt-crow:not(.x-empty))) td { border-bottom:2px solid #111; }
+  }
 
   /* 1: كالأصل — سطر واحد جنب بعض، بدون جدول */
   .rt.s1.stack .line { flex-direction:column; gap:8px; }
@@ -67,7 +99,6 @@
   .rt.s5 table.rg td.l { background:#eaf6f7; }
   .rt.s5 table.rg tr:last-child td { border-bottom:0; } .rt.s5 table.rg td:last-child { border-right:0; }
   .rt.s7 table.rg td { border:0; border-bottom:1px solid #9aa3b2; }
-  .rt.s7 table.rg tr:first-child td { border-top:2px solid #111; }
   .rt.s7 table.rg tr:last-child td { border-bottom:2px solid #111; }
 
   /* 6: بطاقتان جنب بعض */
@@ -102,20 +133,33 @@
 
 {% else %}
   <table class="rg">
+    <thead><tr class="rt-h">{% for _i in range(per) %}<th>Test</th><th>Result</th><th>Unit</th>{% endfor %}</tr></thead>
     {% for lbl, val, un in ITEMS %}
       {% if loop.index0 % per == 0 %}<tr>{% endif %}
       <td class="l">{{ lbl }} :</td><td class="v">{{ val if (val|string|trim) else '—' }}</td><td class="u">{{ un }}</td>
       {% if loop.index0 % per == per - 1 or loop.last %}{% if per == 2 and loop.last and loop.index0 % 2 == 0 %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}</tr>{% endif %}
     {% endfor %}
+    {% for nl, nv in NOTE_ROWS %}
+      <tr class="rt-nrow"><td class="l">{{ nl }} :</td><td class="nt" colspan="{{ span - 1 }}">{{ nv }}</td></tr>
+    {% endfor %}
+    {% for ol, ok, ofb in OPT %}
+    <tr class="rt-crow x-empty" data-opt="{{ ok }}" title="{{ ol }} — اختياري: اضغط واكتب (إذا بقي فاضياً ما ينطبع)"><td class="l">{{ ol }} :</td><td class="nt" colspan="{{ span - 1 }}"><div class="cb">{{ rich_note(order_test_id, ok, ofb, conclusion=(ok == 'retic-concl'), style='display:block; min-height:1.4em') if (rich_note is defined and order_test_id is defined and order_test_id) else ofb }}</div></td></tr>
+    {% endfor %}
   </table>
 {% endif %}
-{% if corr_note %}<div class="rt-note">{{ corr_note }}</div>{% endif %}
+{# ستايل 1 و6 مو جدول: الملاحظات والـConclusion تبقى أسفلها مثل قبل #}
+{% if rs in ('1','6') %}
+  {% for nl, nv in NOTE_ROWS %}<div class="rt-note"><b>{{ nl }}:</b> {{ nv }}</div>{% endfor %}
+{% endif %}
 </div>
-{# Conclusion اختياري (تقرير Retic لوحده فقط، مو مع الفلم): افتراضياً ما يظهر بالطباعة؛ إذا كتبت به شي يظهر #}
-<div class="rt-concl x-empty" id="rtConcl" title="Conclusion اختياري — اضغط واكتب (إذا بقي فاضياً ما ينطبع)">
-  <div class="cl">Conclusion:</div>
-  <div class="cb">{{ rich_note(order_test_id, 'retic-concl', '', conclusion=True, style='display:block; min-height:1.4em') if (rich_note is defined and order_test_id is defined and order_test_id) else '' }}</div>
+{% if rs in ('1','6') %}
+{% for ol, ok, ofb in OPT %}
+<div class="rt-concl x-empty" data-opt="{{ ok }}" title="{{ ol }} — اختياري: اضغط واكتب (إذا بقي فاضياً ما ينطبع)">
+  <div class="cl">{{ ol }}:</div>
+  <div class="cb">{{ rich_note(order_test_id, ok, ofb, conclusion=(ok == 'retic-concl'), style='display:block; min-height:1.4em') if (rich_note is defined and order_test_id is defined and order_test_id) else ofb }}</div>
 </div>
+{% endfor %}
+{% endif %}
 
 <div class="rt-bar" id="rtBar">
   ستايل التقرير:
@@ -127,7 +171,7 @@
 </div>
 <script>
 (function () {
-  function cx() { var c = document.getElementById('rtConcl'); if (!c) return; var b = c.querySelector('.cb'); c.classList.toggle('x-empty', !((b && b.textContent) || '').trim()); }
+  function cx() { document.querySelectorAll('[data-opt]').forEach(function (c) { var b = c.querySelector('.cb'); c.classList.toggle('x-empty', !((b && b.textContent) || '').trim()); }); }
   cx(); window.addEventListener('load', function () { setTimeout(cx, 300); }); window.addEventListener('beforeprint', cx);
   document.addEventListener('input', cx); document.addEventListener('focusout', function () { setTimeout(cx, 400); }, true);
   var bar = document.getElementById('rtBar'); if (!bar) return;
