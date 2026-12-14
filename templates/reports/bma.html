@@ -29,20 +29,21 @@
 </style>
 <div class="bm-blue">
   <div class="bm-bar">{{ o.no_label or 'BM aspirate No.:' }} {{ sample_no or '' }}{% if params.get('Biopsy No') %} &nbsp;&nbsp;|&nbsp;&nbsp; Biopsy No.: {{ params.get('Biopsy No') }}{% endif %}</div>
-  <div class="bm-bar" style="text-align:center">Bone marrow aspirate report</div>
+  <div class="bm-bar" style="text-align:center">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
+  <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط</div>
   <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm-body">
     <ul class="bm-list">
       {% for key in fixed %}
-      <li><b>{{ key }}:</b> {{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</li>
+      <li><b>{{ rich_note(order_test_id, 'lbl-' ~ key, key ~ ':', style='display:inline') }}</b> {{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</li>
       {% endfor %}
       {# أي بارامتر إضافي أضفته للتحليل (M:E ratio, Plasma cells, Iron stain …) يظهر كنقطة تلقائيًا #}
       {% for p in (params_list or []) %}{% if p['name'] not in fixed and p['name'] not in ('Conclusion', 'Biopsy No') and params.get(p['name']) %}
-      <li><b>{{ p['name'] }}:</b> {{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</li>
+      <li><b>{{ rich_note(order_test_id, 'lbl-' ~ (p['name']|replace(' ', '_')), p['name'] ~ ':', style='display:inline') }}</b> {{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</li>
       {% endif %}{% endfor %}
     </ul>
   </div>
-  <div class="bm-bar">Conclusion:</div>
+  <div class="bm-bar">{{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline') }}</div>
   <div class="bm-body bm-concl">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), bullets=True, style='min-height:50px;') }}</div>
 </div>
 
@@ -75,6 +76,7 @@
 </style>
 <div class="bm2">
   <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
+  <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط</div>
   <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm2-box">
     <div class="bm2-row bm2-note" data-nm="clinical note"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical Note:', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), style='display:inline; min-width:120px') }}</span></div>

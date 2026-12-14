@@ -24,10 +24,11 @@
 </style>
 <div class="bm-blue">
   <div class="bm-bar">{{ o.no_label or 'BM biopsy No.:' }} {{ sample_no or '' }}</div>
-  <div class="bm-bar">Bone Marrow Biopsy Examination Report:</div>
+  <div class="bm-bar">{{ rich_note(order_test_id, 'bm2-title', 'Bone Marrow Biopsy Examination Report:', style='display:inline') }}</div>
+  <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط</div>
   <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm-body bm-notes">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), bullets=True, style='min-height:60px;') }}</div>
-  <div class="bm-bar">Conclusion:</div>
+  <div class="bm-bar">{{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline') }}</div>
   <div class="bm-body bm-concl">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), bullets=True, style='min-height:50px;') }}</div>
 </div>
 
@@ -40,7 +41,8 @@
   @media screen { .bm-xline { border-bottom:1px dashed #94a3b8; } }
   @media print { .bm-xline.x-empty { display:none !important; } }
 </style>
-<div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
+<div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط</div>
+  <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
 {% set notes_txt = (params.get('Clinical notes', '') or '')|string %}
 {# v232: Clinical notes ليست دائماً مطلوبة — لو فارغة لا يُطبع عنوانها ولا مكانها (تبقى ظاهرة على الشاشة للكتابة) #}
 <style>@media print { .bmb-cn.cn-empty { display:none !important; } }</style>

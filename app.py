@@ -3087,7 +3087,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v276", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v281", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -11407,6 +11407,10 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
                 value2 = unit2 = range2_display = None
         if multi_param:
             display_name = resolve_label(p)
+            try:
+                display_name = _v281_label_map(db, ot["id"]).get(p["name"]) or display_name
+            except Exception:
+                pass
         elif _names_mode("reports") == "short":
             display_name = _short_test_name(ot["test_name"], _td_short_name(db, ot["test_definition_id"]))
         else:
@@ -17054,6 +17058,133 @@ def _rich_note(ot_id, key, fallback="", conclusion=False, style="", hide_empty=F
 app.jinja_env.globals["rich_note"] = _rich_note
 
 
+_V281_KEY = "param_labels"   # إعداد: {رمز التحليل: {الاسم الأصلي: الاسم الجديد}} — لكل المرضى
+
+
+def _v281_clean_label(h):
+    from html import unescape as _unesc
+    t = _unesc(re.sub(r"<[^>]*>", "", h or "")).replace("\xa0", " ").strip().rstrip(":").strip()
+    return t
+
+
+def _v281_global_map(db, code):
+    try:
+        raw = get_setting(db, _V281_KEY, "") or ""
+        allm = json.loads(raw) if raw else {}
+        m = allm.get(str(code or "")) or {}
+        return {str(k): str(v) for k, v in m.items() if str(v).strip()}
+    except Exception:
+        return {}
+
+
+def _v281_ot_code(db, ot_id):
+    try:
+        r = db.execute("SELECT td.code AS c FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id "
+                       "WHERE ot.id=?", (int(ot_id),)).fetchone()
+        return r["c"] if r else ""
+    except Exception:
+        return ""
+
+
+def _v281_label_map(db, ot_id, code=None):
+    """الأسماء المعدَّلة لتحليل مريض: العامة (لكل المرضى) ثم تعديل هذا المريض (يغلب)."""
+    code = code if code is not None else _v281_ot_code(db, ot_id)
+    m = _v281_global_map(db, code)
+    try:
+        lab_rich.ensure(db)
+        for r in db.execute("SELECT key, html FROM lis_rich WHERE order_test_id=? AND key LIKE 'lbl-%'", (int(ot_id),)).fetchall():
+            t = _v281_clean_label(r["html"])
+            if t:
+                m[r["key"][4:].replace("_", " ")] = t
+    except Exception:
+        pass
+    return m
+
+
+def _lis_plabel(ot_id, name):
+    """v280/v281: اسم الباراميتر المعدَّل — لهذا المريض (lab_rich: lbl-<الاسم>) أو لكل المرضى (إعداد param_labels) — وإلا الأصلي."""
+    try:
+        db = get_db()
+        h = lab_rich.get(db, ot_id, "lbl-" + str(name).replace(" ", "_"))
+        t = _v281_clean_label(h) if h else ""
+        if t:
+            return t
+        g = _v281_global_map(db, _v281_ot_code(db, ot_id)).get(str(name))
+        if g:
+            return g
+    except Exception:
+        pass
+    return name
+
+
+def _v281_relabel_html(html, ot_id):
+    """يستبدل اسم الباراميتر الأصلي بالمعدَّل بأي قالب تقرير (النص الكامل بين وسمين فقط: >Name:< )."""
+    try:
+        if not isinstance(html, str):
+            return html
+        db = get_db()
+        m = _v281_label_map(db, ot_id)
+        if not m:
+            return html
+        from html import escape as _esc
+        for orig, new in sorted(m.items(), key=lambda kv: -len(kv[0])):
+            if not orig or orig == new:
+                continue
+            for o in {orig, _esc(orig)}:
+                pat = re.compile(r"(>\s*)" + re.escape(o) + r"(\s*:?\s*)(?=<)")
+                html = pat.sub(lambda mo, n=_esc(new): mo.group(1) + n + mo.group(2), html)
+        return html
+    except Exception:
+        _v74_log_exc("v281 relabel failed (order_test %s)" % ot_id)
+        return html
+
+
+@app.route("/api/param-label", methods=["POST"])
+@login_required
+def api_param_label():
+    """v281: تعديل اسم حقل بأي تحليل — scope=patient (لهذا المريض فقط) أو all (لكل المرضى القادمين). label فارغ = رجوع للأصلي."""
+    b = request.get_json(silent=True) or {}
+    try:
+        ot_id = int(b.get("ot"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "تحليل غير صالح"}), 400
+    orig = str(b.get("orig") or "").strip()
+    label = str(b.get("label") or "").strip()
+    scope = "all" if b.get("scope") == "all" else "patient"
+    if not orig or len(orig) > 80 or len(label) > 80:
+        return jsonify({"ok": False, "error": "الاسم غير صالح"}), 400
+    db = get_db()
+    code = _v281_ot_code(db, ot_id)
+    if not code:
+        return jsonify({"ok": False, "error": "التحليل غير موجود"}), 404
+    key = "lbl-" + orig.replace(" ", "_")
+    if scope == "patient":
+        from html import escape as _esc
+        ok, res = lab_rich.save(db, ot_id, key, (_esc(label) + ":") if label else "")
+        if not ok:
+            return jsonify({"ok": False, "error": res}), 400
+        return jsonify({"ok": True, "scope": "patient"})
+    try:
+        raw = get_setting(db, _V281_KEY, "") or ""
+        allm = json.loads(raw) if raw else {}
+    except Exception:
+        allm = {}
+    cm = allm.setdefault(code, {})
+    if label:
+        cm[orig] = label
+    else:
+        cm.pop(orig, None)
+    if not cm:
+        allm.pop(code, None)
+    set_setting(db, _V281_KEY, json.dumps(allm, ensure_ascii=False))
+    lab_rich.save(db, ot_id, key, "")      # تعديل هذا المريض الخاص ينتهي: الاسم العام يطبَّق
+    db.commit()
+    return jsonify({"ok": True, "scope": "all"})
+
+
+app.jinja_env.globals["lis_plabel"] = _lis_plabel
+
+
 # v270: ستايل تقرير Fluid examination الافتراضي (1..5؛ 5 = شبكة Blood film) — يُحفظ بإعداد fluid_report_style
 def _fluid_style_default():
     try:
@@ -20562,6 +20693,7 @@ app.jinja_env.globals["cbc_esr_html"] = _lab_cbc_esr_html
 def _print_report_impl(order_test_id):
     """v80: نفس تقرير v79 + سطر ESR أسفل جدول CBC لو عند المريض ESR بنفس الزيارة."""
     res = _print_report_impl_v79(order_test_id)
+    res = _v281_relabel_html(res, order_test_id)
     try:
         if isinstance(res, str):
             db = get_db()

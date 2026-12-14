@@ -3557,7 +3557,7 @@ def install(app, helpers=None):
                     and request.method == "GET" and not request.path.startswith(("/ledger", "/ai/assistant", "/api/"))):
                 b = resp.get_data(as_text=True)
                 if "</body>" in b and "lis-ledger-badge" not in b:
-                    resp.set_data(b.replace("</body>", _BADGE + _BELL + _NOTES + _blank_btn(b) + ("" if "/print/" in request.path else _BFAB) + (_NV_JS if request.path == "/front-desk/new-visit" else "") + (_INR_JS if "data-param-name" in b else "") + "</body>", 1))
+                    resp.set_data(b.replace("</body>", _BADGE + _BELL + _NOTES + _blank_btn(b) + (_BFAB if request.path == "/front-desk/new-visit" else "") + (_NV_JS if request.path == "/front-desk/new-visit" else "") + (_INR_JS if "data-param-name" in b else "") + "</body>", 1))
         except Exception:
             pass
         return resp
