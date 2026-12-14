@@ -1241,8 +1241,9 @@ window.lisTabSpaces = function (back) {
 
 {# v273: حذف Corrected Retic لهذا المريض — الزر شاشة فقط #}
 {% set _x_ot = order_test_id|default(0) %}
-{% set _x_tc = lis_test_code(_x_ot) if _x_ot else '' %}
-{% set _x_off = lis_corr_off(_x_ot) if _x_ot else False %}
+{% set _x_ok = (lis_test_code is defined and lis_corr_off is defined) %}
+{% set _x_tc = lis_test_code(_x_ot) if (_x_ok and _x_ot) else '' %}
+{% set _x_off = lis_corr_off(_x_ot) if (_x_ok and _x_ot) else False %}
 <style>
 .lis-x-bar{position:fixed;bottom:14px;right:14px;z-index:9997;display:flex;gap:8px;font:700 12px Tahoma,Arial,sans-serif;direction:rtl}
 .lis-x-bar button{background:#7c2d12;color:#fff;border:0;border-radius:9px;padding:8px 12px;cursor:pointer;opacity:.9}

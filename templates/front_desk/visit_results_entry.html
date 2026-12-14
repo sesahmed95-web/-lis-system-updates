@@ -1032,7 +1032,7 @@
       </script>
       {% endif %}
 
-      {% if ot['test_code'] in ('RETIC', 'BF', 'BFRETIC') %}
+      {% if ot['test_code'] in ('RETIC', 'BF', 'BFRETIC') and lis_corr_off is defined %}
       {# v273: حذف Corrected Retic لهذا المريض (الاسم + النتيجة) — بدونه يرجع يُحسب تلقائياً #}
       {% set _co = lis_corr_off(ot['id']) %}
       <div class="lis-corr-bar" data-ot="{{ ot['id'] }}" data-off="{{ 1 if _co else 0 }}" style="margin:6px 0 8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; font-size:13px;">

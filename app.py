@@ -1740,7 +1740,7 @@ def inject_globals():
     # letterhead_font_size أعلاه: محقونة هنا مرة وحدة فتنطبق تلقائيًا على كل
     # قوالب reports/* (وbase_report.html) دون تمريرها يدويًا من كل route.
     test_name_font_size = get_setting(db, "test_name_font_size", "16")
-    result_value_font_size = _rv_font_size(db)
+    result_value_font_size = _rv_font_size(db)   # v276: افتراضياً النتيجة ≤ حجم اسم الباراميتر، وقابلة للتعديل من الإعدادات
     # v26: مقياس خط كل نتائج التقرير (نسبة %) + ملاءمة تلقائية لصفحة A4 واحدة
     results_font_scale = get_setting(db, "results_font_scale", "100")
     results_autofit_a4 = get_setting(db, "results_autofit_a4", "0")
@@ -3087,7 +3087,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v226", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v276", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -17085,12 +17085,17 @@ def api_fluid_style():
 # v271: حجم خط النتائج الافتراضي بكل التقارير = 14. القيمة القديمة المحفوظة (16) تُتجاهل مرة وحدة؛
 # وبعد ما يحفظ المستخدم حجماً من الإعدادات (Management) يُعتمد رقمه.
 def _rv_font_size(db):
+    """v276: حجم خط رقم النتيجة. إذا المستخدم حفظ رقماً من الإعدادات يُحترم كما هو (حتى لو أكبر من الباراميتر).
+    وإذا لم يحفظ: الافتراضي = 14 بحد أعلى حجم اسم الباراميتر (يعني النتيجة ≤ الباراميتر)."""
     try:
         if get_setting(db, "result_value_font_size_v271", "") == "1":
             return get_setting(db, "result_value_font_size", "14")
     except Exception:
         pass
-    return "14"
+    try:
+        return str(min(14, int(float(str(get_setting(db, "test_name_font_size", "14")).strip()))))
+    except Exception:
+        return "14"
 
 
 # v270: ألوان خطوط تقرير Fluid (الأسماء / النتائج) — الافتراضي أسود، قابلة للتعديل لكل تقرير من صفحة إدخال النتائج أو من شريط التقرير
