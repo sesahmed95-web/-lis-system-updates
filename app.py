@@ -510,7 +510,7 @@ REPORT_TEMPLATE_MAP = {
     "CBC": "reports/cbc.html",
     "BF": "reports/blood_film.html",
     "BFRETIC": "reports/blood_film.html",
-    "RETIC": "reports/retic_only.html",
+    "RETIC": "reports/retic_v2.html",   # v282: عدة ستايلات (القديم retic_only.html يبقى للرجوع)
     "WBCDIFF": "reports/wbc_differential.html",
     "FLUIDEXAM": "reports/fluid_exam_v2.html",   # v269: 4 ستايلات (القالب القديم fluid_examination.html يبقى بالمجلد كما هو، للرجوع إليه)
     "COAG": "reports/coagulation.html",
@@ -3087,7 +3087,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v281", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v285", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -10307,6 +10307,18 @@ def _apply_retic_correction(db, ot, parameters, form, field_prefix, user_id, now
     corrected_field = f"{field_prefix}param_{corrected_param['id']}"
     if (form.get(corrected_field, "") or "").strip() != "":
         return  # المستخدم كتب قيمة يدوية بنفسه -- لا نستبدلها بالمحسوبة
+    # v284: العميل مسح قيمة Corrected كانت محفوظة => ما نعيد حسابها، ويبقى فاضياً (ما يطبع) لهذا المريض
+    try:
+        if corrected_field in form:
+            _ex = db.execute("SELECT value_numeric, value_text FROM results WHERE order_test_id=? AND test_parameter_id=?",
+                             (ot["id"], corrected_param["id"])).fetchone()
+            if _ex and (_ex["value_numeric"] is not None or (_ex["value_text"] or "") != ""):
+                set_setting(db, "corr_off_%d" % int(ot["order_id"]), "1")
+                db.execute("UPDATE results SET value_numeric=NULL, value_text=NULL, flag=NULL, note=NULL "
+                           "WHERE order_test_id=? AND test_parameter_id=?", (ot["id"], corrected_param["id"]))
+                return
+    except Exception:
+        pass
 
     def _current_numeric(param):
         field = f"{field_prefix}param_{param['id']}"
@@ -13194,7 +13206,18 @@ def _print_report_impl_v79(order_test_id):
             "JOIN test_parameters tp ON tp.id = r.test_parameter_id WHERE order_test_id=?",
             (otid,),
         ).fetchall())
-    results_by_name = {r["param_name"]: r for r in results}
+    # v282: نفس الباراميتر (مثل Reticulocyte count) قد يكون له صف ببطاقة BF وصف ببطاقة Retic؛ الصف الفاضي ما يطغى على الصف اللي فيه قيمة
+    def _v282_has(_r):
+        try:
+            return (_r["value_text"] not in (None, "")) or (_r["value_numeric"] is not None)
+        except Exception:
+            return False
+    results_by_name = {}
+    for r in results:
+        _old = results_by_name.get(r["param_name"])
+        if _old is not None and _v282_has(_old) and not _v282_has(r):
+            continue
+        results_by_name[r["param_name"]] = r
 
     # وحدة كل باراميتر (اسم → وحدة) — يحتاجه بعض القوالب المخصّصة الجاهزة
     # (مثل blood_film.html) مباشرة كمتغيّر Jinja اسمه units.get('...')،
@@ -17290,6 +17313,42 @@ def api_bma_sign_align():
 
 
 _RTW_MAX_BYTES = 60000
+# v285: خطوط/ألوان التنسيق بالتظليل (قائمة بيضاء — لا نقبل أي نص حر داخل CSS)
+_RTW_FONTS = {"arial", "tahoma", "segoe", "times", "cambria", "calibri", "georgia", "courier", "verdana", "trebuchet"}
+_RTW_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$")
+
+
+def _rtw_clean(rules):
+    """v232/v285: تنظيف قواعد التنسيق (hide/b/u/fs/w + c لون + ff خط) — مشترك بين حفظ التقرير وحفظ المريض."""
+    clean = {}
+    if not isinstance(rules, dict):
+        return clean
+    for sel, r in list(rules.items())[:200]:
+        if not isinstance(sel, str) or len(sel) > 400 or not isinstance(r, dict) or "{" in sel or "}" in sel or ";" in sel:
+            continue
+        item = {}
+        if r.get("hide"):
+            item["hide"] = 1
+        try:
+            if r.get("b") in (1, -1):
+                item["b"] = int(r["b"])
+            if r.get("u") in (1, -1):
+                item["u"] = int(r["u"])
+            if r.get("fs"):
+                item["fs"] = max(6, min(80, int(r["fs"])))
+            if r.get("w"):
+                item["w"] = max(10, min(900, int(r["w"])))
+        except (TypeError, ValueError):
+            continue
+        c = r.get("c")
+        if isinstance(c, str) and _RTW_COLOR_RE.match(c):
+            item["c"] = c.lower()
+        ff = r.get("ff")
+        if isinstance(ff, str) and ff in _RTW_FONTS:
+            item["ff"] = ff
+        if item:
+            clean[sel] = item
+    return clean
 
 
 def _rtw_json(db):
@@ -17312,22 +17371,7 @@ def api_report_tweaks():
     rules = j.get("rules")
     if not key or not isinstance(rules, dict):
         return jsonify({"ok": False, "error": "بيانات غير صحيحة"}), 400
-    clean = {}
-    for sel, r in list(rules.items())[:200]:
-        if not isinstance(sel, str) or len(sel) > 400 or not isinstance(r, dict) or "{" in sel or "}" in sel or ";" in sel:
-            continue
-        item = {}
-        if r.get("hide"):
-            item["hide"] = 1
-        try:
-            if r.get("fs"):
-                item["fs"] = max(6, min(80, int(r["fs"])))
-            if r.get("w"):
-                item["w"] = max(10, min(900, int(r["w"])))
-        except (TypeError, ValueError):
-            continue
-        if item:
-            clean[sel] = item
+    clean = _rtw_clean(rules)
     try:
         allr = json.loads(get_setting(db, "report_tweaks", "{}") or "{}")
         if not isinstance(allr, dict):
@@ -17342,6 +17386,59 @@ def api_report_tweaks():
     if len(raw) > _RTW_MAX_BYTES:
         return jsonify({"ok": False, "error": "حجم التعديلات كبير جداً"}), 400
     set_setting(db, "report_tweaks", raw)
+    db.commit()
+    return jsonify({"ok": True, "count": len(clean)})
+
+
+# ====================== v285: تنسيق بالتظليل لهذا المريض فقط (جدول مستقل) ======================
+_RTW_PT_MAX_BYTES = 20000
+
+
+def _rtw_pt_ensure(db):
+    db.execute("CREATE TABLE IF NOT EXISTS report_tweaks_patient (order_test_id INTEGER PRIMARY KEY, rules TEXT NOT NULL DEFAULT '{}', updated_at TEXT)")
+
+
+def _lis_rtw_patient(ot_id):
+    """JSON لتنسيقات هذا المريض/الطلب (تُحقن بالتقرير). أي خطأ = {} فلا ينكسر التقرير أبداً."""
+    try:
+        ot_id = int(ot_id or 0)
+        if not ot_id:
+            return "{}"
+        db = get_db()
+        _rtw_pt_ensure(db)
+        row = db.execute("SELECT rules FROM report_tweaks_patient WHERE order_test_id=?", (ot_id,)).fetchone()
+        d = json.loads((row[0] if row else "") or "{}")
+        if not isinstance(d, dict):
+            d = {}
+        return json.dumps(_rtw_clean(d), ensure_ascii=False).replace("</", "<\\/")
+    except Exception:
+        return "{}"
+
+
+app.jinja_env.globals["lis_rtw_patient"] = _lis_rtw_patient
+
+
+@app.route("/api/report-tweaks/patient", methods=["POST"])
+@login_required
+def api_report_tweaks_patient():
+    j = request.get_json(silent=True) or {}
+    try:
+        ot_id = int(j.get("ot"))
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "تحليل غير صالح"}), 400
+    db = get_db()
+    if not db.execute("SELECT 1 FROM order_tests WHERE id=?", (ot_id,)).fetchone():
+        return jsonify({"ok": False, "error": "التحليل غير موجود"}), 404
+    clean = _rtw_clean(j.get("rules"))
+    raw = json.dumps(clean, ensure_ascii=False)
+    if len(raw) > _RTW_PT_MAX_BYTES:
+        return jsonify({"ok": False, "error": "حجم التعديلات كبير جداً"}), 400
+    _rtw_pt_ensure(db)
+    if clean:
+        db.execute("INSERT INTO report_tweaks_patient(order_test_id, rules, updated_at) VALUES(?,?,datetime('now')) "
+                   "ON CONFLICT(order_test_id) DO UPDATE SET rules=excluded.rules, updated_at=excluded.updated_at", (ot_id, raw))
+    else:
+        db.execute("DELETE FROM report_tweaks_patient WHERE order_test_id=?", (ot_id,))
     db.commit()
     return jsonify({"ok": True, "count": len(clean)})
 
@@ -25168,7 +25265,12 @@ except Exception as _ai_e:   # الذكاء الصناعي ميزة إضافية
 def lis_corr_off_order(db, order_id):
     """True إذا العميل حذف Corrected Retic لهذا الطلب (order) — يمنع الحساب التلقائي ويخفيه من التقرير."""
     try:
-        return get_setting(db, "corr_off_%s" % int(order_id), "") == "1"
+        v = get_setting(db, "corr_off_%s" % int(order_id), "")
+        if v == "1":
+            return True
+        if v == "0":      # v282: رجّعه العميل لهذا المريض صراحةً
+            return False
+        return get_setting(db, "corr_default_off", "") == "1"   # v282: الافتراضي لكل المرضى
     except Exception:
         return False
 
@@ -25212,7 +25314,7 @@ def api_corrected_off(order_test_id):
     if not oid:
         return jsonify({"ok": False, "error": "التحليل غير موجود"}), 404
     off = bool((request.get_json(silent=True) or {}).get("off"))
-    set_setting(db, "corr_off_%d" % oid, "1" if off else "")
+    set_setting(db, "corr_off_%d" % oid, "1" if off else "0")
     if off:
         # امسح قيمة Corrected المحفوظة (محسوبة أو مكتوبة) من كل تحاليل هذا الطلب — بدون حذف الصفوف حتى يبقى السجل سليماً
         db.execute("UPDATE results SET value_numeric=NULL, value_text=NULL, flag=NULL, note=NULL "
@@ -25221,6 +25323,68 @@ def api_corrected_off(order_test_id):
     log_action("CorrectedRetic", "order", oid, "off" if off else "on")
     db.commit()
     return jsonify({"ok": True, "off": off})
+
+
+app.jinja_env.globals["lis_corr_default_off"] = lambda: get_setting(get_db(), "corr_default_off", "") == "1"
+
+
+@app.route("/api/corrected-default", methods=["POST"])
+@login_required
+def api_corrected_default():
+    """v282: Corrected Retic مخفي/ظاهر افتراضياً لكل المرضى (المريض الواحد يقدر يخالف الافتراضي بزر الحذف/الإرجاع)."""
+    off = bool((request.get_json(silent=True) or {}).get("off"))
+    db = get_db()
+    set_setting(db, "corr_default_off", "1" if off else "")
+    log_action("CorrectedRetic", "default", 0, "off" if off else "on")
+    db.commit()
+    return jsonify({"ok": True, "off": off})
+
+
+# v282: ستايل تقرير Retic الافتراضي (1..7) — يُحفظ بإعداد retic_report_style
+_RETIC_STYLES = ("1", "2", "3", "4", "5", "6", "7")
+
+
+def _retic_style_default():
+    try:
+        v = get_setting(get_db(), "retic_report_style", "1")
+    except Exception:
+        v = "1"
+    return v if v in _RETIC_STYLES else "1"
+
+
+app.jinja_env.globals["retic_style_default"] = _retic_style_default
+
+
+def _retic_layout_default():
+    """v283: side = Retic وCorrected جنب بعض، stack = الواحد فوق الثاني."""
+    try:
+        v = get_setting(get_db(), "retic_report_layout", "side")
+    except Exception:
+        v = "side"
+    return v if v in ("side", "stack") else "side"
+
+
+app.jinja_env.globals["retic_layout_default"] = _retic_layout_default
+
+
+@app.route("/api/retic-style", methods=["POST"])
+@login_required
+def api_retic_style():
+    j = request.get_json(silent=True) or {}
+    st = str(j.get("style", ""))
+    lay = str(j.get("layout", "") or "")
+    if st not in _RETIC_STYLES or (lay and lay not in ("side", "stack")):
+        return jsonify(ok=False, error="ستايل غير صحيح"), 400
+    db = get_db()
+    set_setting(db, "retic_report_style", st)
+    if lay:
+        set_setting(db, "retic_report_layout", lay)
+    db.commit()
+    try:
+        log_action("ReportStyle", "retic", 0, "style=%s" % st)
+    except Exception:
+        pass
+    return jsonify(ok=True, style=st)
 
 
 def _lis_ensure_bma_fields(db):

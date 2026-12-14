@@ -1110,36 +1110,87 @@ window.lisTabSpaces = function (back) {
   .rtw-hover { outline: 2px dashed #0e7490 !important; outline-offset: 1px; cursor: crosshair !important; }
   .rtw-sel { outline: 3px solid #dc2626 !important; outline-offset: 1px; }
   .rtw-on, .rtw-on * { cursor: crosshair !important; }
-  @media print { .rtw-ui, .rtw-fab, .rtw-panel { display: none !important; } .rtw-hover, .rtw-sel { outline: none !important; } }
+  /* v285: شريط التنسيق بالتظليل بالماوس */
+  .rtw-sb { position: fixed; z-index: 99999; display: none; background: #fff; border: 1px solid #64748b; border-radius: 10px; padding: 6px 8px; box-shadow: 0 6px 22px rgba(0,0,0,.30); max-width: 460px; }
+  .rtw-sb .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0; }
+  .rtw-sb button, .rtw-panel .row button { font: 13px Tahoma, Arial, sans-serif; margin: 0; padding: 3px 9px; border: 1px solid #94a3b8; background: #f1f5f9; border-radius: 6px; cursor: pointer; }
+  .rtw-sb button.pri { background: #0e7490; color: #fff; border-color: #0e7490; }
+  .rtw-sb select, .rtw-panel .row select { font: 12px Tahoma, Arial, sans-serif; min-width: 120px; max-width: 150px; padding: 2px; }
+  .rtw-sb input[type=color], .rtw-panel .row input[type=color] { width: 30px; height: 26px; padding: 0; border: 1px solid #94a3b8; border-radius: 5px; background: #fff; cursor: pointer; }
+  .rtw-sw { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid #94a3b8; cursor: pointer; }
+  .rtw-sb label { font-size: 12px; color: #334155; cursor: pointer; white-space: nowrap; }
+  .rtw-sb .msg { font-size: 12px; color: #0f766e; min-height: 14px; }
+  @media print { .rtw-ui, .rtw-fab, .rtw-panel, .rtw-sb { display: none !important; } .rtw-hover, .rtw-sel { outline: none !important; } }
 </style>
 <div class="rtw-ui">
+  <div class="rtw-sb" id="rtwSb" dir="rtl">
+    <div class="row">
+      <button type="button" data-a="b" title="غامق / عادي"><b>B</b></button><button type="button" data-a="u" title="خط تحت / إلغاؤه"><u>U</u></button><button type="button" data-a="n" title="عادي (بدون غامق وبدون خط)">عادي</button>
+      <select class="rtw-ff" title="نوع الخط"><option value="">نوع الخط…</option><option value="arial">Arial</option><option value="tahoma">Tahoma</option><option value="segoe">Segoe UI</option><option value="times">Times New Roman</option><option value="cambria">Cambria</option><option value="calibri">Calibri</option><option value="georgia">Georgia</option><option value="verdana">Verdana</option><option value="trebuchet">Trebuchet</option><option value="courier">Courier New</option></select>
+      <button type="button" data-a="fs-" title="تصغير">A−</button><button type="button" data-a="fs+" title="تكبير">A+</button>
+    </div>
+    <div class="row">لون: <input type="color" class="rtw-col" value="#000000" title="أي لون تريده">
+      <span class="rtw-sw" data-c="#000000" style="background:#000000" title="أسود"></span><span class="rtw-sw" data-c="#1f3b7a" style="background:#1f3b7a" title="أزرق غامق"></span><span class="rtw-sw" data-c="#c0392b" style="background:#c0392b" title="أحمر"></span><span class="rtw-sw" data-c="#15803d" style="background:#15803d" title="أخضر"></span><span class="rtw-sw" data-c="#d97706" style="background:#d97706" title="برتقالي"></span><span class="rtw-sw" data-c="#7c3aed" style="background:#7c3aed" title="بنفسجي"></span><span class="rtw-sw" data-c="#64748b" style="background:#64748b" title="رمادي"></span>
+      <button type="button" data-a="c0" title="إلغاء اللون">✕ لون</button><button type="button" data-a="reset" title="إلغاء كل تنسيق هذا العنصر">↺</button>
+    </div>
+    <div class="row"><label><input type="radio" name="rtwSbScope" value="patient" checked> هذا المريض</label><label><input type="radio" name="rtwSbScope" value="text"> كل المرضى (نفس النص)</label><label><input type="radio" name="rtwSbScope" value="similar"> كل المشابهة</label></div>
+    <div class="row"><button type="button" class="pri" data-a="save" title="حفظ فوري (يُحفظ تلقائياً أيضاً)">💾 حفظ</button><button type="button" data-a="saveall" title="يُطبَّق على كل التقارير">كل التقارير</button><button type="button" data-a="sbclose">إغلاق</button></div>
+    <div class="msg" id="rtwSbMsg"></div>
+  </div>
   <button type="button" class="rtw-fab" id="rtwFab" title="اضغط ثم اختر أي عنصر بالتقرير (ترويسة، شعار، نتيجة، وحدة، نص...) لتكبيره أو تصغيره أو إخفائه">🔠 تعديل الأحجام</button>
   <div class="rtw-panel" id="rtwPanel">
     <div id="rtwInfo" style="margin-bottom:6px;color:#334155">اضغط على أي عنصر بالتقرير لاختياره.</div>
     <div>الخط: <button type="button" data-a="fs-" title="تصغير">A−</button><button type="button" data-a="fs+" title="تكبير">A+</button> <input type="number" id="rtwFs" min="6" max="80" step="1"> px</div>
+    <div>الشكل: <button type="button" data-a="b" title="غامق / عادي"><b>B</b></button><button type="button" data-a="u" title="خط تحت الرقم / إلغاؤه"><u>U</u></button><button type="button" data-a="n" title="عادي (بدون غامق وبدون خط)">عادي</button></div>
+    <div class="row">الخط: <select class="rtw-ff" title="نوع الخط"><option value="">— نوع الخط —</option><option value="arial">Arial</option><option value="tahoma">Tahoma</option><option value="segoe">Segoe UI</option><option value="times">Times New Roman</option><option value="cambria">Cambria</option><option value="calibri">Calibri</option><option value="georgia">Georgia</option><option value="verdana">Verdana</option><option value="trebuchet">Trebuchet</option><option value="courier">Courier New</option></select> اللون: <input type="color" class="rtw-col" value="#000000" title="لون النص"><button type="button" data-a="c0" title="إلغاء اللون">✕</button></div>
     <div id="rtwImgRow" style="display:none">الصورة/الشعار: <button type="button" data-a="w-">−</button><button type="button" data-a="w+">+</button> <input type="number" id="rtwW" min="10" max="900" step="5"> px</div>
-    <div style="margin:4px 0">النطاق: <label><input type="radio" name="rtwScope" value="similar" checked> كل العناصر المشابهة</label> <label><input type="radio" name="rtwScope" value="single"> هذا العنصر فقط</label></div>
+    <div style="margin:4px 0">النطاق: <label><input type="radio" name="rtwScope" value="patient" checked> هذا المريض فقط</label> <label><input type="radio" name="rtwScope" value="text"> كل المرضى (نفس النص)</label> <label><input type="radio" name="rtwScope" value="similar"> كل العناصر المشابهة</label></div>
     <div><button type="button" data-a="up">↑ العنصر الأب</button><button type="button" class="red" data-a="hide">🗑 إخفاء (حذف من الطباعة)</button><button type="button" data-a="reset">↺ إلغاء تعديل هذا العنصر</button></div>
-    <div style="margin-top:6px"><button type="button" class="pri" data-a="save">💾 حفظ لهذا التقرير</button><button type="button" data-a="resetall">مسح كل التعديلات</button><button type="button" data-a="close">إغلاق</button></div>
+    <div style="margin-top:6px"><button type="button" class="pri" data-a="save">💾 حفظ لهذا التقرير</button><button type="button" class="pri" data-a="saveall" title="نفس التعديل يُطبَّق على كل التقارير (مثلاً أرقام الدفرنشال)">💾 حفظ لكل التقارير</button><button type="button" data-a="resetall">مسح كل التعديلات</button><button type="button" data-a="close">إغلاق</button></div>
     <div id="rtwMsg" style="margin-top:4px;color:#0f766e"></div>
   </div>
 </div>
 <script>
 (function () {
   var KEY = {{ (ot['test_name'] if ot else 'combined')|string|tojson }};
+  var OT = {{ (order_test_id|default(0))|int }};
   var ALL = {{ (report_tweaks_json or '{}')|safe }};
+  var PT = {{ (lis_rtw_patient(order_test_id|default(0)) if lis_rtw_patient is defined else '{}')|safe }};   /* v285: تنسيقات هذا المريض فقط */
+  if (!PT || typeof PT !== 'object') PT = {};
   var rules = (ALL && ALL[KEY]) || {};
+  var rulesAll = (ALL && ALL['__all__']) || {};     /* v282: تعديلات تُطبَّق على كل التقارير */
+  var FF = { arial: "Arial, Helvetica, sans-serif", tahoma: "Tahoma, Arial, sans-serif", segoe: "'Segoe UI', Tahoma, Arial, sans-serif", times: "'Times New Roman', Times, serif", cambria: "Cambria, Georgia, serif", calibri: "Calibri, Arial, sans-serif", georgia: "Georgia, serif", courier: "'Courier New', monospace", verdana: "Verdana, Geneva, sans-serif", trebuchet: "'Trebuchet MS', Arial, sans-serif" };
+  function effG() { return Object.assign({}, rulesAll, rules); }          // للحفظ (بدون تنسيقات المريض)
+  function eff() { return Object.assign({}, rulesAll, rules, PT); }       // للعرض
   var styleEl = document.getElementById('rtw-rules');
   var fab = document.getElementById('rtwFab'), panel = document.getElementById('rtwPanel'), info = document.getElementById('rtwInfo');
+  var sb = document.getElementById('rtwSb'), sbMsg = document.getElementById('rtwSbMsg');
   var fsI = document.getElementById('rtwFs'), wI = document.getElementById('rtwW'), imgRow = document.getElementById('rtwImgRow'), msg = document.getElementById('rtwMsg');
-  var active = false, sel = null, hov = null, selKey = null;
+  var active = false, sel = null, hov = null, APPLIED = [], scopeVal = OT ? 'patient' : 'text', autoT = null;
+  function say(t) { msg.textContent = t; if (sbMsg) sbMsg.textContent = t; }
+  function nt(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  var TSEP = ' \u27E6';                                                   // مفتاح قاعدة النص: «selector ⟦النص⟧»
+  function splitKey(k) { var i = k.lastIndexOf(TSEP); if (i > 0 && k.charAt(k.length - 1) === '\u27E7') return { s: k.slice(0, i), t: k.slice(i + 2, -1) }; return { s: k, t: null }; }
 
   function render() {
-    var css = '';
-    Object.keys(rules).forEach(function (s) {
-      var r = rules[s]; if (!r) return;
+    var css = '', E = eff(), n = 0; APPLIED = [];
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rtwk]'), function (e) { e.removeAttribute('data-rtwk'); });
+    Object.keys(E).forEach(function (k) {
+      var r = E[k]; if (!r) return;
+      var p = splitKey(k), s = p.s;
+      if (p.t !== null) {   // v285: قاعدة تُطبَّق فقط على العناصر التي نصها يطابق (مثلاً اسم الباراميتر نفسه بكل المرضى)
+        var id = 'k' + (++n), cnt = 0, els; try { els = document.querySelectorAll(s); } catch (x) { return; }
+        Array.prototype.forEach.call(els, function (el) { if (nt(el) === p.t) { el.setAttribute('data-rtwk', ((el.getAttribute('data-rtwk') || '') + ' ' + id).trim()); cnt++; } });
+        if (!cnt) return;
+        s = '[data-rtwk~="' + id + '"]';
+      }
+      APPLIED.push({ s: s, r: r });
       if (r.hide) { css += s + ':not(#rtwx){display:none !important}\n'; return; }
+      if (r.b) css += s + ':not(#rtwx),' + s + ':not(#rtwx) *:not(sup){font-weight:' + (r.b === 1 ? '700' : '400') + ' !important}\n';
+      if (r.u) css += s + ':not(#rtwx),' + s + ':not(#rtwx) *:not(sup){text-decoration:' + (r.u === 1 ? 'underline' : 'none') + ' !important}\n';
       if (r.fs) css += s + ':not(#rtwx),' + s + ':not(#rtwx) *:not(sup){font-size:' + r.fs + 'px !important}\n';  /* v255-rtw: :not(#rtwx) يرفع التخصّص فيغلب قواعد القالب */
+      if (r.c && /^#[0-9a-fA-F]{3,6}$/.test(r.c)) css += s + ':not(#rtwx),' + s + ':not(#rtwx) *:not(sup){color:' + r.c + ' !important}\n';
+      if (r.ff && FF[r.ff]) css += s + ':not(#rtwx),' + s + ':not(#rtwx) *:not(sup){font-family:' + FF[r.ff] + ' !important}\n';
       if (r.w) css += s + ':not(#rtwx){width:' + r.w + 'px !important;max-width:none !important;height:auto !important}\n';
     });
     styleEl.textContent = css;
@@ -1152,8 +1203,8 @@ window.lisTabSpaces = function (back) {
       var o = (e.getAttribute('data-rtw-o') || '').split('|'); e.style.removeProperty('font-size');
       if (o[0]) e.style.setProperty('font-size', o[0], o[1] || ''); e.removeAttribute('data-rtw-o');
     });
-    Object.keys(rules).forEach(function (s) {
-      var r = rules[s]; if (!r || !r.fs || r.hide) return; var els; try { els = document.querySelectorAll(s); } catch (x) { return; }
+    APPLIED.forEach(function (it) {
+      var r = it.r; if (!r || !r.fs || r.hide) return; var els; try { els = document.querySelectorAll(it.s); } catch (x) { return; }
       Array.prototype.forEach.call(els, function (el) {
         var list = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
         list.forEach(function (n) {
@@ -1187,18 +1238,32 @@ window.lisTabSpaces = function (back) {
     if (pc.length) return p.tagName.toLowerCase() + '.' + pc.map(function (x) { return CSS.escape(x); }).join('.') + ' > ' + t;
     return pathSel(el);
   }
-  function scope() { var r = document.querySelector('input[name=rtwScope]:checked'); return r ? r.value : 'similar'; }
-  function curSel(el) { return scope() === 'single' ? pathSel(el) : similarSel(el); }
-  function label(el) { var t = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28); return '<' + el.tagName.toLowerCase() + (cls(el).length ? '.' + cls(el)[0] : '') + '> ' + (t ? '«' + t + '»' : ''); }
+  /* v285: أين يُخزَّن التنسيق: patient = هذا المريض (مسار دقيق)، text = كل المرضى لنفس النص، similar = كل العناصر المشابهة */
+  function target(el) {
+    var sc = scopeVal;
+    if (sc === 'patient' && !OT) sc = 'text';
+    if (sc === 'text' && !nt(el)) sc = 'similar';
+    if (/[{};]/.test(nt(el)) && sc === 'text') sc = 'similar';
+    if (sc === 'patient') return { st: PT, key: pathSel(el) };
+    if (sc === 'text') return { st: rules, key: similarSel(el) + TSEP + nt(el).slice(0, 100) + '\u27E7' };
+    return { st: rules, key: similarSel(el) };
+  }
+  function label(el) { var t = nt(el).slice(0, 28); return '<' + el.tagName.toLowerCase() + (cls(el).length ? '.' + cls(el)[0] : '') + '> ' + (t ? '«' + t + '»' : ''); }
+  function hex(c) { var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c || ''); if (!m) return '#000000'; return '#' + [m[1], m[2], m[3]].map(function (x) { return ('0' + (+x).toString(16)).slice(-2); }).join(''); }
   function setSel(el) {
     if (sel) sel.classList.remove('rtw-sel'); sel = el;
     if (!el) { info.textContent = 'اضغط على أي عنصر بالتقرير لاختياره.'; return; }
     el.classList.add('rtw-sel'); info.textContent = 'المحدّد: ' + label(el);
-    fsI.value = Math.round(parseFloat(getComputedStyle(el).fontSize)) || '';
+    var cs = getComputedStyle(el);
+    fsI.value = Math.round(parseFloat(cs.fontSize)) || '';
+    Array.prototype.forEach.call(document.querySelectorAll('.rtw-col'), function (i) { i.value = hex(cs.color); });
     var isImg = el.tagName === 'IMG'; imgRow.style.display = isImg ? '' : 'none'; if (isImg) wI.value = Math.round(el.getBoundingClientRect().width);
   }
   function setRule(el, patch) {
-    var s = curSel(el); rules[s] = Object.assign({}, rules[s] || {}, patch); render();
+    var t = target(el), r = Object.assign({}, t.st[t.key] || {}, patch);
+    ['c', 'ff'].forEach(function (k) { if (r[k] === '' || r[k] == null) delete r[k]; });
+    if (Object.keys(r).length) t.st[t.key] = r; else delete t.st[t.key];
+    render(); autoSave();
   }
   function onMove(e) { if (!active || isUi(e.target)) return; if (hov) hov.classList.remove('rtw-hover'); hov = e.target; hov.classList.add('rtw-hover'); }
   function onClick(e) {
@@ -1208,30 +1273,110 @@ window.lisTabSpaces = function (back) {
   }
   function toggle(on) {
     active = on; panel.style.display = on ? 'block' : 'none'; document.body.classList.toggle('rtw-on', on);
+    if (on) hideSb();
     if (!on) { setSel(null); if (hov) hov.classList.remove('rtw-hover'); }
   }
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('click', onClick, true);
   fab.addEventListener('click', function () { toggle(!active); });
   function px(el, prop) { return parseFloat(getComputedStyle(el)[prop]) || 0; }
-  panel.addEventListener('click', function (e) {
-    var a = e.target.getAttribute && e.target.getAttribute('data-a'); if (!a) return;
+
+  /* ---------- v285: التظليل بالماوس يفتح شريط التنسيق مباشرة ---------- */
+  function elFromSelection() {
+    var s = window.getSelection(); if (!s || s.isCollapsed || !s.rangeCount || !String(s).trim()) return null;
+    var r = s.getRangeAt(0), n = r.commonAncestorContainer; if (n && n.nodeType === 3) n = n.parentElement;
+    var bad = /^(BODY|HTML|TABLE|TBODY|THEAD|TFOOT|TR|UL|OL)$/;
+    if (n && (bad.test(n.tagName) || (n.classList && n.classList.contains('report-page')))) { var a = s.anchorNode; n = a && (a.nodeType === 3 ? a.parentElement : a); }
+    if (!n || !n.tagName || bad.test(n.tagName) || isUi(n) || n.isContentEditable || !document.body.contains(n)) return null;
+    return { el: n, rect: r.getBoundingClientRect() };
+  }
+  function showSb(rect) {
+    sb.style.display = 'block';
+    var w = sb.offsetWidth || 360, h = sb.offsetHeight || 150, vw = window.innerWidth, vh = window.innerHeight;
+    var top = rect.bottom + 8; if (top + h > vh - 6) top = Math.max(6, rect.top - h - 8);
+    var left = Math.min(Math.max(6, rect.left), Math.max(6, vw - w - 6));
+    sb.style.top = top + 'px'; sb.style.left = left + 'px';
+  }
+  function hideSb() { if (sb) sb.style.display = 'none'; }
+  document.addEventListener('mouseup', function (e) {
+    if (isUi(e.target)) return;
+    setTimeout(function () {
+      if (active) return;
+      var h = elFromSelection();
+      if (h) { setSel(h.el); sbMsg.textContent = ''; showSb(h.rect); }
+      else { hideSb(); if (sel && !active) { sel.classList.remove('rtw-sel'); sel = null; } }
+    }, 15);
+  });
+  sb.addEventListener('mousedown', function (e) { var t = e.target; if (!(t.tagName === 'SELECT' || t.tagName === 'INPUT' || t.tagName === 'OPTION')) e.preventDefault(); });
+  window.addEventListener('beforeprint', function () { hideSb(); if (sel) sel.classList.remove('rtw-sel'); });
+
+  /* مزامنة اختيار النطاق بين الشريط واللوحة */
+  function syncScope() {
+    ['rtwScope', 'rtwSbScope'].forEach(function (nm) { Array.prototype.forEach.call(document.getElementsByName(nm), function (r) { r.checked = (r.value === scopeVal); }); });
+  }
+  document.addEventListener('change', function (e) {
+    var t = e.target; if (!t || !t.name) return;
+    if (t.name === 'rtwScope' || t.name === 'rtwSbScope') { scopeVal = t.value; syncScope(); }
+  });
+  syncScope();
+
+  /* ---------- الحفظ ---------- */
+  function post(url, body) { return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { return r.json(); }); }
+  function savePatient() { if (!OT) return Promise.resolve({ ok: true }); return post('/api/report-tweaks/patient', { ot: OT, rules: PT }); }
+  function saveReport() { ALL = ALL || {}; ALL[KEY] = rules; return post('/api/report-tweaks', { key: KEY, rules: rules }); }
+  function saveBoth() { return Promise.all([savePatient(), saveReport()]).then(function (a) { return a[0] && a[0].ok && a[1] && a[1].ok; }); }
+  function autoSave() {   // حفظ تلقائي بعد كل تنسيق (هذا المريض + هذا التقرير)
+    clearTimeout(autoT); autoT = setTimeout(function () {
+      saveBoth().then(function (ok) { say(ok ? '✓ حُفظ' : 'تعذّر الحفظ'); }).catch(function () { say('تعذّر الاتصال'); });
+    }, 500);
+  }
+
+  function onAct(e) {
+    var tb = e.target.closest ? e.target.closest('[data-a]') : null; var a = tb && tb.getAttribute('data-a'); if (!a) return;   /* v285: الضغط على حرف B/U نفسه (وسم داخل الزر) */
     if (a === 'close') { toggle(false); return; }
-    if (a === 'save') {
-      msg.textContent = 'جارِ الحفظ…';
-      ALL = ALL || {}; ALL[KEY] = rules;
-      fetch('/api/report-tweaks', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: KEY, rules: rules }) })
-        .then(function (r) { return r.json(); }).then(function (j) { msg.textContent = j && j.ok ? '✓ تم الحفظ — يُطبَّق على كل طباعات هذا التقرير.' : 'تعذّر الحفظ'; })
-        .catch(function () { msg.textContent = 'تعذّر الاتصال'; });
+    if (a === 'sbclose') { hideSb(); if (sel) { sel.classList.remove('rtw-sel'); sel = null; } return; }
+    if (a === 'saveall') {
+      say('جارِ الحفظ…');
+      var merged = effG();
+      post('/api/report-tweaks', { key: '__all__', rules: merged })
+        .then(function (j) {
+          if (!(j && j.ok)) { say('تعذّر الحفظ'); return; }
+          ALL = ALL || {}; ALL['__all__'] = merged; rulesAll = merged;
+          rules = {}; ALL[KEY] = {};
+          return post('/api/report-tweaks', { key: KEY, rules: {} }).then(function () { return savePatient(); }).then(function () { say('✓ تم الحفظ — يُطبَّق على كل التقارير.'); render(); });
+        }).catch(function () { say('تعذّر الاتصال'); });
       return;
     }
-    if (a === 'resetall') { if (confirm('مسح كل تعديلات الأحجام لهذا التقرير؟')) { rules = {}; render(); msg.textContent = 'مُسحت (اضغط حفظ لتثبيت المسح).'; } return; }
-    if (!sel) { msg.textContent = 'اختر عنصراً أولاً.'; return; }
+    if (a === 'save') {
+      say('جارِ الحفظ…');
+      saveBoth().then(function (ok) { say(ok ? '✓ تم الحفظ — يُطبَّق على كل طباعات هذا التقرير.' : 'تعذّر الحفظ'); }).catch(function () { say('تعذّر الاتصال'); });
+      return;
+    }
+    if (a === 'resetall') { if (confirm('مسح كل تعديلات الأحجام لهذا التقرير (وتنسيقات هذا المريض)؟')) { rules = {}; PT = {}; render(); say('مُسحت (اضغط حفظ لتثبيت المسح).'); } return; }
+    if (!sel) { say('اختر عنصراً أولاً.'); return; }
     if (a === 'up') { if (sel.parentElement && sel.parentElement !== document.body && !isUi(sel.parentElement)) setSel(sel.parentElement); return; }
-    if (a === 'reset') { delete rules[curSel(sel)]; render(); setSel(sel); return; }
-    if (a === 'hide') { var s = pathSel(sel); rules[s] = { hide: 1 }; render(); msg.textContent = 'أُخفي (ما يظهر بالطباعة). اضغط «حفظ» لتثبيته.'; setSel(null); return; }
+    if (a === 'reset') { var t0 = target(sel); delete t0.st[t0.key]; delete PT[pathSel(sel)]; render(); setSel(sel); autoSave(); return; }
+    if (a === 'hide') { var s = pathSel(sel); (scopeVal === 'patient' && OT ? PT : rules)[s] = { hide: 1 }; render(); say('أُخفي (ما يظهر بالطباعة). اضغط «حفظ» لتثبيته.'); setSel(null); return; }
+    if (a === 'b') { var isB = parseInt(getComputedStyle(sel).fontWeight, 10) >= 600; setRule(sel, { b: isB ? -1 : 1 }); return; }
+    if (a === 'u') { var isU = (getComputedStyle(sel).textDecorationLine || '').indexOf('underline') >= 0; setRule(sel, { u: isU ? -1 : 1 }); return; }
+    if (a === 'n') { setRule(sel, { b: -1, u: -1 }); return; }
+    if (a === 'c0') { setRule(sel, { c: '' }); setSel(sel); return; }
     if (a === 'fs+' || a === 'fs-') { var cur = px(sel, 'fontSize') || 14; var nv = Math.max(6, Math.min(80, Math.round(cur) + (a === 'fs+' ? 1 : -1))); setRule(sel, { fs: nv }); fsI.value = nv; return; }
     if (a === 'w+' || a === 'w-') { var w = Math.round(sel.getBoundingClientRect().width) + (a === 'w+' ? 5 : -5); w = Math.max(10, Math.min(900, w)); setRule(sel, { w: w }); wI.value = w; return; }
+  }
+  panel.addEventListener('click', onAct);
+  sb.addEventListener('click', function (e) {
+    var sw = e.target.getAttribute && e.target.getAttribute('data-c');
+    if (sw) { if (sel) { setRule(sel, { c: sw }); Array.prototype.forEach.call(document.querySelectorAll('.rtw-col'), function (i) { i.value = sw; }); } return; }
+    onAct(e);
+  });
+  document.addEventListener('input', function (e) {   // اختيار لون من المنتقي = تطبيق مباشر
+    var t = e.target; if (!t || !t.classList || !t.classList.contains('rtw-col') || !sel) return;
+    setRule(sel, { c: t.value });
+  });
+  document.addEventListener('change', function (e) {   // اختيار نوع الخط
+    var t = e.target; if (!t || !t.classList || !t.classList.contains('rtw-ff') || !sel) return;
+    setRule(sel, { ff: t.value }); 
   });
   fsI.addEventListener('change', function () { if (sel && fsI.value) setRule(sel, { fs: Math.max(6, Math.min(80, parseInt(fsI.value, 10))) }); });
   wI.addEventListener('change', function () { if (sel && wI.value) setRule(sel, { w: Math.max(10, Math.min(900, parseInt(wI.value, 10))) }); });
@@ -1291,7 +1436,18 @@ window.lisTabSpaces = function (back) {
         .then(function(r){ return r.json(); }).then(function(j){ if(j && j.ok) location.reload(); else { b.disabled = false; alert('تعذّر التنفيذ'); } })
         .catch(function(){ b.disabled = false; });
     };
-    bar.appendChild(b); document.body.appendChild(bar);
+    bar.appendChild(b);
+    var d = document.createElement('button'); d.type = 'button'; d.style.background = '#92400e';
+    d.textContent = {{ 1 if (lis_corr_default_off is defined and lis_corr_default_off()) else 0 }} ? '↩ إظهار Corrected لكل المرضى' : '🚫 Corrected مخفي افتراضياً لكل المرضى';
+    d.onclick = function(){
+      var cur = {{ 1 if (lis_corr_default_off is defined and lis_corr_default_off()) else 0 }};
+      if(!confirm(cur ? 'إظهار Corrected Retic افتراضياً لكل المرضى؟' : 'إخفاء Corrected Retic افتراضياً لكل المرضى (تقدر ترجّعه لمريض معيّن)؟')) return;
+      d.disabled = true;
+      fetch('/api/corrected-default', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body: JSON.stringify({off: !cur})})
+        .then(function(r){ return r.json(); }).then(function(j){ if(j && j.ok) location.reload(); else { d.disabled = false; alert('تعذّر التنفيذ'); } })
+        .catch(function(){ d.disabled = false; });
+    };
+    bar.appendChild(d); document.body.appendChild(bar);
   }
   function go(){ try{ dropCorrected(); addBtn(); }catch(e){} }
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();

@@ -416,8 +416,11 @@
        name_en) فما ينكسر أي تعديل سابق محفوظ. #}
     {{ meta_field('name_ar', 'Patient Name', patient_name|default(''), pmo, 'ar-name') }}
     {{ meta_field('name_en', 'Patient Name', patient_name_en|default(''), pmo) }}
-    {{ meta_field('age', 'Age', age|default(''), pmo) }}
-    {{ meta_field('sex', 'Sex', sex|default(''), pmo) }}
+    {# v283: Age / Sex بسطر واحد: «Age / Sex : 34 Year / Male» (الجنس بالإنكليزي دائماً) #}
+    {% set _ag = (pmo.get('age', age|default('')) or '')|string|trim %}
+    {% set _sx0 = (pmo.get('sex', sex|default('')) or '')|string|trim %}
+    {% set _sx = 'Male' if _sx0 in ('ذكر', 'male', 'MALE', 'M', 'm') else ('Female' if _sx0 in ('أنثى', 'انثى', 'female', 'FEMALE', 'F', 'f') else _sx0) %}
+    {{ meta_field('age_sex', 'Age / Sex', ((_ag ~ ' / ' ~ _sx) if (_ag and _sx) else (_ag or _sx)), pmo) }}
     {{ meta_field('consultant', 'Referred from', (dr_label(referring_doctor_name|default(''), referral_center_name|default('')) if dr_label is defined else referring_doctor_name|default('')), pmo) }}
   </div>
   <div class="info-col">
