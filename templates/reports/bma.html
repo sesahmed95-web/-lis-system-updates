@@ -20,30 +20,33 @@
   .bm-blue .bm-concl ul { margin:2px 0; padding-inline-start:18px; }
   .bm-blue .bm-concl li::marker { content:"• "; }
   .bm-blue .rich-note { display:inline; }
+  /* v287: الحقول الفارغة لا تُطبع (تبقى ظاهرة بالمعاينة للكتابة) */
+  @media print { .bm-blue li.bm-li.x-empty, .bm-blue .bm-cbar.x-empty, .bm-blue .bm-concl.x-empty, .bm-blue .bm-body.x-allempty { display:none !important; } .bm-blue .bm-body.x-last { border-bottom:0 !important; } }
+  @media screen { .bm-blue li.bm-li.x-empty > b { opacity:.55; } }
   .bm-blue .bm-concl .rich-note { display:block; }
 </style>
 <style>
   .bm-xline { direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px; margin:0 0 8px; min-height:1.5em; }
-  @media screen { .bm-xline { border-bottom:1px dashed #94a3b8; } }
+  @media screen { .bm-xline:hover, .bm-xline:focus-within { border-bottom:1px dashed #94a3b8; } }  /* v288: الخط المتقطع يظهر فقط عند الإشارة/الكتابة */
   @media print { .bm-xline.x-empty { display:none !important; } }
 </style>
 <div class="bm-blue">
   <div class="bm-bar">{{ o.no_label or 'BM aspirate No.:' }} {{ sample_no or '' }}{% if params.get('Biopsy No') %} &nbsp;&nbsp;|&nbsp;&nbsp; Biopsy No.: {{ params.get('Biopsy No') }}{% endif %}</div>
   <div class="bm-bar" style="text-align:center">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
-  <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط</div>
+  <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط — الحقول الفارغة لا تُطبع</div>
   <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm-body">
     <ul class="bm-list">
       {% for key in fixed %}
-      <li><b>{{ rich_note(order_test_id, 'lbl-' ~ key, key ~ ':', style='display:inline') }}</b> {{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</li>
+      <li class="bm-li"><b>{{ rich_note(order_test_id, 'lbl-' ~ key, key ~ ':', style='display:inline') }}</b> <span class="bmv">{{ rich_note(order_test_id, key, params.get(key, ''), style='display:inline') }}</span></li>
       {% endfor %}
       {# أي بارامتر إضافي أضفته للتحليل (M:E ratio, Plasma cells, Iron stain …) يظهر كنقطة تلقائيًا #}
       {% for p in (params_list or []) %}{% if p['name'] not in fixed and p['name'] not in ('Conclusion', 'Biopsy No') and params.get(p['name']) %}
-      <li><b>{{ rich_note(order_test_id, 'lbl-' ~ (p['name']|replace(' ', '_')), p['name'] ~ ':', style='display:inline') }}</b> {{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</li>
+      <li class="bm-li"><b>{{ rich_note(order_test_id, 'lbl-' ~ (p['name']|replace(' ', '_')), p['name'] ~ ':', style='display:inline') }}</b> <span class="bmv">{{ rich_note(order_test_id, p['name'], params.get(p['name'], ''), style='display:inline') }}</span></li>
       {% endif %}{% endfor %}
     </ul>
   </div>
-  <div class="bm-bar">{{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline') }}</div>
+  <div class="bm-bar bm-cbar">{{ rich_note(order_test_id, 'lbl-Conclusion', 'Conclusion:', style='display:inline') }}</div>
   <div class="bm-body bm-concl">{{ rich_note(order_test_id, 'Conclusion', params.get('Conclusion', ''), bullets=True, style='min-height:50px;') }}</div>
 </div>
 
@@ -53,7 +56,7 @@
 {% set _yr = ((visit_date or '').split('/')[-1]).strip() %}
 <style>
   .bm-xline { direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px; margin:0 0 8px; min-height:1.5em; }
-  @media screen { .bm-xline { border-bottom:1px dashed #94a3b8; } }
+  @media screen { .bm-xline:hover, .bm-xline:focus-within { border-bottom:1px dashed #94a3b8; } }  /* v288: الخط المتقطع يظهر فقط عند الإشارة/الكتابة */
   @media print { .bm-xline.x-empty { display:none !important; } }
 </style>
 <style>
@@ -73,10 +76,13 @@
   .bm2 .sign-pos button { font:12px Tahoma,Arial,sans-serif; padding:3px 10px; border:1px solid #94a3b8; background:#f1f5f9; border-radius:6px; cursor:pointer; margin-inline-start:4px; }
   .bm2 .sign-pos button.on { background:#0e7490; color:#fff; border-color:#0e7490; }
   @media print { .bm2 .sign-pos { display:none !important; } }
+  /* v287: أي صف فارغ (Clinical Note / Megakaryocytes / ... / Conclusion) لا يُطبع، ويبقى ظاهراً بالمعاينة للكتابة */
+  @media print { .bm2 .bm2-row.x-empty { display:none !important; } .bm2 .bm2-row.x-last { border-bottom:0 !important; } .bm2 .bm2-box.x-allempty { display:none !important; } }
+  @media screen { .bm2 .bm2-row.x-empty .bm2-h { opacity:.55; } }
 </style>
 <div class="bm2">
   <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
-  <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط</div>
+  <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط — الحقول الفارغة لا تُطبع</div>
   <div class="bm-xline" title="سطر إضافي لهذا المريض (اختياري) — اضغط واكتب">{{ rich_note(order_test_id, 'bm-xline', '', style='display:block; min-height:1.4em') }}</div>
   <div class="bm2-box">
     <div class="bm2-row bm2-note" data-nm="clinical note"><span class="bm2-h">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical Note:', style='display:inline') }}</span> <span class="bm2-v">{{ rich_note(order_test_id, 'Clinical notes', params.get('Clinical notes', ''), style='display:inline; min-width:120px') }}</span></div>
@@ -97,12 +103,38 @@
   <div class="bm2-date" data-nm="date"><span class="dd">{{ rich_note(order_test_id, 'bm2-day', '', style='display:inline-block; min-width:30px') }}</span> / <span class="dd">{{ rich_note(order_test_id, 'bm2-mon', '', style='display:inline-block; min-width:30px') }}</span> / {{ _yr }}</div>
   </div>
 </div>
-<script>
-// صف Clinical Note الفارغ لا يُطبع
-(function(){ function f(){ var r=document.querySelector('.bm2-note'); if(!r) return; var t=r.querySelector('.bm2-v'); r.style.display=((t&&t.textContent||'').trim())?'':'none'; }
-  window.addEventListener('beforeprint',function(){ f(); }); window.addEventListener('afterprint',function(){ var r=document.querySelector('.bm2-note'); if(r) r.style.display=''; }); })();
-</script>
+
 {% endif %}
+<script>
+// v287: الصفوف الفارغة لا تُطبع (كل الحقول مو بس Clinical Note) — تُحسب عند التحميل وعند الكتابة وقبل الطباعة
+(function(){
+  function empty(el){ return !((el && el.textContent) || '').trim(); }
+  function f(){
+    var box=document.querySelector('.bm2-box');
+    if(box){
+      var last=null;
+      box.querySelectorAll('.bm2-row').forEach(function(r){
+        var v=r.querySelector('.bm2-concl')||r.querySelector('.bm2-v'); var e=empty(v);
+        r.classList.toggle('x-empty',e); r.classList.remove('x-last'); if(!e) last=r;
+      });
+      if(last) last.classList.add('x-last');
+      box.classList.toggle('x-allempty',!last);
+    }
+    var bl=document.querySelector('.bm-blue');
+    if(bl){
+      var any=false;
+      bl.querySelectorAll('li.bm-li').forEach(function(li){ var e=empty(li.querySelector('.bmv')); li.classList.toggle('x-empty',e); if(!e) any=true; });
+      var lb=bl.querySelector('ul.bm-list'); var lbody=lb&&lb.closest('.bm-body'); if(lbody) lbody.classList.toggle('x-allempty',!any);
+      var cb=bl.querySelector('.bm-cbar'), cc=bl.querySelector('.bm-concl'); var ce=empty(cc);
+      if(cb) cb.classList.toggle('x-empty',ce); if(cc) cc.classList.toggle('x-empty',ce);
+      bl.querySelectorAll('.bm-body').forEach(function(x){ x.classList.remove('x-last'); });
+      var vis=[].filter.call(bl.querySelectorAll('.bm-body'),function(x){return !x.classList.contains('x-empty')&&!x.classList.contains('x-allempty');});
+      if(vis.length) vis[vis.length-1].classList.add('x-last');
+    }
+  }
+  f(); window.addEventListener('beforeprint',f); document.addEventListener('input',f); document.addEventListener('focusout',function(){ setTimeout(f,50); });
+})();
+</script>
 <script>
 // v273: السطر الحر الفارغ لا يُطبع (يبقى ظاهراً بالمعاينة للكتابة)
 (function(){ function f(){ var d=document.querySelector('.bm-xline'); if(!d) return; d.classList.toggle('x-empty', !(d.textContent||'').trim()); }

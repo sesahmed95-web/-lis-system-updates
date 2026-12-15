@@ -1424,6 +1424,79 @@ def _ot_has_result_changes(db, ot, parameters, form, field_prefix=""):
     return False
 
 
+_TEXT_CLEARABLE_CODES = ("BF", "BFRETIC", "BMA", "BMBIOPSY")
+
+
+def _ot_code_of(db, ot):
+    try:
+        if "test_code" in ot.keys() and ot["test_code"]:
+            return ot["test_code"]
+    except Exception:
+        pass
+    try:
+        r = db.execute("SELECT code FROM test_definitions WHERE id=?", (ot["test_definition_id"],)).fetchone()
+        return r["code"] if r else None
+    except Exception:
+        return None
+
+
+def _v288_drop_rich_override(db, ot_id, key):
+    """يحذف نسخة التنسيق المحفوظة بالمعاينة (lis_rich) لهذا الحقل حتى تظهر القيمة المكتوبة بشاشة الإدخال."""
+    try:
+        lab_rich.ensure(db)
+        db.execute("DELETE FROM lis_rich WHERE order_test_id=? AND key=?", (int(ot_id), str(key)))
+    except Exception:
+        pass
+
+
+def _ot_text_cleared(db, ot, parameters, form, field_prefix=""):
+    """v288b: مسح حقل نصي كان فيه قيمة بتقارير BF/BMA/BMB (يُحفظ كتفريغ، وإلا تبقى القيمة القديمة تُطبع)."""
+    if _ot_code_of(db, ot) not in _TEXT_CLEARABLE_CODES:
+        return False
+    for param in parameters:
+        fname = f"{field_prefix}param_{param['id']}"
+        if fname not in form or param["result_type"] == "Numeric":
+            continue
+        if (form.get(fname, "") or "").strip() != "":
+            continue
+        old = db.execute("SELECT value_numeric, value_text FROM results WHERE order_test_id=? AND test_parameter_id=?",
+                         (ot["id"], param["id"])).fetchone()
+        if old and (old["value_numeric"] is not None or (old["value_text"] or "").strip() != ""):
+            return True
+    return False
+
+
+def _ot_form_differs(db, ot, parameters, form, field_prefix=""):
+    """v288: True لو أي قيمة بالفورم جديدة أو مختلفة عن المحفوظ — بما فيها تعبئة حقل كان فارغاً.
+    سبب الإصلاح: بعد أول حفظ يصير التحليل Completed، وكانت القيم المضافة لاحقاً بحقول فارغة تُعتبر «بدون تغيير»
+    فتُتجاهل (يبقى أول حقل فقط). كلمة المرور/البوابة تبقى لـ _ot_has_result_changes (تعديل قيمة موجودة فقط)."""
+    analyzer_field = f"{field_prefix}analyzer"
+    if analyzer_field in form:
+        new_an = (form.get(analyzer_field, "") or "").strip() or None
+        old_an = (ot["analyzer"] if "analyzer" in ot.keys() else None) or None
+        if new_an != old_an:
+            return True
+    for param in parameters:
+        value = (form.get(f"{field_prefix}param_{param['id']}", "") or "").strip()
+        if value == "":
+            continue
+        existing = db.execute(
+            "SELECT value_numeric, value_text FROM results WHERE order_test_id=? AND test_parameter_id=?",
+            (ot["id"], param["id"]),
+        ).fetchone()
+        if not existing or (existing["value_numeric"] is None and not (existing["value_text"] or "").strip()):
+            return True
+        new_num, new_txt = None, value
+        if param["result_type"] == "Numeric":
+            try:
+                new_num, new_txt = float(value), None
+            except ValueError:
+                pass
+        if existing["value_numeric"] != new_num or existing["value_text"] != new_txt:
+            return True
+    return _ot_text_cleared(db, ot, parameters, form, field_prefix)
+
+
 def get_visit_hct(db, visit_id):
     """يجيب آخر قيمة HCT مُدخلة ضمن تحليل CBC لنفس الزيارة (إن وجدت)، تُستخدم
     لحساب Corrected Retic count تلقائيًا من Reticulocyte count. يرجع None إذا
@@ -3087,7 +3160,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v285", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v288b", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -10105,6 +10178,18 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
             if _txt:
                 value = _txt
         if value == "":
+            if (_code in _TEXT_CLEARABLE_CODES and param["result_type"] != "Numeric" and field in form):
+                _old = db.execute("SELECT id, value_numeric, value_text, flag FROM results WHERE order_test_id=? AND test_parameter_id=?",
+                                  (ot["id"], param["id"])).fetchone()
+                if _old and (_old["value_numeric"] is not None or (_old["value_text"] or "").strip() != ""):
+                    db.execute(
+                        "INSERT INTO result_history (result_id, order_test_id, test_parameter_id, "
+                        "prev_value_numeric, prev_value_text, prev_flag, changed_by, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (_old["id"], ot["id"], param["id"], _old["value_numeric"], _old["value_text"], _old["flag"], user_id, now))
+                    db.execute("UPDATE results SET value_numeric=NULL, value_text=NULL, flag=NULL, note=NULL, entered_by=?, entered_at=? WHERE id=?",
+                               (user_id, now, _old["id"]))
+                    _v288_drop_rich_override(db, ot["id"], param["name"])
+                    touched = True
             continue
         touched = True
         rng = find_reference_range(db, param["id"], ot["gender"], ot["age"], ot["age_unit"],
@@ -10132,6 +10217,8 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
         ).fetchone()
         if existing:
             if existing["value_numeric"] != value_numeric or existing["value_text"] != value_text:
+                if _code in _TEXT_CLEARABLE_CODES and value_text is not None:
+                    _v288_drop_rich_override(db, ot["id"], param["name"])
                 db.execute(
                     "INSERT INTO result_history (result_id, order_test_id, test_parameter_id, "
                     "prev_value_numeric, prev_value_text, prev_flag, changed_by, changed_at) "
@@ -10149,6 +10236,8 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
                 "flag, entered_by, entered_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (ot["id"], param["id"], value_numeric, value_text, flag, user_id, now),
             )
+            if _code in _TEXT_CLEARABLE_CODES and value_text is not None:
+                _v288_drop_rich_override(db, ot["id"], param["name"])
 
     # RETIC ("Retic Count" المفرد فقط): يحتسب Corrected Retic count تلقائيًا
     # من Reticulocyte count وHCT (راجع ensure_retic_parameters بـdatabase.py
@@ -10929,8 +11018,8 @@ def visit_results_entry(visit_id):
                 if _ot_has_result_changes(db, ot, _params, request.form, f"ot{ot['id']}_"):
                     if not _v257_in_grace(db, [ot["id"]]):
                         needs_gate = True
-                else:
-                    unchanged_done_ids.add(ot["id"])
+                elif not _ot_form_differs(db, ot, _params, request.form, f"ot{ot['id']}_"):
+                    unchanged_done_ids.add(ot["id"])   # v288: فقط لو فعلاً لا شيء جديد (إضافة قيمة بحقل فارغ = تُحفظ)
         wants_json = request.headers.get("X-Requested-With") == "fetch"
         if needs_gate:
             ok, err = _check_completed_result_gate(db, request.form)
@@ -14539,8 +14628,8 @@ def print_and_save_result(order_test_id):
 
     saved_any = False
     for t, params, prefix, changed in plan:
-        if t["status"] in done and not changed:
-            continue
+        if t["status"] in done and not changed and not _ot_form_differs(db, t, params, request.form, prefix):
+            continue                                   # v288: إضافة قيمة بحقل فارغ لتحليل مكتمل تُحفظ قبل الطباعة
         if save_order_test_results(db, t, params, request.form, session.get("user_id"),
                                    field_prefix=prefix, patient_id=t["patient_id"],
                                    fill_normal=(t["id"] == order_test_id)):

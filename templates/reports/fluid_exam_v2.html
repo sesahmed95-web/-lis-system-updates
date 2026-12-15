@@ -220,6 +220,42 @@
 {% endif %}
 </div>
 
+<style>
+  /* v287: الحقول الفارغة لا تُطبع (تبقى بالمعاينة) */
+  @media print { #fxRoot .fx-x { display:none !important; } }
+  @media screen { #fxRoot tr.fx-x > td.l, #fxRoot .fx-concl-h.fx-x { opacity:.55; } }
+</style>
+<script>
+(function () {
+  var root = document.getElementById('fxRoot'); if (!root) return;
+  function txt(el) { return ((el && el.textContent) || '').trim(); }
+  function f() {
+    root.querySelectorAll('table').forEach(function (t) {
+      var rows = [].slice.call(t.querySelectorAll('tr'));
+      rows.forEach(function (r) {
+        if (r.querySelector('td.sec')) return;
+        var vs = [].slice.call(r.querySelectorAll('td.v')), cap = r.querySelector('td.cap');
+        var e = cap ? !txt(r.querySelector('.fx-concl-in')) : (vs.length ? vs.every(function (c) { return !txt(c); }) : false);
+        r.classList.toggle('fx-x', e);
+      });
+      // عنوان قسم (Differential ...) يختفي إذا كل صفوفه فارغة
+      rows.forEach(function (r, i) {
+        var sec = r.querySelector('td.sec'); if (!sec) return;
+        var all = true;
+        for (var j = i + 1; j < rows.length && !rows[j].querySelector('td.sec'); j++) { if (!rows[j].classList.contains('fx-x')) { all = false; break; } }
+        r.classList.toggle('fx-x', all);
+      });
+      // جدول/بطاقة كاملة فارغة تختفي
+      var card = t.closest('.card4');
+      if (card) card.classList.toggle('fx-x', rows.every(function (r) { return r.classList.contains('fx-x'); }));
+    });
+    var h = root.querySelector('.fx-concl-h'), c = root.querySelector('.fx-concl');
+    if (h && c) { var ce = !txt(c); h.classList.toggle('fx-x', ce); c.classList.toggle('fx-x', ce); }
+    var pill = root.querySelector('.pill'); if (pill && pill.parentNode) pill.parentNode.classList.toggle('fx-x', !txt(pill));
+  }
+  f(); window.addEventListener('beforeprint', f); document.addEventListener('input', f); document.addEventListener('focusout', function () { setTimeout(f, 50); });
+})();
+</script>
 <div class="fx-bar rs-np" id="fxBar">
   ستايل التقرير:
   {% set FSN = {'5':'شبكة BF','6':'شبكة مظلّلة','7':'رسمي مزدوج','8':'تيل دائري','9':'أفقي مضغوط'} %}{% for n in ['5','6','7','8','9','1','2','3','4'] %}<a href="#" data-fs="{{ n }}" class="{{ 'on' if fs == n else '' }}">{{ FSN[n] if n in FSN else 'ستايل ' ~ n }}</a>{% endfor %}

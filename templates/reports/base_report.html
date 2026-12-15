@@ -1178,6 +1178,7 @@ window.lisTabSpaces = function (back) {
     Object.keys(E).forEach(function (k) {
       var r = E[k]; if (!r) return;
       var p = splitKey(k), s = p.s;
+      if (/(^|[\s>.#\[="'-])(lh|lh-[a-z0-9-]+|h5-[a-z0-9-]+|lh-doc)([\s>.:\[#,"'\]]|$)/.test(s) && !/rich-note|rptResults/.test(s)) return;   /* v288b: الترويسة موحّدة بكل التقارير */
       if (p.t !== null) {   // v285: قاعدة تُطبَّق فقط على العناصر التي نصها يطابق (مثلاً اسم الباراميتر نفسه بكل المرضى)
         var id = 'k' + (++n), cnt = 0, els; try { els = document.querySelectorAll(s); } catch (x) { return; }
         Array.prototype.forEach.call(els, function (el) { if (nt(el) === p.t) { el.setAttribute('data-rtwk', ((el.getAttribute('data-rtwk') || '') + ' ' + id).trim()); cnt++; } });

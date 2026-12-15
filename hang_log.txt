@@ -4887,3 +4887,8 @@
 [2026-12-14T10:21:04] SLOW 2.2s GET /management/report-designer/preview/1?design=4 (preview_report_design)
 [2026-12-14T10:21:04] SLOW 2.1s GET /management/report-designer/preview/1?design=1 (preview_report_design)
 [2026-12-14T12:22:05] SLOW 2.0s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-14T16:26:39] SLOW 2.5s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-14T16:27:39] SLOW 2.2s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-14T16:28:04] SLOW 2.0s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-14T16:28:49] SLOW 3.8s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-14T16:29:41] SLOW 4.4s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
