@@ -3161,7 +3161,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v288e", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v288f", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -11897,8 +11897,13 @@ def _print_combined_panel_core(visit_id):
         for _r in _g["rows"][:1]:
             _r["page_break_before"] = False
     # نفس بيانات رأس التقرير المفرد (اسم إنكليزي، وقت العينة، Number Of) — كانت ناقصة بالتقرير الشامل/اللوحة المجمّعة
-    _pt_en_row = db.execute("SELECT full_name_en FROM patients WHERE id=?", (visit["patient_id"],)).fetchone()
+    _pt_en_row = db.execute("SELECT full_name_en, full_name FROM patients WHERE id=?", (visit["patient_id"],)).fetchone()
     _panel_name_en = (_pt_en_row["full_name_en"] or "") if _pt_en_row else ""
+    if not _panel_name_en.strip() and _pt_en_row and (_pt_en_row["full_name"] or "").strip():   # v288f: مريض بلا اسم إنكليزي محفوظ → اقتراح تلقائي للعرض (لا يُحفظ)
+        try:
+            _panel_name_en = transliterate_arabic_name(_pt_en_row["full_name"], db) or ""
+        except Exception:
+            pass
     _panel_time, _panel_number_of = "", ""
     if order_tests:
         _t0 = order_tests[0]
@@ -13541,9 +13546,14 @@ def _print_report_impl_v79(order_test_id):
     repeat_header_on_print = department_shows_previous_values(ot["test_department"])
 
     _pt_en_row = db.execute(
-        "SELECT full_name_en FROM patients WHERE id=?", (ot["patient_id"],)
+        "SELECT full_name_en, full_name FROM patients WHERE id=?", (ot["patient_id"],)
     ).fetchone()
     patient_name_en_value = (_pt_en_row["full_name_en"] or "") if _pt_en_row else ""
+    if not patient_name_en_value.strip() and _pt_en_row and (_pt_en_row["full_name"] or "").strip():   # v288f: مريض بلا اسم إنكليزي محفوظ → اقتراح تلقائي للعرض (لا يُحفظ)
+        try:
+            patient_name_en_value = transliterate_arabic_name(_pt_en_row["full_name"], db) or ""
+        except Exception:
+            pass
 
     # تخصيص مظهر التقرير (سحب باراميتر، لون/خط/حجم، إزاحة صفحة...) —
     # يُمزَج مستوى التحليل (كل المرضى) مع استثناء هذا المريض بالذات لو
