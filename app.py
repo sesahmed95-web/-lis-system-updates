@@ -519,6 +519,7 @@ REPORT_TEMPLATE_MAP = {
     "SFA": "reports/seminal_fluid.html",
     "BMA": "reports/bma.html",
     "BMBIOPSY": "reports/bm_biopsy.html",
+    "BLOODBANK": "reports/blood_bank.html",   # v288d: بنك الدم (بدون عمود وحدة، الحقل الفارغ لا يُطبع)
     "SICKLE": "reports/special_hematology.html",
     "HBPREP": "reports/special_hematology.html",
     "CULTURE": "reports/culture.html",       # زرع وحساسية: بكتيريا + مضادات S/I/R
@@ -3160,7 +3161,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v288b", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v288d", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -25499,6 +25500,39 @@ def ensure_bma_fields():
         print("ensure_bma_fields:", _e)
 
 
+_V288D_BLOODBANK = ["Blood group", "Rh (D)", "Du", "Direct Coombs", "Indirect Coombs", "Rh antibody titer", "Cold antibody titer"]
+
+
+def ensure_v288d_tests():
+    """v288d: تحليل Blood bank (حقول نص حر بلا وحدة) + إضافة باراميتر G6PD لـSickling مرة وحدة.
+    لا يمس تحليلاً موجوداً: BLOODBANK يُنشأ فقط إذا غير موجود، وG6PD يُضاف فقط إذا غير موجود (والمشرف يقدر يحذفه/يعدّله بعدها
+    — لا يُعاد إضافته إذا حُذف لأن العلامة v288d_g6pd تُحفظ بالإعدادات)."""
+    try:
+        _db = get_db()
+        if not _db.execute("SELECT 1 FROM test_definitions WHERE code='BLOODBANK'").fetchone():
+            _db.execute("INSERT INTO test_definitions (code, name, name_ar, department, sample_type, price, is_active) "
+                        "VALUES ('BLOODBANK', 'Blood Bank', 'بنك الدم', 'Hematology', 'Blood-EDTA', 0, 1)")
+            _tid = _db.execute("SELECT id FROM test_definitions WHERE code='BLOODBANK'").fetchone()["id"]
+            for _n in _V288D_BLOODBANK:
+                _db.execute("INSERT INTO test_parameters (test_definition_id, name, unit, result_type) VALUES (?, ?, '', 'Text')", (_tid, _n))
+            _db.commit()
+        if get_setting(_db, "v288d_g6pd", "") != "1":
+            _row = _db.execute("SELECT id FROM test_definitions WHERE code='SICKLE'").fetchone()
+            if _row:
+                if not _db.execute("SELECT 1 FROM test_parameters WHERE test_definition_id=? AND LOWER(name)='g6pd'", (_row["id"],)).fetchone():
+                    _db.execute("INSERT INTO test_parameters (test_definition_id, name, unit, result_type) VALUES (?, 'G6PD', '', 'Text')", (_row["id"],))
+                set_setting(_db, "v288d_g6pd", "1")
+            _db.commit()
+        try:
+            sync_test_sections(_db)
+            _db.commit()
+        except Exception:
+            pass
+        _db.close()
+    except Exception as _e:
+        print("ensure_v288d_tests:", _e)
+
+
 def ensure_blank_report_test():
     """يضيف تحاليل النظام الخاصة (Blank Report + Culture & Sensitivity) مرة وحدة إذا مو موجودة."""
     specs = [("BLANK", "Blank Report", "Special", "Comment"),
@@ -27037,6 +27071,7 @@ if __name__ == "__main__":
     init_db()
     ensure_blank_report_test()
     ensure_bma_fields()
+    ensure_v288d_tests()
     _startup_mark("انتهى init_db")
     # v108: وحدة NRBC تصير "/100 WBC" (مرة واحدة فقط؛ لا تكتب فوق وحدة عدّلها المشرف يدوياً بعد ذلك)
     try:

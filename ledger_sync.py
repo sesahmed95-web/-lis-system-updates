@@ -2833,7 +2833,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  .is-lines .info .cell{border:0;min-height:0}
  .is-lines .info .k{background:none;width:40%;padding:3px 4px;color:#14213D;display:flex;justify-content:space-between;white-space:nowrap}.is-lines .info .k::after{content:":"}
  .is-lines .info .v{padding:3px 4px}
- .is-lines .info [data-k=name_ar]{order:1}.is-lines .info [data-k=name_en]{order:2}.is-lines .info [data-k=age]{order:3}.is-lines .info [data-k=sex]{order:4}.is-lines .info [data-k=ref]{order:5}.is-lines .info [data-k=sample]{order:6}.is-lines .info [data-k=reg]{order:7}.is-lines .info [data-k=date]{order:8}.is-lines .info [data-k=time]{order:9}
+ .is-lines .info [data-k=name_ar]{order:1}.is-lines .info [data-k=name_en]{order:2}.is-lines .info [data-k=agesex]{order:3}.is-lines .info [data-k=age]{order:3}.is-lines .info [data-k=sex]{order:4}.is-lines .info [data-k=ref]{order:5}.is-lines .info [data-k=sample]{order:6}.is-lines .info [data-k=reg]{order:7}.is-lines .info [data-k=date]{order:8}.is-lines .info [data-k=time]{order:9}
  .st-compact.is-lines .info,.st-word.is-lines .info{grid-auto-flow:row}
  .info{display:grid;grid-template-columns:1fr 1fr;margin:8px 0;font-size:15px;direction:ltr;border-top:1px solid #333;border-left:1px solid #333}
  .info .cell{display:flex;border-right:1px solid #333;border-bottom:1px solid #333;min-height:30px}
@@ -2886,6 +2886,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  <div class="info" id="info" dir="ltr">
   <div class="cell" data-k="name_ar" data-l="الاسم بالعربي"><div class="k" contenteditable="true">اسم المريض</div><div class="v ar" contenteditable="true">{{ info.name }}</div></div>
   <div class="cell" data-k="name_en" data-l="Patient Name (EN)"><div class="k" contenteditable="true">Patient Name</div><div class="v" contenteditable="true">{{ info.name_en }}</div></div>
+  <div class="cell" data-k="agesex" data-l="العمر / الجنس (Age / Sex)"><div class="k" contenteditable="true">Age / Sex</div><div class="v" contenteditable="true">{{ (info.age or '')|replace('Years','Year')|replace('Months','Month')|replace('Days','Day') }}{% if info.age and info.sex %} / {% endif %}{{ info.sex }}</div></div>
   <div class="cell" data-k="age" data-l="العمر"><div class="k" contenteditable="true">Age</div><div class="v" contenteditable="true">{{ info.age }}</div></div>
   <div class="cell" data-k="sex" data-l="الجنس"><div class="k" contenteditable="true">Sex</div><div class="v" contenteditable="true">{{ info.sex }}</div></div>
   <div class="cell" data-k="date" data-l="التاريخ"><div class="k" contenteditable="true">Sample Date</div><div class="v" contenteditable="true">{{ info.date }}</div></div>
@@ -2909,9 +2910,10 @@ function isHid(k){return CFG.hide.indexOf(k)>=0||(k==='logo'&&!hasLogo());}
 function vis(ids){return ids.some(function(k){return !isHid(k);});}
 var LPOS0='{{ logo_position if logo_position in ('left','right','center') else 'right' }}';
 var DOC=['d0','d1','d2','d3','d4','d5'];
-var PRESET={std:{hide:['ttl']},classic:{hide:['ttl']},compact:{hide:['ttl','sub','addr'].concat(DOC)},word:{hide:['ttl','sub','name_en','date','time','ref','reg','sample'].concat(DOC)},logo:{hide:['ttl','lab','sub','addr'].concat(DOC)},patient:{hide:['ttl','logo','lab','sub','addr'].concat(DOC)},cbc:{hide:['ttl','sub','name_en','time','ref','reg','sample'].concat(DOC)}};
+var PRESET={std:{hide:['ttl','age','sex','v289']},classic:{hide:['ttl','age','sex','v289']},compact:{hide:['ttl','sub','addr','agesex','v289'].concat(DOC)},word:{hide:['ttl','sub','name_en','date','time','ref','reg','sample','agesex','v289'].concat(DOC)},logo:{hide:['ttl','lab','sub','addr','agesex','v289'].concat(DOC)},patient:{hide:['ttl','logo','lab','sub','addr','agesex','v289'].concat(DOC)},cbc:{hide:['ttl','sub','name_en','time','ref','reg','sample','agesex','v289'].concat(DOC)}};
 var LASTSTY0=null;var OTHER={{ 'true' if info.other_lab else 'false' }};
 function fixO(){var i=CFG.hide.indexOf('olab');if(OTHER){if(i>=0)CFG.hide.splice(i,1);}else if(i<0)CFG.hide.push('olab');}fixO();
+(function(){var h=CFG.hide;if(h.indexOf('v289')>=0)return;h.push('v289');var sy=CFG.style||'std';if((sy==='std'||sy==='classic')&&h.indexOf('age')<0&&h.indexOf('sex')<0){h.push('age','sex');}else if(h.indexOf('agesex')<0){h.push('agesex');}})();
 var AR={name_ar:'اسم المريض',age:'العمر',sex:'الجنس',date:'التاريخ'},ARV={age:function(v){return v.replace(/\\s*Years?/i,' سنة');},sex:function(v){return /^m/i.test(v)?'ذكر':(/^f/i.test(v)?'أنثى':v);}},EN0={},LASTSTY=null;
 var nm=document.getElementById('nm'),adr=document.getElementById('addr'),ORIGLAB=nm.innerText.trim(),ORIGADR=adr.innerText.trim();
 if(CFG.lt)nm.textContent=CFG.lt;if(CFG.la)adr.textContent=CFG.la;
@@ -2973,7 +2975,7 @@ function build(){
   nw.oninput=function(){CFG.lw=Math.max(0,Math.min(400,parseInt(nw.value)||0));apply();};
   ns.oninput=function(){CFG.scale=Math.max(40,Math.min(130,parseInt(ns.value)||100));apply();};
   nt.oninput=function(){CFG.top=Math.max(0,Math.min(80,parseInt(nt.value)||0));apply();};
-  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=[];fixO();CFG.cm=0;CFG.cml='Comment:';CFG.cmp='bottom';CFG.scale=100;CFG.top=0;CFG.style='std';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.ps=0;CFG.ly=0;CFG.en=0;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
+  document.getElementById('bAll').onclick=function(){CFG.logo='';CFG.hide=['age','sex','v289'];fixO();CFG.cm=0;CFG.cml='Comment:';CFG.cmp='bottom';CFG.scale=100;CFG.top=0;CFG.style='std';CFG.lpos='auto';CFG.lw=0;CFG.istyle='lines';CFG.lc='';CFG.ls=0;CFG.lf=1;CFG.lo=12;CFG.ps=0;CFG.ly=0;CFG.en=0;CFG.lt='';CFG.la='';nm.textContent=ORIGLAB;adr.textContent=ORIGADR;gH.innerHTML='';gI.innerHTML='';build();apply();};
   document.getElementById('bSave').onclick=function(){
     var t1=nm.innerText.trim(),t2=adr.innerText.trim();CFG.lt=(t1&&t1!==ORIGLAB)?t1.slice(0,120):'';CFG.la=(t2&&t2!==ORIGADR)?t2.slice(0,300):'';
     fetch('/api/blank-report-cfg',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(CFG)})
