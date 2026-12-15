@@ -4908,3 +4908,4 @@
 [2026-12-15T12:51:10] SLOW 5.6s GET /management/report-designer/preview/1?design=4 (preview_report_design)
 [2026-12-15T12:51:10] SLOW 2.4s GET /management/report-designer/preview/1?design=1 (preview_report_design)
 [2026-12-15T12:51:10] SLOW 5.1s GET /management/report-designer/preview/1?design=3 (preview_report_design)
+[2026-12-15T13:36:54] SLOW 4.8s GET /front-desk/visits/56/print/full-report?autoprint=1&show_prev=1&_ts=1797331009384&topdf=1 (print_visit_full_report)

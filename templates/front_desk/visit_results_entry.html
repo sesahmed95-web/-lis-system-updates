@@ -3194,7 +3194,7 @@ window.__aiSymResolve = function (values) {
       var r = el.getBoundingClientRect();
       if (r.width < 5 || r.height < 5 || r.bottom < 0 || r.top > window.innerHeight) return;
       var top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (top && top !== el && !el.contains(top) && !(top.contains && top.contains(el) && top.tagName === 'LABEL')) {
+      if (top && top !== el && !el.contains(top) && !(top.contains && top.contains(el))) {   /* v288e: العنصر الأب (مثل div.main) ليس حاجباً — الحقل فقط مقصوص بحدود الصفحة/التمرير */
         var k = desc(top);
         if (!seen[k]) { seen[k] = 1; bad.push(k + ' ← يحجب ' + el.name); }
       }
