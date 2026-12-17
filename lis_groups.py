@@ -1,10 +1,15 @@
-"""v299 (مختصرات + Coagulation ضمن Hematology) / v298: قوائم التحاليل تابعة لأقسامها (Biochemistry / Immunology ...) + قسم خاص للتحاليل الشاملة.
+"""v300 (Coag كاملة + Bone Marrow + Blood Banking) / v299 (مختصرات + Coagulation ضمن Hematology) / v298: قوائم التحاليل تابعة لأقسامها (Biochemistry / Immunology ...) + قسم خاص للتحاليل الشاملة.
 تُحفظ بإعداد test_groups_json. كل قائمة: name, tests, aliases, price, section (اسم القسم), section_id, hide.
 section فاضي = قائمة شاملة/عامة (تظهر بقسم «التحاليل الشاملة»)."""
 import json, re
 from flask import request, jsonify
 
-VER = 3
+VER = 6
+
+# v300: تحاليل التخثر الموجودة أصلًا بقسم Hematology تنضم لقائمة Coag (تُضاف للقائمة المحفوظة أيضًا عند الترقية)
+COAG_V4 = ["ADAMTS13 Activity|ADAMTS13ACTI|ADAMTS13", "AT III|ATIII|Antithrombin III Activity|Antithrombin III|AT3", "CT|Clotting Time", "LA|Lupus Anticoagulant", "PT,INR|PTINR", "von Willebrand Factor Activity (RCo)|vWF Activity|vWF:RCo|VONWILLEBRAN", "vWF:Ag|von Willebrand Factor Antigen|VWFAG"]
+SEED_BB_ONE = ["ABO/Rh|ABO Rh|ABO|Blood Group|ABO Blood Group"]
+NEW_V4 = {"bonemarrow", "bloodbanking"}   # قوائم v300 الجديدة (تُضاف للمخزون القديم بدون إرجاع قوائم حذفها العميل)
 
 # اسم العرض | أسماء بديلة (للمطابقة مع الموجود حتى ما يتكرر) | اختصارات تكتبها بحقل التحاليل | القسم
 SEED = [
@@ -18,7 +23,10 @@ SEED = [
  ("Vitamins", ["Vit D3|Vitamin D3|Vitamin D (25-Hydroxy)|Vit D|Vitamin D|25-OH Vitamin D", "B12|Vit B12|Vitamin B12|Cyanocobalamin"], [], "Biochemistry"),
  ("Fertility", ["FSH|Follicle Stimulating Hormone", "E2|Estradiol|Estrogen", "Progesterone|PROG", "LH|Luteinizing Hormone", "PRL|Prolactin", "AMH|Anti-Mullerian Hormone|Anti Mullerian Hormone", "TSH|Thyroid Stimulating Hormone|Thyroid Stimulating Hormone (TSH)"], ["Fertility Test", "Fertility Profile"], "Biochemistry"),
  # v299: التخثر ضمن أمراض الدم (FVII/FVIII/FXI كما فُهمت من الكتابة)
- ("Coag", ["PT|Prothrombin Time|Prothrombin Time (PT)", "aPTT|APTT|PTT|Activated Partial Thromboplastin Time", "INR|International Normalized Ratio|International Normalized Ratio (INR)", "Fib|Fibrinogen", "D-Dimer|D Dimer|DDimer", "BT|Bleeding Time", "FII|F II|Factor II", "FV|F V|Factor V", "F VII|FVII|Factor VII", "F VIII|FVIII|Factor VIII|Factor VIII Assay", "F IX|FIX|Factor IX|Factor IX Assay", "F X|FX|Factor X", "F XI|FXI|Factor XI", "F XII|FXII|Factor XII", "F XIII|FXIII|Factor XIII", "TT|Thrombin Time", "Protein C|Protein C Activity", "Protein S|Protein S Activity", "PFT|Platelet Function Test|Platelet Function|Platelet Function (Coagulometer)"], ["Coagulation", "Coagulation Test", "Coag Profile"], "Hematology"),
+ ("Coag", ["PT|Prothrombin Time|Prothrombin Time (PT)", "aPTT|APTT|PTT|Activated Partial Thromboplastin Time", "INR|International Normalized Ratio|International Normalized Ratio (INR)", "Fib|Fibrinogen", "D-Dimer|D Dimer|DDimer", "BT|Bleeding Time", "FII|F II|Factor II", "FV|F V|Factor V", "F VII|FVII|Factor VII", "F VIII|FVIII|Factor VIII|Factor VIII Assay", "F IX|FIX|Factor IX|Factor IX Assay", "F X|FX|Factor X", "F XI|FXI|Factor XI", "F XII|FXII|Factor XII", "F XIII|FXIII|Factor XIII", "TT|Thrombin Time", "Protein C|Protein C Activity", "Protein S|Protein S Activity", "PFT|Platelet Function Test|Platelet Function|Platelet Function (Coagulometer)"] + COAG_V4, ["Coagulation", "Coagulation Test", "Coag Profile"], "Hematology"),
+ # v300: نخاع العظم + مصرف الدم ضمن أمراض الدم
+ ("Bone Marrow", ["BMA|Bone Marrow Aspirate|Bone Marrow Aspiration", "BMB|Bone Marrow Biopsy"], ["Bone Marrow Panel"], "Hematology"),
+ ("Blood Banking", ["ABO/Rh|ABO Rh|ABO|Blood Group|ABO Blood Group", "Du (Weak positive)|Du|Weak D|Weak Positive D", "Rh Anti-body titer|Rh Antibody titer|Rh Antibody Titre|Anti-D titer", "Cold Anti body titer|Cold Antibody titer|Cold Agglutinin titer", "DCT|Direct Coombs Test|Direct Coombs", "ICT|Indirect Coombs Test|Indirect Coombs"], ["Blood Bank Panel"], "Hematology"),
  # v298: قوائم جديدة تابعة للمناعة
  ("Celiac", ["tTG IgA|Anti-tTG IgA|Anti tissue IgA|Anti-tissue transglutaminase IgA", "tTG IgG|Anti-tTG IgG|Anti tissue IgG|Anti-tissue transglutaminase IgG", "AGA IgA|Gliadin IgA|Anti-Gliadin IgA", "AGA IgG|Gliadin IgG|Anti-Gliadin IgG", "EMA|Endomysial Antibody|Anti-Endomysial|Endomisal"], ["Celiac Screen", "Coeliac Screen"], "Immunology"),
  ("SLE", ["ANA|Antinuclear Antibody (ANA)|Antinuclear Antibody", "dsDNA|Anti-dsDNA|Anti dsDNA|Anti ds-DNA|Anti dDNA", "SS-A|Anti SS-A|Anti-SSA|Anti-Ro", "SS-B|Anti SS-B|Anti-SSB|Anti-La", "Anti-Jo-1|Anti-JO1|Anti-GO1|Anti Jo-1", "aPL IgM|Antiphospholipid IgM|Anti-phospholipid IgM|Antiphosph IgM", "aPL IgG|Antiphospholipid IgG|Anti-phospholipid IgG|Antiphosph IgG", "aCL IgG|Anticardiolipin IgG", "aCL IgM|Anticardiolipin IgM"], ["SLE Profile"], "Immunology"),
@@ -55,7 +63,7 @@ def install(app, d):
                     db.execute("UPDATE test_definitions SET is_active=1 WHERE id=?", (tid,))
                 else:
                     tid = db.execute("INSERT INTO test_definitions (code, name, short_name, department, report_group, sample_type, price, is_active, is_examining_test) VALUES (?,?,?,?,?,?,0,1,0)",
-                                     (code, alts[0], alts[0], dept, dept + " Tests", "Serum")).lastrowid
+                                     (code, alts[0], alts[0], dept, dept + " Tests", "Blood" if dept == "Hematology" else "Serum")).lastrowid
                 index.setdefault(_n(alts[0]), tid)
             if title == "Iron Study":
                 db.execute("UPDATE test_definitions SET department='Biochemistry', report_group='Biochemistry Tests' WHERE id=?", (tid,))
@@ -111,7 +119,7 @@ def install(app, d):
         except Exception as e:
             print("coag move skipped:", e)
 
-    def migrate(db, groups):
+    def migrate(db, groups, from_ver=1):
         """للمخزون القديم (v295): يضيف حقل القسم لكل قائمة (بالاستنتاج من أعضائها) ويضيف القوائم الجديدة الناقصة."""
         by_name = _sections(db)
         names = {}
@@ -146,9 +154,28 @@ def install(app, d):
         for g in groups:
             have.update(_n(a) for a in (g.get("aliases") or []))
         index = None
+        # v300: تحاليل التخثر الموجودة تنضم لقائمة Coag المحفوظة (يُضاف الناقص فقط)
+        cg = next((x for x in groups if _n(x.get("name")) in ("coag", "coagulation")), None)
+        if cg is not None and from_ver < 4:
+            index = index or _index(db)
+            fresh = _make_group(db, index, "Coag", COAG_V4, [], "Hematology")
+            for tid in fresh["tests"]:
+                if tid not in cg["tests"]:
+                    cg["tests"].append(tid)
+        # v301: ABO/Rh تحليل واحد (بسعر واحد وبنفس الاسم بالطباعة) — يصحّح أي نسخة فيها ABO و Rh منفصلين
+        bb = next((x for x in groups if _n(x.get("name")) == "bloodbanking"), None)
+        if bb is not None and from_ver in (4, 5):
+            index = index or _index(db)
+            one = _make_group(db, index, "Blood Banking", SEED_BB_ONE, [], "Hematology")["tests"]
+            split = [r["id"] for r in db.execute("SELECT id FROM test_definitions WHERE code IN ('G_ABO','G_RH')")]
+            bb["tests"] = one + [i for i in bb["tests"] if i not in one and i not in split]
+            for sid in split:
+                db.execute("UPDATE test_definitions SET is_active=0 WHERE id=?", (sid,))
         for t, m, c, s in SEED:
             if _n(t) in have:
                 continue
+            if from_ver >= 3 and _n(t) not in NEW_V4:
+                continue                       # مخزون v298/v299: لا نرجع قوائم حذفها العميل
             index = index or _index(db)
             groups.append(_make_group(db, index, t, m, c, s))
         try:
@@ -176,7 +203,11 @@ def install(app, d):
                 groups = json.loads(raw)
                 if str(d["get_setting"](db, "test_groups_ver", "1")) == str(VER):
                     return jsonify(ok=True, groups=groups)
-                groups = migrate(db, groups)
+                try:
+                    fv = int(d["get_setting"](db, "test_groups_ver", "1") or 1)
+                except Exception:
+                    fv = 1
+                groups = migrate(db, groups, fv)
                 d["set_setting"](db, "test_groups_ver", str(VER))
                 d["set_setting"](db, "test_groups_json", json.dumps(groups, ensure_ascii=False))
                 db.commit()

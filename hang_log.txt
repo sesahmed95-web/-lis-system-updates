@@ -4926,3 +4926,4 @@
 [2026-12-15T17:19:13] SLOW 3.1s GET /management/report-designer/preview/12?design=table (preview_report_design)
 [2026-12-15T17:19:13] SLOW 3.1s GET /management/report-designer/preview/1?design=2 (preview_report_design)
 [2026-12-15T17:19:13] SLOW 3.4s GET /management/report-designer/preview/12?design=4 (preview_report_design)
+[2026-12-17T13:47:02] SLOW 2.1s GET /management/report-designer/preview/1?design=1 (preview_report_design)

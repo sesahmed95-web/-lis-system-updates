@@ -568,6 +568,8 @@
               onclick="nvRenameTest('{{ test['id'] }}')">✏️</button>
       <button type="button" class="nv-param-arrow" title="نقل هذا التحليل إلى قسم آخر"
               onclick="nvMoveTest('{{ test['id'] }}')">🔀</button>
+      <button type="button" class="nv-param-arrow" title="مسح هذا التحليل من قائمة الطلبات (مثلًا تحليل مكرر)"
+              onclick="nvDeleteTest('{{ test['id'] }}')">🗑</button>
       <input type="hidden" id="selected_params_{{ test['id'] }}" name="selected_params_{{ test['id'] }}" value="">
       <div class="nv-param-panel" id="paramPanel_{{ test['id'] }}" style="display:none;"></div>
       </span>
@@ -1804,6 +1806,26 @@
       });
       refreshPrices();
       if (!o.sec.querySelector('.checkbox-item-wrap')) o.sec.remove();
+    }).catch(nvApiErr);
+  };
+
+  // v300: مسح تحليل واحد (مثلًا تحليل مكرر) من قائمة الطلبات — إخفاء دائم (نفس مسار quick-hide)، النتائج والزيارات السابقة ما تتأثر
+  window.nvDeleteTest = function (testId) {
+    const lab = document.getElementById('test_label_' + testId);
+    const nm = lab ? (lab.dataset.full || lab.textContent || '').trim() : String(testId);
+    if (!confirm('مسح التحليل «' + nm + '» من قائمة الطلبات؟\nلا تُحذف نتائج أو زيارات سابقة، ويمكن إظهاره لاحقًا من كتالوج التحاليل.')) return;
+    nvApi('/api/tests/' + testId + '/quick-hide').then(function (d) {
+      if (d.error || d.ok === false) { alert(d.error || 'تعذّر مسح التحليل'); return; }
+      const cb = document.getElementById('test_' + testId);
+      if (cb && cb.checked) { cb.checked = false; nvClearPartial(String(testId)); }
+      const item = document.getElementById('test_item_' + testId);
+      const sec = item ? item.closest('.nv-sec') : null;
+      if (item) item.remove();
+      if (sec) { const cnt = sec.querySelector(':scope > summary .nv-sec-count'); if (cnt) cnt.textContent = '(' + sec.querySelectorAll('.checkbox-item-wrap').length + ')'; }
+      delete NV_OVERRIDE[testId];
+      const h = document.getElementById('price_override_' + testId); if (h) h.remove();
+      refreshPrices();
+      if (window.nvGroupsForget) window.nvGroupsForget(testId);
     }).catch(nvApiErr);
   };
 
@@ -3167,5 +3189,5 @@ document.addEventListener('DOMContentLoaded', function () {
   mount();
 })();
 </script>
-<script src="{{ url_for('static', filename='js/test_groups.js') }}?v=299"></script>
+<script src="{{ url_for('static', filename='js/test_groups.js') }}?v=300"></script>
 {% endblock %}
