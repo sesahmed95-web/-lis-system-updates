@@ -4,7 +4,7 @@ section فاضي = قائمة شاملة/عامة (تظهر بقسم «التح�
 import json, re
 from flask import request, jsonify
 
-VER = 6
+VER = 7
 
 # v300: تحاليل التخثر الموجودة أصلًا بقسم Hematology تنضم لقائمة Coag (تُضاف للقائمة المحفوظة أيضًا عند الترقية)
 COAG_V4 = ["ADAMTS13 Activity|ADAMTS13ACTI|ADAMTS13", "AT III|ATIII|Antithrombin III Activity|Antithrombin III|AT3", "CT|Clotting Time", "LA|Lupus Anticoagulant", "PT,INR|PTINR", "von Willebrand Factor Activity (RCo)|vWF Activity|vWF:RCo|VONWILLEBRAN", "vWF:Ag|von Willebrand Factor Antigen|VWFAG"]
@@ -26,7 +26,7 @@ SEED = [
  ("Coag", ["PT|Prothrombin Time|Prothrombin Time (PT)", "aPTT|APTT|PTT|Activated Partial Thromboplastin Time", "INR|International Normalized Ratio|International Normalized Ratio (INR)", "Fib|Fibrinogen", "D-Dimer|D Dimer|DDimer", "BT|Bleeding Time", "FII|F II|Factor II", "FV|F V|Factor V", "F VII|FVII|Factor VII", "F VIII|FVIII|Factor VIII|Factor VIII Assay", "F IX|FIX|Factor IX|Factor IX Assay", "F X|FX|Factor X", "F XI|FXI|Factor XI", "F XII|FXII|Factor XII", "F XIII|FXIII|Factor XIII", "TT|Thrombin Time", "Protein C|Protein C Activity", "Protein S|Protein S Activity", "PFT|Platelet Function Test|Platelet Function|Platelet Function (Coagulometer)"] + COAG_V4, ["Coagulation", "Coagulation Test", "Coag Profile"], "Hematology"),
  # v300: نخاع العظم + مصرف الدم ضمن أمراض الدم
  ("Bone Marrow", ["BMA|Bone Marrow Aspirate|Bone Marrow Aspiration", "BMB|Bone Marrow Biopsy"], ["Bone Marrow Panel"], "Hematology"),
- ("Blood Banking", ["ABO/Rh|ABO Rh|ABO|Blood Group|ABO Blood Group", "Du (Weak positive)|Du|Weak D|Weak Positive D", "Rh Anti-body titer|Rh Antibody titer|Rh Antibody Titre|Anti-D titer", "Cold Anti body titer|Cold Antibody titer|Cold Agglutinin titer", "DCT|Direct Coombs Test|Direct Coombs", "ICT|Indirect Coombs Test|Indirect Coombs"], ["Blood Bank Panel"], "Hematology"),
+ ("Blood Banking", ["ABO/Rh|ABO Rh|ABO|Blood Group|ABO Blood Group", "Du (Weak positive)|Du|Weak D|Weak Positive D", "Rh Anti-body titer|Rh Antibody titer|Rh Antibody Titre|Anti-D titer", "Cold Anti body titer|Cold Antibody titer|Cold Agglutinin titer", "DCT|Direct Coombs Test|Direct Coombs", "ICT|Indirect Coombs Test|Indirect Coombs"], ["Blood Bank", "Blood Bank Panel"], "Hematology"),
  # v298: قوائم جديدة تابعة للمناعة
  ("Celiac", ["tTG IgA|Anti-tTG IgA|Anti tissue IgA|Anti-tissue transglutaminase IgA", "tTG IgG|Anti-tTG IgG|Anti tissue IgG|Anti-tissue transglutaminase IgG", "AGA IgA|Gliadin IgA|Anti-Gliadin IgA", "AGA IgG|Gliadin IgG|Anti-Gliadin IgG", "EMA|Endomysial Antibody|Anti-Endomysial|Endomisal"], ["Celiac Screen", "Coeliac Screen"], "Immunology"),
  ("SLE", ["ANA|Antinuclear Antibody (ANA)|Antinuclear Antibody", "dsDNA|Anti-dsDNA|Anti dsDNA|Anti ds-DNA|Anti dDNA", "SS-A|Anti SS-A|Anti-SSA|Anti-Ro", "SS-B|Anti SS-B|Anti-SSB|Anti-La", "Anti-Jo-1|Anti-JO1|Anti-GO1|Anti Jo-1", "aPL IgM|Antiphospholipid IgM|Anti-phospholipid IgM|Antiphosph IgM", "aPL IgG|Antiphospholipid IgG|Anti-phospholipid IgG|Antiphosph IgG", "aCL IgG|Anticardiolipin IgG", "aCL IgM|Anticardiolipin IgM"], ["SLE Profile"], "Immunology"),
@@ -171,6 +171,12 @@ def install(app, d):
             bb["tests"] = one + [i for i in bb["tests"] if i not in one and i not in split]
             for sid in split:
                 db.execute("UPDATE test_definitions SET is_active=0 WHERE id=?", (sid,))
+        # v302: تحليل «Blood Bank» المنفرد ينضم لقائمة Blood Banking (ما يطلع بعد خارجها)
+        bb2 = next((x for x in groups if _n(x.get("name")) == "bloodbanking"), None)
+        if bb2 is not None and from_ver < 7:
+            al = bb2.setdefault("aliases", [])
+            if "bloodbank" not in {_n(a) for a in al}:
+                al.append("Blood Bank")
         for t, m, c, s in SEED:
             if _n(t) in have:
                 continue

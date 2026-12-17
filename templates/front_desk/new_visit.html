@@ -569,7 +569,7 @@
       <button type="button" class="nv-param-arrow" title="نقل هذا التحليل إلى قسم آخر"
               onclick="nvMoveTest('{{ test['id'] }}')">🔀</button>
       <button type="button" class="nv-param-arrow" title="مسح هذا التحليل من قائمة الطلبات (مثلًا تحليل مكرر)"
-              onclick="nvDeleteTest('{{ test['id'] }}')">🗑</button>
+              onclick="(window.nvDeleteChoice||nvDeleteTest)('{{ test['id'] }}')">🗑</button>
       <input type="hidden" id="selected_params_{{ test['id'] }}" name="selected_params_{{ test['id'] }}" value="">
       <div class="nv-param-panel" id="paramPanel_{{ test['id'] }}" style="display:none;"></div>
       </span>
@@ -3189,5 +3189,5 @@ document.addEventListener('DOMContentLoaded', function () {
   mount();
 })();
 </script>
-<script src="{{ url_for('static', filename='js/test_groups.js') }}?v=300"></script>
+<script src="{{ url_for('static', filename='js/test_groups.js') }}?v=302"></script>
 {% endblock %}

@@ -1,4 +1,4 @@
-/* v300: قوائم التحاليل تظهر داخل القسم التابعة له، والشوامل/العامة بقسم «التحاليل الشاملة».
+/* v302 (مسح بثلاث خيارات + Blood Bank ينضم للقائمة) / v300: قوائم التحاليل تظهر داخل القسم التابعة له، والشوامل/العامة بقسم «التحاليل الشاملة».
    - أزرار ظاهرة: ＋ إضافة تحليل (نافذة اختيار بالأسعار + إنشاء تحليل جديد بسعره)، ✖ مسح تحليل من القائمة،
      ✏️ اسم القائمة، 🗑 مسح القائمة. كل تغيير يسأل: لهذا المريض فقط أم لكل المرضى (القائمة الأساسية ما تتغير إلا بموافقتك).
    - سعر التحليل المضاف يُضاف لسعر القائمة (إذا للقائمة سعر ثابت)، ومسحه يُنقص منه.
@@ -277,13 +277,14 @@ document.addEventListener('DOMContentLoaded', function () {
         const mv = dx => () => { const j = k + dx; if (j < 0 || j >= T(g).length) return; mutate(g, 'تغيير الترتيب', a => { [a[k], a[j]] = [a[j], a[k]]; }); };
         const sv = el('button', '💾', () => nvSaveDefaultPrice(id, p.value)); sv.title = 'حفظ السعر كافتراضي';
         const rn = el('button', '✏️', () => nvRenameTest(String(id))); rn.title = 'تعديل اسم التحليل';
-        const dl = el('button', '🗑', () => nvDeleteTest(String(id))); dl.title = 'مسح التحليل نهائيًا من قائمة الطلبات';
-        row.append(p, el('button', '↑', mv(-1)), el('button', '↓', mv(1)), sv, rn, dl);
+        const dl = el('button', '🗑', () => deleteChoice(id, g)); dl.title = 'مسح التحليل (من القائمة / القسم / الاثنين)';
+        const vb = el('button', hiddenIn(g, id) ? '🙈' : '👁', () => setVis(id, hiddenIn(g, id) ? 'show' : 'hide')); vb.title = hiddenIn(g, id) ? 'مخفي من القسم — اضغط لإظهاره بالقسم أيضًا' : 'ظاهر بالقسم وبالقائمة — اضغط لإخفائه من القسم';
+        row.append(p, el('button', '↑', mv(-1)), el('button', '↓', mv(1)), sv, rn, vb, dl);
       } else {
         const px = el('span', fmt(basePrice(id))); px.className = 'nv-grp-px muted'; px.title = 'سعر التحليل'; row.append(px);
       }
-      const x = el('button', '✖', () => askScope('مسح ' + label(id) + ' من القائمة').then(sc => { if (sc) change(g, sc, [], [id]); }));
-      x.className += ' nv-grp-x'; x.title = 'مسح التحليل من هذه القائمة'; row.append(x);
+      const x = el('button', '✖', () => deleteChoice(id, g));
+      x.className += ' nv-grp-x'; x.title = 'مسح التحليل: من القائمة / من القسم / من الاثنين'; row.append(x);
       gr.append(row);
     });
     body.append(gr);
@@ -341,10 +342,36 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // إخفاء المكرر من القائمة العادية: أعضاء القوائم + التحليل المجمّع القديم
   const composite = id => G.find(g => { const names = [g.name].concat(g.aliases || []).map(norm); const m = TEST_META[id] || {}; return !g.tests.includes(+id) && [m.name, m.code].some(n => n && names.includes(norm(n))); });
+  // ظهور التحليل بالقسم: افتراضيًا حسب «إخفاء تحاليلها من القائمة العادية»، ويقدر يتغيّر لكل تحليل (g.vis)
+  const hiddenIn = (g, id) => (g.vis && g.vis[id]) ? g.vis[id] === 'hide' : g.hide !== false;
   function hideDuplicates() {
-    const inGroup = new Set(G.filter(g => g.hide !== false).flatMap(T));
-    document.querySelectorAll('.test-check').forEach(c => { const w = document.getElementById('test_item_' + c.value); if (w) w.style.display = inGroup.has(+c.value) || composite(c.value) ? 'none' : ''; });
+    const hid = new Set();
+    G.forEach(g => T(g).forEach(i => { if (hiddenIn(g, +i)) hid.add(+i); }));
+    document.querySelectorAll('.test-check').forEach(c => { const w = document.getElementById('test_item_' + c.value); if (w) w.style.display = hid.has(+c.value) || composite(c.value) ? 'none' : ''; });
   }
+  function setVis(id, v) { id = +id; G.forEach(g => { if (g.tests.includes(id)) { g.vis = g.vis || {}; g.vis[id] = v; } }); return save(); }
+
+  // نافذة اختيارات
+  function choice(title, btns) {
+    const {ov, bx} = overlay(); bx.style.width = 'min(460px,94vw)';
+    const h = document.createElement('div'); h.style.cssText = 'font-weight:700;margin-bottom:10px'; h.textContent = title; bx.append(h);
+    btns.forEach(([t, bg, fn]) => { const b = el('button', t, () => { ov.remove(); if (fn) fn(); }); b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:9px 12px;border-radius:8px;border:0;cursor:pointer;color:#fff;background:' + bg; bx.append(b); });
+  }
+  function fullDelete(id) { if (typeof nvDeleteTest === 'function') nvDeleteTest(String(id)); }
+  // مسح تحليل موجود بقوائم: من القائمة فقط / من القسم فقط (يبقى بالقائمة) / من الاثنين (مسح نهائي)
+  function deleteChoice(id, g0) {
+    id = +id;
+    const gs = G.filter(g => T(g).includes(id));
+    if (!gs.length) { fullDelete(id); return; }
+    const nm = label(id), btns = [];
+    gs.forEach(g => btns.push(['✖ من القائمة فقط: ' + g.name + ' (يبقى بالقسم)', '#0369a1', () => askScope('مسح ' + nm + ' من ' + g.name).then(sc => { if (sc) { change(g, sc, [], [id]); } })]));
+    const shown = gs.some(g => !hiddenIn(g, id));
+    btns.push([shown ? '🙈 من القسم فقط (يبقى بالقائمة)' : '👁 إظهاره بالقسم أيضًا (بالقسم وبالقائمة)', '#15803d', () => setVis(id, shown ? 'hide' : 'show')]);
+    btns.push(['🗑 من القسم والقائمة معًا (مسح نهائي)', '#b91c1c', () => fullDelete(id)]);
+    btns.push(['إلغاء', '#64748b', null]);
+    choice('«' + nm + '» — شنو تريد؟', btns);
+  }
+  window.nvDeleteChoice = id => deleteChoice(id);
 
   // تحليل انمسح نهائيًا: ينشال من كل القوائم
   window.nvGroupsForget = function (id) {
