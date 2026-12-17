@@ -63,6 +63,7 @@
   window.addEventListener('beforeprint', f); document.addEventListener('input', f); })();
 </script>
 {% endif %}
+<div class="bmb-exam" style="margin-top:14px;font-weight:700;text-align:{{ bma_sign_align() }}">{{ rich_note(order_test_id, 'bmb-examiner', 'Examiner', style='display:inline') }}</div>
 <script>
 // v273: السطر الحر الفارغ لا يُطبع (يبقى ظاهراً بالمعاينة للكتابة)
 (function(){ function f(){ var d=document.querySelector('.bm-xline'); if(!d) return; d.classList.toggle('x-empty', !(d.textContent||'').trim()); }

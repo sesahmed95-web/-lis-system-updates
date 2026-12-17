@@ -1001,7 +1001,8 @@ function examApplyGenericPencils() {
   // 5) تسمية الصناديق تحت الجدول (RBC:/WBC:/Platelets:/Conclusion:...
   //    بـblood_film.html ومشابهاتها) — العنصر <b> نفسه بس (تسميته)، أبداً
   //    مو القيمة/الوصف جنبه، حتى ما نلمس بيانات المريض الفعلية بالغلط.
-  document.querySelectorAll('.box-field b').forEach(function (b) {
+  document.querySelectorAll('.box-field > b').forEach(function (b) {
+    if (b.closest('.rich-note, [contenteditable]')) return;   /* v294: لا نلمس <b> داخل نص المستخدم */
     makeEditable(b, 'تعديل تسمية هذا الحقل بالطباعة');
   });
 

@@ -630,6 +630,29 @@
 </script>
 
 <script>
+  // v289d: ISI و MNPT لمعادلة INR = (PT ÷ MNPT) ^ ISI — مستقلان عن PT Control المطبوع. يُحفظان للمختبر كله ويُحسب INR تلقائياً بعد كتابة PT (إلا إذا كتب العميل INR يدوياً).
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.rb-box').forEach(function (box) {
+      if (!box.querySelector('[data-param-name="PT"]') || !box.querySelector('[data-param-name="INR"]')) return;
+      var bar = document.createElement('div');
+      bar.className = 'no-print';
+      bar.style.cssText = 'margin:6px 0;padding:6px 10px;border:1px dashed #94a3b8;border-radius:8px;font-size:13px;direction:rtl;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+      bar.innerHTML = 'معادلة INR: ISI <input id="inrIsi" style="width:70px" placeholder="مثال 1.1"> MNPT <input id="inrMnpt" style="width:70px" placeholder="13"> <button type="button" id="inrSave" style="padding:2px 10px;cursor:pointer">حفظ</button> <span id="inrMsg" style="color:#15803d"></span>';
+      box.insertBefore(bar, box.firstChild);
+      function load(j) { bar.querySelector('#inrIsi').value = j.isi || ''; bar.querySelector('#inrMnpt').value = j.mnpt || '13'; }
+      fetch('/api/inr-settings', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(load).catch(function () {});
+      bar.querySelector('#inrSave').addEventListener('click', function () {
+        var m = bar.querySelector('#inrMsg'); m.textContent = '...';
+        fetch('/api/inr-settings', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isi: bar.querySelector('#inrIsi').value, mnpt: bar.querySelector('#inrMnpt').value }) })
+          .then(function (r) { return r.json(); }).then(function (j) { m.style.color = j.ok ? '#15803d' : '#b91c1c'; m.textContent = j.ok ? 'تم الحفظ — INR الجديد يُحسب من النتائج القادمة' : (j.error || 'تعذّر الحفظ'); })
+          .catch(function () { m.style.color = '#b91c1c'; m.textContent = 'تعذّر الاتصال'; });
+      });
+    });
+  });
+</script>
+
+<script>
   // يطبّق اختيار "إظهار النتيجة السابقة" على كل روابط الطباعة بالصفحة عبر
   // إضافة show_prev=1/0 بالرابط قبل ما المستخدم يضغط عليه — القسم الطبي
   // (كيمياء/تخثر) هو الوحيد المتأثر أصلاً بهذا الخيار بالتقرير نفسه.
@@ -954,11 +977,12 @@
     <button type="button" class="btn small secondary" id="rbCompactBtn" onclick="lisToggleCompact()"
             title="عرض مضغوط: مسافات أقل وبارامترات التقارير الطويلة بعمودين حتى ما تحتاج تنزل كثير">↕ عرض مضغوط</button>
   </div>
-  <div class="rb-grid" id="rbGrid">
+  <div style="margin-bottom:6px;"><button type="button" class="btn small secondary" id="uniBtn">☰ عرض بالأقسام</button></div>
+  <div class="rb-grid uni-on" id="rbGrid">
     {% for box in boxes %}
     {% set ot = box.ot %}
     {% set _txt_cnt = box.parameters|selectattr('result_type', 'equalto', 'Text')|list|length %}
-    <div class="card rb-box{% if ot['test_code'] in ('GUE', 'GSE', 'SFA') %} rb-exam{% endif %}{% if ot['test_code'] in ('GUE', 'GSE', 'SFA') or (box.parameters|length >= 8 and _txt_cnt == 0) %} rb-wide{% endif %}" id="rbox_{{ ot['id'] }}" data-code="{{ ot['test_code'] }}" data-np="{{ box.parameters|length }}" data-txt="{{ _txt_cnt }}" data-status="{{ ot['status'] }}" data-tdid="{{ ot['test_definition_id'] }}" data-dept="{{ dept_group(ot['test_department']) }}">
+    <div class="card rb-box{% if box.uni %} uni{% endif %}{% if ot['test_code'] in ('GUE', 'GSE', 'SFA') %} rb-exam{% endif %}{% if ot['test_code'] in ('GUE', 'GSE', 'SFA') or (box.parameters|length >= 8 and _txt_cnt == 0) %} rb-wide{% endif %}" id="rbox_{{ ot['id'] }}" style="order:{{ loop.index }}" data-code="{{ ot['test_code'] }}" data-np="{{ box.parameters|length }}" data-txt="{{ _txt_cnt }}" data-status="{{ ot['status'] }}" data-tdid="{{ ot['test_definition_id'] }}" data-dept="{{ dept_group(ot['test_department']) }}">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px;">
         <h4 style="margin:0;">{{ ot['test_name'] }}</h4>
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -1005,7 +1029,7 @@
         {% endif %}
       {% endif %}
 
-      {% if ot['test_code'] == 'FLUIDEXAM' %}
+      {% if is_fluid_code(ot['test_code']) %}
       {# v270: ألوان خط تقرير Fluid (الافتراضي أسود) تُعدَّل أثناء كتابة النتيجة؛ الوحدات تُعدَّل بالضغط على خانة «الوحدة» بالجدول #}
       {% set _fm = fluid_fmt(ot['id']) if fluid_fmt is defined else {} %}
       <div class="fx-entry-colors" style="margin:6px 0 8px; padding:6px 10px; border:1px dashed #94a3b8; border-radius:8px; background:#f8fafc; font-size:13px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
@@ -1087,13 +1111,15 @@
               {% endif %}
             </td>
             <td>
-              {% if ot['test_code'] == 'FLUIDEXAM' and (p['name']|lower|replace(' ','')) in ('specimen', 'sampletype', 'fluidtype') %}
+              {% if is_fluid_code(ot['test_code']) and (p['name']|lower|replace(' ','')) in ('specimen', 'sampletype', 'fluidtype') %}
               {# v269: اختيار نوع السائل بضغطة (يُكتب داخل التقرير) — يبقى الحقل قابلاً للكتابة الحرة #}
-              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:4px;">
-                {% for sp in ['CSF', 'Ascitic fluid', 'Pleural aspirate', 'Synovial fluid', 'Pericardial effusion'] %}
-                <button type="button" class="btn small secondary" style="padding:2px 9px; font-size:13px;"
-                  onclick="var f=document.getElementById('{{ fid }}'); f.value='{{ sp }}'; f.dispatchEvent(new Event('input', {bubbles: true})); f.dispatchEvent(new Event('change', {bubbles: true}));">{{ sp }}</button>
+              <div class="fx-spec-row" data-fid="{{ fid }}" style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:4px;">
+                {% for sp in fluid_specimen_list() %}
+                <button type="button" class="btn small secondary fx-spec-chip" style="padding:2px 9px; font-size:13px;"
+                  data-fid="{{ fid }}" data-val="{{ sp }}"
+                  onclick="var f=document.getElementById(this.dataset.fid); f.value=this.dataset.val; f.dispatchEvent(new Event('input', {bubbles: true})); f.dispatchEvent(new Event('change', {bubbles: true}));">{{ sp }}</button>
                 {% endfor %}
+                <button type="button" class="btn small fx-spec-edit" style="padding:2px 9px; font-size:13px;" title="تعديل قائمة أنواع السائل" onclick="fxSpecEdit(this)">✎</button>
               </div>
               {% endif %}
               {% if p['result_type'] == 'Text' %}
@@ -1204,7 +1230,31 @@
     </div>
     {% endfor %}
   </div>
+  <div id="uniSave" style="margin:10px 0 90px;"><button type="submit" form="visitResultsForm" class="btn">💾 {{ t('save') }}</button></div>
 </form>
+<style>
+  #rbGrid.uni-on{columns:auto!important;display:flex!important;flex-direction:column}#rbGrid.uni-on>div:not(.rb-box){display:contents!important}
+  #rbGrid.uni-on .rb-box.uni details{display:none!important}
+  #rbGrid.uni-on .rb-box.uni{border:0!important;background:#fff!important;width:100%!important}
+  .uni-on .rb-box.uni{width:100%!important;max-width:none!important;flex:0 0 100%!important;column-span:all;grid-column:1/-1;margin:0!important;padding:0 12px!important;border-radius:0!important;border-block:0!important;box-shadow:none!important}
+  .uni-on .rb-box.uni>div:not(.math-toolbar),.uni-on .rb-box.uni>p,.uni-on .rb-box.uni>h4{display:none!important}
+  .uni-on .rb-box.uni table{table-layout:fixed;width:100%;margin:0}
+  .uni-on .rb-box.uni th:nth-child(1){width:30%}.uni-on .rb-box.uni th:nth-child(2){width:11%}
+  .uni-on .rb-box.uni th:nth-child(3){width:25%}.uni-on .rb-box.uni th:nth-child(5){width:10%}
+  .uni-on .rb-box.uni td{padding-block:3px!important;vertical-align:middle}
+  .uni-on .rb-box.uni~.rb-box.uni thead{visibility:collapse}
+  .uni-on .rb-box.uni td input[type=text]{width:100%;margin:0}
+#rbGrid.uni-on .rb-box.uni,#rbGrid.uni-on .rb-box.uni>*,#rbGrid.uni-on .rb-box.uni table{border:0!important;outline:0!important;box-shadow:none!important;margin:0!important}
+#rbGrid.uni-on .rb-box.uni::before,#rbGrid.uni-on .rb-box.uni::after{display:none!important}
+#rbGrid.uni-on .rb-box.uni>div{padding:0!important}
+</style>
+<script>
+(function(){var g=document.getElementById('rbGrid'),b=document.getElementById('uniBtn');
+  function set(on){g.classList.toggle('uni-on',on);b.textContent=on?'☰ عرض بالأقسام':'☰ قائمة موحّدة';
+    document.getElementById('uniSave').style.display=on?'':'none';g.querySelectorAll('.rb-box.uni thead').forEach(function(h,i){h.style.display=(on&&i)?'none':''});try{localStorage.setItem('lis-uni',on?'1':'0')}catch(e){}}
+  var v='1';try{v=localStorage.getItem('lis-uni')||'1'}catch(e){}set(v!=='0');
+  b.onclick=function(){set(!g.classList.contains('uni-on'))};})();
+</script>
 
 <style>
   /* كانت .rb-grid تستخدم CSS Grid (grid-template-columns) — وهذا يخلي كل
@@ -1949,7 +1999,7 @@
     <div class="muted" style="font-size:12px; margin-bottom:10px;" id="lisEdTest"></div>
     <div id="lisEdStep1">
       <div class="row"><label class="l">الوحدة</label><input type="text" id="lisEdUnit" dir="ltr"></div>
-      <div class="row"><label class="l">النسبة الطبيعية</label><textarea id="lisEdRange" dir="ltr" rows="4" style="width:100%;resize:vertical;" placeholder="مثال: 4.0 - 10.0  أو  &lt; 5  أو  Negative&#10;عدة حالات: اكتب كل حالة بسطر (Enter) بالشكل:&#10;Normal: Less than 100&#10;Pre-diabetic: 100 - 125"></textarea></div>
+      <div class="row"><label class="l">النسبة الطبيعية</label><textarea id="lisEdRange" rows="12" dir="auto" style="width:100%;box-sizing:border-box;font:14px/1.6 monospace;resize:vertical" placeholder="كل حالة بسطر، مثال:&#10;< 20 ng/ml (Deficiency)&#10;> 30 ng/ml (Sufficiency)"></textarea></div>
       <div id="lisEdMsg" style="color:#B91C1C; font-size:12.5px; min-height:16px;"></div>
       <div style="display:flex; gap:8px; justify-content:flex-end;">
         <button type="button" class="btn secondary" onclick="lisEdClose()">إلغاء</button>
@@ -1988,7 +2038,7 @@
     function open(otId, tr, box) {
       cur = { ot: otId, pid: tr.getAttribute('data-pid'), tr: tr,
               name: txt(tr.querySelector('.lis-pname') || tr.children[0]),
-              unit0: txt(tr.querySelector('.lis-unit')), range0: txt(tr.querySelector('.lis-range')) };
+              unit0: txt(tr.querySelector('.lis-unit')), range0: (function (td) { return (td.innerText || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join('\n'); })(tr.querySelector('.lis-range')) };
       $('lisEdParam').textContent = cur.name;
       $('lisEdTest').textContent = (box.querySelector('h4') || {}).textContent || '';
       $('lisEdUnit').value = cur.unit0; $('lisEdRange').value = cur.range0;
@@ -2025,7 +2075,7 @@
           if (!d.ok) { lisEdBack(); $('lisEdMsg').textContent = d.error || 'تعذّر الحفظ'; return; }
           // تحديث الخلايا مباشرة بدون إعادة تحميل (حتى ما تضيع القيم غير المحفوظة)
           if (cur.uc) { var ut = cur.tr.querySelector('.lis-unit'); ut.textContent = cur.u; ut.classList.toggle('lis-empty', !cur.u); }
-          if (cur.rc) { var rt = cur.tr.querySelector('.lis-range'); rt.textContent = cur.r; rt.classList.toggle('lis-empty', !cur.r); }
+          if (cur.rc) { var rt = cur.tr.querySelector('.lis-range'); rt.textContent = cur.r; rt.style.whiteSpace = 'pre-line'; rt.classList.toggle('lis-empty', !cur.r); }
           lisEdClose();
         })
         .catch(function () { lisEdBack(); $('lisEdMsg').textContent = 'تعذّر الاتصال بالسيرفر.'; });
@@ -2063,7 +2113,7 @@
   /* توزيع الصناديق على مسارين ثابتين: يسار = CBC وبقية التحاليل الرقمية، يمين = Blood film ثم Retic ثم BMA/BMP والتحاليل الكتابية.
      صندوق واحد فقط = بعرض الصفحة كلها. إخفاء/إظهار الأقسام (قسم هذا الجهاز) يعيد التوزيع تلقائيًا. */
   (function () {
-    var RIGHT = ['BF', 'BFRETIC', 'RETIC', 'HBPREP', 'SICKLE', 'FLUIDEXAM', 'WBCDIFF', 'BMA', 'BMBIOPSY', 'BMP'];
+    var RIGHT = ['BF', 'BFRETIC', 'RETIC', 'HBPREP', 'SICKLE', 'FLUIDEXAM', 'WBCDIFF', 'BMA', 'BMBIOPSY', 'BMP'].concat({{ (fluid_extra_codes() if fluid_extra_codes is defined else [])|tojson }});
     var grid = document.getElementById('rbGrid');
     if (!grid) return;
     var lastSig = null, busy = false;
@@ -2319,7 +2369,14 @@
     }
     function applySize(px) {
       curPx = Math.max(8, Math.min(72, px)); ed.focus();
-      document.execCommand('fontSize', false, '7'); fixFonts();
+      var _s = window.getSelection();
+      if (_s.rangeCount && !_s.isCollapsed && ed.contains(_s.anchorNode)) {   /* v292: تكبير المحدد فقط حتى لو مسافة وحدة (مثل الوورد) */
+        var _r = _s.getRangeAt(0), _f = _r.extractContents();
+        _f.querySelectorAll('[style]').forEach(function (n) { n.style.fontSize = ''; });
+        var _sp = document.createElement('span'); _sp.style.fontSize = curPx + 'px'; _sp.appendChild(_f); _r.insertNode(_sp);
+        var _n = document.createRange(); _n.selectNodeContents(_sp); _s.removeAllRanges(); _s.addRange(_n);
+        ed.dispatchEvent(new Event('input', {bubbles: true}));
+      } else { document.execCommand('fontSize', false, '7'); fixFonts(); }
       var sel = tb.querySelector('.hb-size'); if (SIZES.indexOf(curPx) >= 0) sel.value = curPx;
     }
     tb.addEventListener('mousedown', function (e) { if (e.target.closest('button')) e.preventDefault(); });   // لا نفقد التحديد
@@ -3271,4 +3328,41 @@ window.__aiSymResolve = function (values) {
   }, true);
 })();
 </script>
+<script>
+/* v289e: تعديل أزرار نوع السائل (Specimen) وحفظها للمختبر — بدون prompt (Electron لا يدعمه) وبدون إعادة تحميل الصفحة */
+function fxSpecChips(items){
+  document.querySelectorAll('.fx-spec-row').forEach(function(row){
+    var fid=row.dataset.fid;
+    row.querySelectorAll('.fx-spec-chip').forEach(function(b){b.remove();});
+    var anchor=row.querySelector('.fx-spec-edit');
+    items.forEach(function(v){
+      var b=document.createElement('button'); b.type='button'; b.className='btn small secondary fx-spec-chip';
+      b.style.cssText='padding:2px 9px;font-size:13px;'; b.textContent=v;
+      b.onclick=function(){var f=document.getElementById(fid); if(!f)return; f.value=v;
+        f.dispatchEvent(new Event('input',{bubbles:true})); f.dispatchEvent(new Event('change',{bubbles:true}));};
+      row.insertBefore(b,anchor);
+    });
+  });
+}
+function fxSpecEdit(btn){
+  var row=btn.closest('.fx-spec-row'), old=document.getElementById('fxSpecBox'); if(old){old.remove();return;}
+  var cur=[].map.call(row.querySelectorAll('.fx-spec-chip'),function(b){return b.textContent;});
+  var box=document.createElement('div'); box.id='fxSpecBox'; box.style.cssText='width:100%;margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
+  box.innerHTML='<input type="text" id="fxSpecTxt" style="flex:1;min-width:240px;" placeholder="CSF, Ascitic fluid, Pleural aspiration">'+
+    '<button type="button" class="btn small" id="fxSpecSave">حفظ</button><button type="button" class="btn small secondary" id="fxSpecReset">الافتراضي</button>';
+  row.appendChild(box); document.getElementById('fxSpecTxt').value=cur.join(', ');
+  function send(payload){
+    fetch('/api/fluid-specimens',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(payload)})
+    .then(function(r){return r.json();}).then(function(d){ if(d&&d.ok){fxSpecChips(d.items); box.remove();} else alert((d&&d.error)||'تعذر الحفظ'); })
+    .catch(function(){alert('تعذر الحفظ');});
+  }
+  document.getElementById('fxSpecSave').onclick=function(){
+    var items=document.getElementById('fxSpecTxt').value.split(/[\n,،]+/).map(function(x){return x.trim();}).filter(Boolean);
+    send(items.length?{items:items}:{reset:true});
+  };
+  document.getElementById('fxSpecReset').onclick=function(){send({reset:true});};
+}
+</script>
+<script>window.LIS_OTS=[{% for b in boxes %}[{{ b.ot['id'] }},{{ b.ot['test_name']|tojson }},{{ b.ot['status']|tojson }}],{% endfor %}];</script>
+<script src="{{ url_for('static', filename='js/visit_remove.js') }}?v=296"></script>
 {% endblock %}

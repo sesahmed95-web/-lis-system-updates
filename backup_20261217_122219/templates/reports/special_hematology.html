@@ -1,0 +1,40 @@
+{% extends "reports/base_report.html" %}
+{% block report_body %}
+{# reports/special_hematology.html (v288d) — Sickling Test / G6PD / Hb H preparation + أي باراميتر مضاف.
+   جدول Test / Result بلا عمود وحدة. كل باراميتر بالتحليل (بما فيها أي باراميتر يضيفه المشرف أو يغيّر اسمه) يظهر كصف.
+   الصف الفارغ يظهر على الشاشة للكتابة ولا يُطبع (ولا يُطبع اسمه). اسم الباراميتر قابل للتعديل بالضغط عليه (لهذا المريض) أو بزر ✎ (لكل المرضى). #}
+<div class="report-heading" style="font-style:italic; text-decoration:underline;">Special Hematological Tests</div>
+<style>
+  .shx { width:100%; direction:ltr; border-collapse:collapse; margin-top:8px; font-size:{{ result_value_font_size|default(16) }}px; }
+  #shxTable th, #shxTable td { border:1px solid #000 !important; padding:8px 10px; vertical-align:top; }
+  .shx th { font-style:italic; text-decoration:underline; text-align:center; }
+  .shx th:first-child { text-align:left; width:45%; }
+  .shx td.shx-l { font-weight:bold; font-style:italic; }
+  #shxTable td.shx-v, #shxTable td.shx-v * { text-align:center !important; }
+  @media screen { .shx tr.x-empty td { opacity:.55; } }
+  @media print { .shx tr.x-empty { display:none !important; } .shx.x-allempty { display:none !important; } }
+</style>
+<table class="shx" id="shxTable">
+  <tr><th>Test</th><th>Result</th></tr>
+  {% for k, v in params.items() %}{% if not (k|string).endswith('_desc') and (k|string|lower) not in ('comment','other notes') %}
+  {% set _v = (v|string|trim) if v is not none else '' %}
+  <tr class="shx-row{{ ' x-empty' if not _v else '' }}">
+    <td class="shx-l">{{ rich_note(order_test_id, 'lbl-' ~ (k|string|replace(' ','_')), (k|string) ~ ':', style='display:inline') }}</td>
+    <td class="shx-v">{{ rich_note(order_test_id, k, _v) }}</td>
+  </tr>
+  {% endif %}{% endfor %}
+</table>
+<script>
+(function(){
+  function sync(){
+    var t=document.getElementById('shxTable');if(!t)return;var any=false;
+    [].forEach.call(t.querySelectorAll('tr.shx-row'),function(r){
+      var c=r.querySelector('.shx-v'),has=!!(c&&(c.textContent||'').replace(/\u00a0/g,' ').trim());
+      r.classList.toggle('x-empty',!has);if(has)any=true;});
+    t.classList.toggle('x-allempty',!any);
+  }
+  window.addEventListener('beforeprint',sync);document.addEventListener('input',function(){sync();});
+  if(document.readyState!=='loading')sync();else document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+{% endblock %}

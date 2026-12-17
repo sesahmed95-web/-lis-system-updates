@@ -959,9 +959,24 @@ window.lisTabSpaces = function (back) {
     cur.focus();
     var s = window.getSelection();
     if (lastR && cur.contains(lastR.commonAncestorContainer)) { s.removeAllRanges(); s.addRange(lastR); }
-    if (!s.rangeCount || s.isCollapsed || !cur.contains(s.anchorNode)) document.execCommand('selectAll');
+    if (s.rangeCount && !s.isCollapsed && cur.contains(s.anchorNode)) {
+      /* v292: تحديد حرف/مسافة/كلمة → يتكبّر المحدد فقط (مثل الوورد). وحتى المسافة الوحيدة تتكبّر لتوسيع الفراغ بين الكلمات */
+      var rg = s.getRangeAt(0);
+      var ca = rg.commonAncestorContainer, host = ca.nodeType === 1 ? ca : ca.parentNode;
+      if (host && host !== cur && cur.contains(host) && host.tagName === 'SPAN' && host.style.fontSize && rg.toString() === host.textContent) {
+        host.style.fontSize = px + 'px'; dirty = true; fixFonts(cur); return;   /* نفس المحدد سابقاً: عدّل حجمه بدل تداخل spans */
+      }
+      var frag = rg.extractContents();
+      frag.querySelectorAll('[style]').forEach(function (n) { n.style.fontSize = ''; if (!n.getAttribute('style')) n.removeAttribute('style'); });
+      frag.querySelectorAll('font[size]').forEach(function (f) { while (f.firstChild) f.parentNode.insertBefore(f.firstChild, f); f.remove(); });
+      var sp = document.createElement('span'); sp.style.fontSize = px + 'px'; sp.appendChild(frag);
+      rg.insertNode(sp);
+      var nr = document.createRange(); nr.selectNodeContents(sp); s.removeAllRanges(); s.addRange(nr); lastR = nr.cloneRange();
+      dirty = true; fixFonts(cur); return;
+    }
+    document.execCommand('selectAll');
     document.execCommand('fontSize', false, '7');
-    cur.querySelectorAll('font[size="7"]').forEach(function (f) { var sp = document.createElement('span'); sp.style.fontSize = px + 'px'; while (f.firstChild) sp.appendChild(f.firstChild); f.replaceWith(sp); });
+    cur.querySelectorAll('font[size="7"]').forEach(function (f) { var sp = document.createElement('span'); sp.style.fontSize = px + 'px'; while (f.firstChild) sp.appendChild(f.firstChild); f.replaceWith(sp); })
     dirty = true; fixFonts(cur);
   }
   function open(el) {
@@ -1493,5 +1508,6 @@ window.lisTabSpaces = function (back) {
   window.addEventListener('beforeprint', run);
 })();
 </script>
+{% include 'reports/partials/word_mode.html' %}
 </body>
 </html>

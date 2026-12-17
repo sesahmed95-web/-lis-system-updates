@@ -1,0 +1,200 @@
+{% extends "reports/base_report.html" %}
+{% block report_body %}
+{#
+  reports/retic_v2.html — تقرير Reticulocyte Count (لوحده) بسبعة ستايلات.
+  الترويسة وبيانات المريض من base_report.html مثل باقي التقارير. أحجام الخط: الاسم 16 / القيمة 14 / العنوان 18 (Cambria).
+  الستايل: ?rs=1..7 للمعاينة، والافتراضي المحفوظ بإعداد retic_report_style (زر «اجعله الافتراضي» أسفل التقرير، شاشة فقط).
+  Corrected Retic: يختفي إذا حُذف لهذا المريض أو كان مخفياً افتراضياً لكل المرضى (انظر الزرين أسفل يمين الصفحة)، أو إذا كان باراميتر محذوفاً من تقرير المريض.
+  قيمة فاضية تظهر «—». وحدة - تُخفي الوحدة. أي باراميتر إضافي فيه قيمة (مثل Absolute Retic) يظهر بنفس الشبكة. HCT لا يُطبع.
+#}
+{% set rs = request.args.get('rs') if request.args.get('rs') in ('1','2','3','4','5','6','7') else (retic_style_default() if retic_style_default is defined else '1') %}
+{% set lay = request.args.get('rl') if request.args.get('rl') in ('side','stack') else (retic_layout_default() if retic_layout_default is defined else 'side') %}
+{% set per = 2 if lay == 'side' else 1 %}
+{% set _off = lis_corr_off(order_test_id|default(0)) if (lis_corr_off is defined and order_test_id is defined and order_test_id) else False %}
+
+{% macro nk(x) %}{{ (x|string|lower|replace(' ','')|replace('.','')|replace(':','')|replace('/','')|replace('-','')|replace('%','')|replace('_','')) }}{% endmacro %}
+{% macro unit_of(name, default) %}{% set u = (units.get(name) if units is defined else '') or '' %}{{ '' if u|trim == '-' else (u|trim or default) }}{% endmacro %}
+
+{% set ITEMS = [] %}
+{% set _ = ITEMS.append(('Reticulocyte count', params.get('Reticulocyte count', ''), unit_of('Reticulocyte count', '%')|trim)) %}
+{# Corrected: إذا انمسحت قيمته (فاضي) ما يظهر بالطباعة أبداً #}
+{% if ('Corrected Retic count' in params) and not _off and (params.get('Corrected Retic count', '')|string|trim) %}
+  {% set _ = ITEMS.append(('Corrected Retic count', params.get('Corrected Retic count', ''), unit_of('Corrected Retic count', '%')|trim)) %}
+{% endif %}
+{# v286: Conclusion / Comment / Note / Remark (كباراميتر) ما تدخل الشبكة كحقل صغير — تصير صف نص كامل داخل الجدول #}
+{% set NOTE_ROWS = [] %}
+{% set CONC = {'fb': '', 'cm': '', 'nt': ''} %}
+{% for k, v in params.items() %}
+  {% set kk = nk(k)|trim %}
+  {% if kk not in ('reticulocytecount','correctedreticcount','hct','hematocrit') and (v is not none) and (v|string|trim) and not (k|string).endswith('_desc') %}
+    {% if kk == 'conclusion' %}
+      {% set _ = CONC.update({'fb': v|string|trim}) %}
+    {% elif kk.startswith('comment') and not CONC.cm %}
+      {% set _ = CONC.update({'cm': v|string|trim}) %}
+    {% elif kk in ('note','notes') and not CONC.nt %}
+      {% set _ = CONC.update({'nt': v|string|trim}) %}
+    {% elif kk.startswith('comment') or kk.startswith('note') or kk.startswith('remark') or kk.startswith('clinicalnote') or kk.startswith('interpretation') %}
+      {% set _ = NOTE_ROWS.append((k, v|string|trim)) %}
+    {% else %}
+      {% set _ = ITEMS.append((k, v|string|trim, unit_of(k, '')|trim)) %}
+    {% endif %}
+  {% endif %}
+{% endfor %}
+{% set corr_note = (notes.get('Corrected Retic count', '') if (notes is defined and not _off and (params.get('Corrected Retic count', '')|string|trim)) else '') %}
+{% if corr_note and not CONC.nt %}{% set _ = CONC.update({'nt': corr_note}) %}{% endif %}
+{# ثلاث خانات اختيارية يكتب بأي وحدة منها العميل (بالمعاينة) وتنطبع هي فقط؛ الفاضية ما تنطبع #}
+{% set OPT = [('Conclusion', 'retic-concl', CONC.fb), ('Comment', 'retic-comment', CONC.cm), ('Note', 'retic-note', CONC.nt)] %}
+{% set span = 3 * per %}
+
+<style>
+  .rt { direction:ltr; text-align:left; font-family:Cambria, "Times New Roman", serif; color:#111; margin-top:10px; }
+  .rt * { box-sizing:border-box; }
+  .rt .l { font-size:16px; font-weight:700; }
+  .rt .v { font-size:14px; }
+  .rt .u { font-size:14px; font-weight:700; }
+  .rt-concl { direction:ltr; text-align:left; font-family:Cambria, "Times New Roman", serif; margin-top:16px; }
+  .rt-concl .cl { font-size:18px; font-weight:700; text-decoration:underline; margin-bottom:4px; }
+  .rt-concl .cb { font-size:14px; min-height:1.6em; }
+  @media screen { .rt-concl.x-empty { opacity:.75; } .rt-concl .cb { border:1px dashed #94a3b8; border-radius:6px; padding:4px 8px; min-height:44px; } }
+  @media print { .rt-concl.x-empty { display:none !important; } }
+  .rt-note { font-size:12px; font-style:italic; color:#444; margin-top:6px; }
+  /* v286: صفوف Conclusion / Note / Comment داخل الجدول */
+  .rt table.rg th { padding:6px 8px; font-size:15px; font-weight:700; text-align:center; border:1px solid #111; background:#eee; white-space:nowrap; }
+  .rt.s3 table.rg th { border-color:#5b7db1; background:#d5e2f7; }
+  .rt.s4 table.rg th { border-color:#555; background:#e3e3e3; }
+  .rt.s5 table.rg th { border:0; border-right:1px solid #b9dde1; border-bottom:1px solid #b9dde1; background:#d3edf0; }
+  .rt.s5 table.rg th:last-child { border-right:0; }
+  .rt.s7 table.rg th { border:0; border-top:2px solid #111; border-bottom:1px solid #9aa3b2; background:#f4f4f4; }
+  .rt table.rg td.nt { text-align:left; white-space:normal; font-size:14px; padding:6px 10px; }
+  .rt table.rg tr.rt-crow td.nt .cb { font-size:14px; min-height:1.5em; }
+  @media screen { .rt table.rg tr.rt-crow.x-empty td.nt { background:#fafcff; } .rt table.rg tr.rt-crow td.nt .cb { min-height:34px; } }
+  @media print {
+    .rt table.rg tr.rt-crow.x-empty { display:none !important; }
+    .rt.s5 table.rg tr:has(+ .rt-crow.x-empty):not(:has(~ .rt-crow:not(.x-empty))) td { border-bottom:0; }
+    .rt.s7 table.rg tr:has(+ .rt-crow.x-empty):not(:has(~ .rt-crow:not(.x-empty))) td { border-bottom:2px solid #111; }
+  }
+
+  /* 1: كالأصل — سطر واحد جنب بعض، بدون جدول */
+  .rt.s1.stack .line { flex-direction:column; gap:8px; }
+  .rt.s6.stack .cards { flex-direction:column; }
+  .rt.s1 .line { display:flex; flex-wrap:wrap; gap:8px 70px; align-items:baseline; margin-top:14px; }
+  .rt.s1 .it .v { font-weight:400; margin-left:4px; }
+  .rt.s1 .it .u { margin-left:3px; }
+
+  /* 2..5,7: شبكة (اسم | قيمة | وحدة × زوجين بالسطر) */
+  .rt table.rg { width:100%; border-collapse:collapse; table-layout:auto; }
+  .rt table.rg td { padding:6px 8px; line-height:1.35; vertical-align:middle; border:1px solid #111; }
+  .rt table.rg td.l { white-space:nowrap; width:1%; padding-right:14px; }
+  .rt table.rg td.v { min-width:64px; }
+  .rt.stack table.rg td.l { width:46%; } .rt.stack table.rg td.v { width:30%; } .rt.stack table.rg td.u { width:24%; }
+  .rt table.rg td.v { text-align:center; }
+  .rt table.rg td.u { text-align:center; white-space:nowrap; }
+  .rt.s3 table.rg td { border-color:#5b7db1; }
+  .rt.s3 table.rg td.l { background:#e8effb; }
+  .rt.s4 table.rg { border:3px solid #111; }
+  .rt.s4 table.rg td { border-color:#555; }
+  .rt.s4 table.rg td.l { background:#f1f1f1; }
+  .rt.s5 table.rg { border-collapse:separate; border-spacing:0; border:2px solid #137a86; border-radius:10px; overflow:hidden; }
+  .rt.s5 table.rg td { border:0; border-right:1px solid #b9dde1; border-bottom:1px solid #b9dde1; }
+  .rt.s5 table.rg td.l { background:#eaf6f7; }
+  .rt.s5 table.rg tr:last-child td { border-bottom:0; } .rt.s5 table.rg td:last-child { border-right:0; }
+  .rt.s7 table.rg td { border:0; border-bottom:1px solid #9aa3b2; }
+  .rt.s7 table.rg tr:last-child td { border-bottom:2px solid #111; }
+
+  /* 6: بطاقتان جنب بعض */
+  .rt.s6 .cards { display:flex; gap:14px; margin-top:12px; }
+  .rt.s6 .card { flex:1; border:2px solid #1e4f9c; border-radius:10px; overflow:hidden; text-align:center; }
+  .rt.s6 .card h5 { margin:0; background:#1e4f9c; color:#fff; font-size:16px; padding:6px; font-weight:700; }
+  .rt.s6 .card .big { padding:14px 8px; font-size:22px; font-weight:700; }
+  .rt.s6 .card .big .u { font-size:16px; margin-left:4px; }
+
+  .rt-bar { margin-top:16px; padding:8px 12px; border:1px dashed #94a3b8; border-radius:8px; background:#f8fafc; font-family:Tahoma, Arial, sans-serif; font-size:13px; direction:rtl; text-align:center; }
+  .rt-bar a, .rt-bar button { display:inline-block; margin:2px 3px; padding:3px 10px; border:1px solid #94a3b8; border-radius:14px; background:#fff; color:#111; text-decoration:none; cursor:pointer; font:13px Tahoma, Arial, sans-serif; }
+  .rt-bar a.on { background:#1e4f9c; color:#fff; border-color:#1e4f9c; }
+  @media print { .rt-bar { display:none !important; } }
+</style>
+
+<div class="report-heading" data-keep="1">Reticulocyte Count</div>
+
+<div class="rt s{{ rs }} {{ lay }}" id="rtRoot">
+{% if rs == '1' %}
+  <div class="line">
+    {% for lbl, val, un in ITEMS %}
+      <div class="it"><span class="l">{{ lbl }}:</span> <span class="v">{{ val if (val|string|trim) else '—' }}</span>{% if un %}<span class="u">{{ un }}</span>{% endif %}</div>
+    {% endfor %}
+  </div>
+
+{% elif rs == '6' %}
+  <div class="cards">
+    {% for lbl, val, un in ITEMS %}
+      <div class="card"><h5>{{ lbl }}</h5><div class="big"><span class="v" style="font-size:inherit">{{ val if (val|string|trim) else '—' }}</span>{% if un %}<span class="u">{{ un }}</span>{% endif %}</div></div>
+    {% endfor %}
+  </div>
+
+{% else %}
+  <table class="rg">
+    <thead><tr class="rt-h">{% for _i in range(per) %}<th>Test</th><th>Result</th><th>Unit</th>{% endfor %}</tr></thead>
+    {% for lbl, val, un in ITEMS %}
+      {% if loop.index0 % per == 0 %}<tr>{% endif %}
+      <td class="l">{{ lbl }} :</td><td class="v">{{ val if (val|string|trim) else '—' }}</td><td class="u">{{ un }}</td>
+      {% if loop.index0 % per == per - 1 or loop.last %}{% if per == 2 and loop.last and loop.index0 % 2 == 0 %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endif %}</tr>{% endif %}
+    {% endfor %}
+    {% for nl, nv in NOTE_ROWS %}
+      <tr class="rt-nrow"><td class="l">{{ nl }} :</td><td class="nt" colspan="{{ span - 1 }}">{{ nv }}</td></tr>
+    {% endfor %}
+    {% for ol, ok, ofb in OPT %}
+    <tr class="rt-crow x-empty" data-opt="{{ ok }}" title="{{ ol }} — اختياري: اضغط واكتب (إذا بقي فاضياً ما ينطبع)"><td class="l">{{ ol }} :</td><td class="nt" colspan="{{ span - 1 }}"><div class="cb">{{ rich_note(order_test_id, ok, ofb, conclusion=(ok == 'retic-concl'), style='display:block; min-height:1.4em') if (rich_note is defined and order_test_id is defined and order_test_id) else ofb }}</div></td></tr>
+    {% endfor %}
+  </table>
+{% endif %}
+{# ستايل 1 و6 مو جدول: الملاحظات والـConclusion تبقى أسفلها مثل قبل #}
+{% if rs in ('1','6') %}
+  {% for nl, nv in NOTE_ROWS %}<div class="rt-note"><b>{{ nl }}:</b> {{ nv }}</div>{% endfor %}
+{% endif %}
+</div>
+{% if rs in ('1','6') %}
+{% for ol, ok, ofb in OPT %}
+<div class="rt-concl x-empty" data-opt="{{ ok }}" title="{{ ol }} — اختياري: اضغط واكتب (إذا بقي فاضياً ما ينطبع)">
+  <div class="cl">{{ ol }}:</div>
+  <div class="cb">{{ rich_note(order_test_id, ok, ofb, conclusion=(ok == 'retic-concl'), style='display:block; min-height:1.4em') if (rich_note is defined and order_test_id is defined and order_test_id) else ofb }}</div>
+</div>
+{% endfor %}
+{% endif %}
+
+<div class="rt-bar" id="rtBar">
+  ستايل التقرير:
+  {% set RSN = {'1':'كالأصل (سطر واحد)','2':'شبكة','3':'شبكة مظلّلة','4':'رسمي مزدوج','5':'تيل دائري','6':'بطاقتان','7':'أفقي مضغوط'} %}{% for n in ['1','2','3','4','5','6','7'] %}<a href="#" data-rs="{{ n }}" class="{{ 'on' if rs == n else '' }}">{{ RSN[n] }}</a>{% endfor %}
+  <br>الترتيب: <a href="#" data-rl="side" class="{{ 'on' if lay == 'side' else '' }}">Retic وCorrected جنب بعض</a><a href="#" data-rl="stack" class="{{ 'on' if lay == 'stack' else '' }}">Retic فوق Corrected</a>
+  <button type="button" id="rtSave" title="يصير هذا الستايل والترتيب هو الافتراضي لكل تقارير Retic">✔ اجعله الافتراضي</button>
+  {% if order_test_id is defined and order_test_id %}<button type="button" id="rtCorr" title="يخص هذا المريض فقط">{{ '↩ إظهار Corrected لهذا المريض' if _off else '🚫 إخفاء Corrected لهذا المريض' }}</button>{% endif %}
+  <span id="rtMsg" style="color:#15803d"></span>
+</div>
+<script>
+(function () {
+  function cx() { document.querySelectorAll('[data-opt]').forEach(function (c) { var b = c.querySelector('.cb'); c.classList.toggle('x-empty', !((b && b.textContent) || '').trim()); }); }
+  cx(); window.addEventListener('load', function () { setTimeout(cx, 300); }); window.addEventListener('beforeprint', cx);
+  document.addEventListener('input', cx); document.addEventListener('focusout', function () { setTimeout(cx, 400); }, true);
+  var bar = document.getElementById('rtBar'); if (!bar) return;
+  var cur = '{{ rs }}', curL = '{{ lay }}';
+  bar.querySelectorAll('a[data-rl]').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); var u = new URL(location.href); u.searchParams.set('rl', a.getAttribute('data-rl')); location.href = u.toString(); });
+  });
+  var cb = document.getElementById('rtCorr');
+  if (cb) cb.addEventListener('click', function () {
+    cb.disabled = true;
+    fetch('/api/order-tests/{{ order_test_id|default(0) }}/corrected-off', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ off: {{ 'false' if _off else 'true' }} }) })
+      .then(function (r) { return r.json(); }).then(function (j) { if (j && j.ok) location.reload(); else { cb.disabled = false; } }).catch(function () { cb.disabled = false; });
+  });
+  bar.querySelectorAll('a[data-rs]').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); var u = new URL(location.href); u.searchParams.set('rs', a.getAttribute('data-rs')); location.href = u.toString(); });
+  });
+  document.getElementById('rtSave').addEventListener('click', function () {
+    var m = document.getElementById('rtMsg'); m.textContent = '…';
+    fetch('/api/retic-style', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ style: cur, layout: curL }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { m.style.color = j && j.ok ? '#15803d' : '#b91c1c'; m.textContent = j && j.ok ? 'تم — ستايل ' + cur + ' صار الافتراضي ✓' : ((j && j.error) || 'تعذّر الحفظ'); })
+      .catch(function () { m.style.color = '#b91c1c'; m.textContent = 'تعذّر الاتصال'; });
+  });
+})();
+</script>
+{% endblock %}

@@ -18,15 +18,18 @@
 {%- endif -%}
 {%- endmacro %}
 {% set design = report_design('coag') %}
-{% set has_pt_or_ptt = params.get('PT') or params.get('PTT') %}
 {% set coag_rows = [
-  ('PT', 'Prothrombin Time (PT):', 'Sec.', '( 11 - 15 )', 'PT Control'),
+  ('PT', 'Prothrombin Time (PT):', 'Sec.', '( 11 - 15 )', none),
+  ('PT Control', 'Control:', 'Sec.', '', none),
   ('INR', 'INR:', '', '( 0.9 – 1.26 )', none),
-  ('PTT', 'Partial Thromboplastin Time (PTT):', 'Sec.', '( 27 – 40 )', 'PTT Control'),
+  ('PTT', 'Partial Thromboplastin Time (PTT):', 'Sec.', '( 27 – 40 )', none),
+  ('PTT Control', 'Control:', 'Sec.', '', none),
   ('Bleeding time', 'Bleeding Time:', 'Minute', '( 2 - 5 )', none),
   ('Plasma fibrinogen con', 'Plasma Fibrinogen Con:', 'g/L', '( 2 – 4 )', none),
   ('D. dimer', 'D. Dimer:', 'µg/L', '< 500', none),
 ] %}
+{# v289d: Control صف مستقل تحت PT و PTT (بدل عمود جانبي)، و INR بعد Control الخاص بـ PT #}
+{% set has_pt_or_ptt = false %}
 <style>
   .coag-wrap { direction:ltr; }
   /* 2) جدول بترويسة داكنة وتظليل متناوب */

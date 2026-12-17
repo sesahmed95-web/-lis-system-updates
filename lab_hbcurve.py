@@ -256,6 +256,8 @@ def _style_ok(style):
     s = (style or "").lower()
     if re.search(r"font-weight\s*:\s*(bold|[6-9]00)", s):
         out.append("font-weight:700")
+    elif re.search(r"font-weight\s*:\s*(normal|[1-5]00)", s):   # v294: إلغاء الغامق داخل حقل غامق افتراضياً (BMA...) يجب أن ينحفظ
+        out.append("font-weight:400")
     if re.search(r"font-style\s*:\s*italic", s):
         out.append("font-style:italic")
     if re.search(r"text-decoration[^;]*underline", s):

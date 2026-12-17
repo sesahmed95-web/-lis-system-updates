@@ -2616,9 +2616,9 @@ def seed(conn):
     branch_id = conn.execute("SELECT id FROM branches LIMIT 1").fetchone()["id"]
 
     conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)",
-                 ("app_name", "Dr. Laith Salman Hematologist Lab"))
+                 ("app_name", "Specialized Hematologist Lab"))
     conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)",
-                 ("app_name_ar", "مختبر أمراض الدم التخصصي - د. ليث سلمان"))
+                 ("app_name_ar", "مختبر أمراض الدم التخصصي"))
     # logo_path يُضاف الآن من migrate() (يشتغل قبل seed هنا وأيضًا على كل
     # قاعدة بيانات قديمة) — لا داعي لتكراره هنا.
 

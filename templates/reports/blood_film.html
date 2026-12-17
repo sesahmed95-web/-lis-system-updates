@@ -135,7 +135,7 @@
  if(!sz)return;
  document.querySelectorAll('table.bf-box tr[data-grp="morph"] td.cap').forEach(function(td){
   td.style.setProperty('font-size',sz+'px','important');
-  td.querySelectorAll('*').forEach(function(e){if(e.tagName!=='SUP'&&e.tagName!=='BUTTON')e.style.setProperty('font-size',sz+'px','important');});});
+  td.querySelectorAll('*').forEach(function(e){if(e.tagName!=='SUP'&&e.tagName!=='BUTTON'){if(e.closest('.rich-note')&&e.style.getPropertyValue('font-size')&&e.style.getPropertyPriority('font-size')!=='important')return;if(e.closest('.rich-note')){var a=e.parentElement,sk=false;while(a&&a!==td){if(a.style&&a.style.getPropertyValue('font-size')&&a.style.getPropertyPriority('font-size')!=='important'){sk=true;break;}a=a.parentElement;}if(sk)return;}e.style.setProperty('font-size',sz+'px','important');}});});
  }catch(e){}}
  window.addEventListener('load',function(){setTimeout(fix,60);});
 })();</script>

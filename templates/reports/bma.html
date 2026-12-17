@@ -97,10 +97,13 @@
   </div>
   {% if is_design_preview %}<div class="sign-pos">مكان التوقيع والتاريخ:
     {% for k, lbl in [('left','يسار'),('center','وسط'),('right','يمين')] %}<button type="button" class="{{ 'on' if bma_sign_align() == k else '' }}" onclick="fetch('/api/bma-sign-align',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({align:'{{ k }}'})}).then(function(){location.reload()})">{{ lbl }}</button>{% endfor %}
+    <button type="button" class="{{ 'on' if bma_show_date() else '' }}" onclick="fetch('/api/bma-show-date',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({show:{{ 'false' if bma_show_date() else 'true' }}})}).then(function(){location.reload()})">{{ '🙈 إخفاء التاريخ' if bma_show_date() else '📅 إظهار التاريخ' }}</button>
   </div>{% endif %}
   <div class="bm2-sign">
   <div class="bm2-exam" data-nm="examiner">{{ rich_note(order_test_id, 'bm2-examiner', 'Examiner', style='display:inline') }}</div>
+  {% if bma_show_date() %}
   <div class="bm2-date" data-nm="date"><span class="dd">{{ rich_note(order_test_id, 'bm2-day', '', style='display:inline-block; min-width:30px') }}</span> / <span class="dd">{{ rich_note(order_test_id, 'bm2-mon', '', style='display:inline-block; min-width:30px') }}</span> / {{ _yr }}</div>
+  {% endif %}
   </div>
 </div>
 

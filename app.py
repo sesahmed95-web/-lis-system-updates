@@ -612,6 +612,26 @@ def _build_exam_sections(test_code, params, report_layout):
 # (no Blood Film for that visit), it prints its own small standalone report.
 BF_RETIC_LINK = {"BF": "RETIC", "RETIC": "BF", "SICKLE": "HBPREP", "HBPREP": "SICKLE"}   # أزواج تُطبع بتقرير واحد
 
+
+def _v289e_siblings(code, present_codes):
+    """v289e: التحاليل التي تُطبع مع هذا التحليل بتقرير واحد (من الموجودة فعلاً بالزيارة/الطلب).
+    • BF ↔ RETIC (كما كان): Retic مع Blood film إذا كان BF موجوداً.
+    • Special hematology: SICKLE (+G6PD) + HBPREP بتقرير واحد (كما كان)، وRETIC (+Corrected Retic) ينضم إليهم إذا لا يوجد BF.
+    • Retic لوحده (بلا BF ولا Sickle/HbH) يبقى تقريره المنفرد."""
+    present = set(c for c in (present_codes or []) if c)
+    if code == "BF":
+        return ["RETIC"] if "RETIC" in present else []
+    if code == "RETIC":
+        if "BF" in present:
+            return ["BF"]
+        return [c for c in ("SICKLE", "HBPREP") if c in present]
+    if code in ("SICKLE", "HBPREP"):
+        out = [c for c in ("SICKLE", "HBPREP") if c != code and c in present]
+        if "RETIC" in present and "BF" not in present:
+            out.append("RETIC")
+        return out
+    return []
+
 # Test codes whose printed report gets a blank stamp/signature space for the
 # examining doctor (Blood Film, Blood Film + Retic, standalone Retic, Fluid
 # examination, Hb Preparation, Sickling, BMA, BM Biopsy, WBC Differential) —
@@ -703,8 +723,9 @@ def parse_range_tiers(text):
         line = line.strip()
         if not line:
             continue
-        if ":" in line:
-            label, _, value = line.partition(":")
+        cut = re.search(r"(?<!\d):|:(?!\d)", line)   # لا نقسم النسب مثل 1:80
+        if cut:
+            label, value = line[:cut.start()], line[cut.end():]
             tiers.append({"label": label.strip(), "value": value.strip()})
         else:
             tiers.append({"label": None, "value": line})
@@ -1318,6 +1339,24 @@ def _dept_group(department):
 app.jinja_env.globals["dept_group"] = _dept_group
 
 
+# v290: ترتيب القائمة الموحّدة (شاشة الإدخال + اللوحة المجمّعة)
+_V290_ORDER = [
+    (1, r"\blft\b|liver function"), (2, r"\brft\b|renal function|kidney function"),
+    (4, r"\bcoag|\bpt\b|\bptt\b|aptt|prothrombin|thromboplastin|\binr\b"), (5, r"fibrinogen"),
+    (6, r"vitamin|\bvit\b"), (7, r"hba1c|glycated"), (8, r"\bca ?-?(125|15|19)|\bpsa\b|\bcea\b|\bafp\b"),
+    (9, r"cortisol"), (10, r"ttg|transglutaminase|anti.?tissue"), (11, r"\btsh\b"), (12, r"\bf?t[34]\b"),
+]
+
+
+def _v290_rank(code, name, department):
+    hay = ((code or "") + " " + (name or "")).lower()
+    for rank, pat in _V290_ORDER:
+        if re.search(pat, hay):
+            return (rank, 0)
+    d = department_priority_rank(department)
+    return (3, d) if d == 0 else (13, d)   # باقي الكيمياء بعد الكبد والكلى، والباقي بالأخير
+
+
 def department_priority_rank(department):
     d = (department or "").lower()
     for i, keywords in enumerate(DEPARTMENT_PRIORITY_KEYWORDS):
@@ -1425,7 +1464,7 @@ def _ot_has_result_changes(db, ot, parameters, form, field_prefix=""):
     return False
 
 
-_TEXT_CLEARABLE_CODES = ("BF", "BFRETIC", "BMA", "BMBIOPSY")
+_TEXT_CLEARABLE_CODES = ("BF", "BFRETIC", "BMA", "BMBIOPSY")   # (v289f: لم يعد يُستعمل كشرط؛ المسح يشمل كل التحاليل النصية)
 
 
 def _ot_code_of(db, ot):
@@ -1452,8 +1491,6 @@ def _v288_drop_rich_override(db, ot_id, key):
 
 def _ot_text_cleared(db, ot, parameters, form, field_prefix=""):
     """v288b: مسح حقل نصي كان فيه قيمة بتقارير BF/BMA/BMB (يُحفظ كتفريغ، وإلا تبقى القيمة القديمة تُطبع)."""
-    if _ot_code_of(db, ot) not in _TEXT_CLEARABLE_CODES:
-        return False
     for param in parameters:
         fname = f"{field_prefix}param_{param['id']}"
         if fname not in form or param["result_type"] == "Numeric":
@@ -3161,7 +3198,7 @@ def recent_visits_page():
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v288f", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v294", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -7934,9 +7971,10 @@ def print_visit_results_bundle(visit_id):
         order_tests = [_o for _o in order_tests if not _v80_is_esr(_o["test_code"], _o["test_name"])]
     seen_codes = set()
     reports = []
+    _all_codes = {_o["test_code"] for _o in order_tests}
     for ot in order_tests:
         code = ot["test_code"]
-        if code in BF_RETIC_LINK and BF_RETIC_LINK[code] in seen_codes:
+        if any(_s in seen_codes for _s in _v289e_siblings(code, _all_codes)):
             continue
         seen_codes.add(code)
         reports.append({"order_test_id": ot["id"], "test_name": ot["test_name"]})
@@ -8094,9 +8132,10 @@ def _build_combined_designed_reports_html(visit_id):
         order_tests = [_o for _o in order_tests if not _v80_is_esr(_o["test_code"], _o["test_name"])]
     seen_codes = set()
     order_test_ids = []
+    _all_codes = {_o["test_code"] for _o in order_tests}
     for ot in order_tests:
         code = ot["test_code"]
-        if code in BF_RETIC_LINK and BF_RETIC_LINK[code] in seen_codes:
+        if any(_s in seen_codes for _s in _v289e_siblings(code, _all_codes)):
             continue
         seen_codes.add(code)
         order_test_ids.append(ot["id"])
@@ -10179,7 +10218,7 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
             if _txt:
                 value = _txt
         if value == "":
-            if (_code in _TEXT_CLEARABLE_CODES and param["result_type"] != "Numeric" and field in form):
+            if (param["result_type"] != "Numeric" and field in form):   # v289f: كل التحاليل النصية (بول/براز/سائل/زرع/Sickling/CBC Comment...)
                 _old = db.execute("SELECT id, value_numeric, value_text, flag FROM results WHERE order_test_id=? AND test_parameter_id=?",
                                   (ot["id"], param["id"])).fetchone()
                 if _old and (_old["value_numeric"] is not None or (_old["value_text"] or "").strip() != ""):
@@ -10218,7 +10257,7 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
         ).fetchone()
         if existing:
             if existing["value_numeric"] != value_numeric or existing["value_text"] != value_text:
-                if _code in _TEXT_CLEARABLE_CODES and value_text is not None:
+                if value_text is not None:
                     _v288_drop_rich_override(db, ot["id"], param["name"])
                 db.execute(
                     "INSERT INTO result_history (result_id, order_test_id, test_parameter_id, "
@@ -10237,7 +10276,7 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
                 "flag, entered_by, entered_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (ot["id"], param["id"], value_numeric, value_text, flag, user_id, now),
             )
-            if _code in _TEXT_CLEARABLE_CODES and value_text is not None:
+            if value_text is not None:
                 _v288_drop_rich_override(db, ot["id"], param["name"])
 
     # RETIC ("Retic Count" المفرد فقط): يحتسب Corrected Retic count تلقائيًا
@@ -10988,14 +11027,14 @@ def visit_results_entry(visit_id):
             order_tests,
             key=lambda row: (
                 rank.get(row["test_name"], len(order_pref)),
-                department_priority_rank(row["test_department"]),
+                _v290_rank(row["test_code"], row["test_name"], row["test_department"]),
                 row["id"],
             ),
         )
     else:
         order_tests = sorted(
             order_tests,
-            key=lambda row: (department_priority_rank(row["test_department"]), row["id"]),
+            key=lambda row: (_v290_rank(row["test_code"], row["test_name"], row["test_department"]), row["id"]),
         )
 
     if request.method == "POST":
@@ -11143,6 +11182,12 @@ def visit_results_entry(visit_id):
         app.logger.exception("bf entry autofill from CBC failed")
 
     boxes = _v80_adjust_entry_boxes(db, visit_id, boxes)   # v80
+    _kw = merged_exclude_keywords(get_result_layout(db))
+    for b in boxes:
+        _c = b["ot"]["test_code"] or ""
+        _hay = (_c + " " + (b["ot"]["test_name"] or "")).lower()
+        b["uni"] = not ((_c in REPORT_TEMPLATE_MAP and _c != "COAG") or any(k in _hay for k in _kw))
+    boxes.sort(key=lambda b: b["uni"])   # التقارير المستقلة فوق، ثم القائمة الموحّدة
     _pv_cfg = get_result_layout(db)
     _pv_has_merge = bool(get_visit_previous_merges(db, visit_id))
     return render_template("front_desk/visit_results_entry.html", visit=visit, boxes=boxes,
@@ -11457,17 +11502,30 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
     results_by_name = {r["pname"]: r for r in results}
     multi_param = len(params) > 1
     rows = []
+    # v289f: وحدة مخصصة لهذا المريض (✎ بشاشة الإدخال) تظهر باللوحة المجمّعة/الطباعة المفردة أيضاً
+    _ovu_panel = {}
+    try:
+        _ensure_overrides_table(db)
+        _ppid = visit["patient_id"] if "patient_id" in visit.keys() else None
+        if _ppid:
+            _ovu_panel = {_x["test_parameter_id"]: _x["unit"] for _x in db.execute(
+                "SELECT test_parameter_id, unit FROM lis_patient_param_overrides WHERE patient_id=? AND unit IS NOT NULL",
+                (_ppid,)).fetchall()}
+    except Exception:
+        _ovu_panel = {}
     _pe_map = _v256_pe_load(db, ot["id"], ot["test_definition_id"])   # v256: تعديلات المدى/الوحدة من داخل التقرير
     # التخثر: قيمة "PT Control" / "PTT Control" ما تنعرض كصف مستقل، تُرفق مع صف PT/PTT نفسه
     # (نفس فكرة عمود Control بقالب coagulation.html القديم، ويظهر فقط لو PT أو PTT موجود).
     _is_coag = (ot["test_code"] or "") == "COAG"
     control_by_base = {}
+    control_name_by_base = {}
     if _is_coag:
         for _pn, _rr in results_by_name.items():
             if _pn.strip().lower().endswith("control"):
                 _cv = _rr["value_text"] if _rr["value_text"] not in (None, "") else _rr["value_numeric"]
                 if _cv not in (None, ""):
                     control_by_base[_pn.strip()[:-7].strip().lower()] = _cv
+                    control_name_by_base[_pn.strip()[:-7].strip().lower()] = _pn
     for p in params:
         r = results_by_name.get(p["name"])
         if r is None:
@@ -11534,12 +11592,12 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
                                         p["unit2_factor"] if p["unit2"] else None)
         _extras, _note, _nkey = _row_extras_and_note(ctx, ot["test_definition_id"], p["name"])
         rows.append({
-            "control": control_by_base.get(p["name"].strip().lower()) if _is_coag else None,
+            "control": None,
             "history": _hist, "extras": _extras, "note": _note, "note_key": _nkey,
             "range2": range2_display,
             "name": display_name,
             "result": value,
-            "unit": p["unit"] or "",
+            "unit": (_ovu_panel[p["id"]] if p["id"] in _ovu_panel else p["unit"]) or "",
             "range_display": range_display,
             "range_tiers": range_tiers,
             "flag": r["flag"] if "flag" in r.keys() else None,
@@ -11554,6 +11612,18 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
         })
         _v265_coag_label_row(db, rows[-1], p["name"], display_name)
         _v256_apply_pe(rows[-1], _pe_map.get(p["name"]))
+        # v289d: Control صف مستقل مباشرة تحت PT / aPTT (يظهر فقط لو له قيمة)
+        _cb = p["name"].strip().lower()
+        if _is_coag and _cb in ("pt", "ptt", "aptt") and control_by_base.get(_cb) not in (None, ""):
+            _cn = control_name_by_base.get(_cb) or (p["name"] + " Control")
+            _crow = dict(rows[-1])
+            _crow.update({"name": "Control", "result": control_by_base[_cb], "range_display": "", "range_tiers": [],
+                          "range2": None, "range2_display": None, "value2": None, "unit2": None, "flag": None,
+                          "history": [], "extras": [], "note": None, "note_key": None, "previous_display": None,
+                          "control": None, "_own_page_break": False, "_is_control_row": True,
+                          "_pe": {"ot": ot["id"], "td": ot["test_definition_id"], "p": _cn}})
+            rows.append(_crow)
+            _v256_apply_pe(rows[-1], _pe_map.get(_cn))
     if not rows:
         return []
     if _is_coag:
@@ -11778,6 +11848,11 @@ def _print_combined_panel_core(visit_id):
         "notes": get_row_notes(db, visit_id), "extra_values": get_extra_col_values(db),
     }
 
+    _pref = [ln.strip() for ln in get_setting(db, "results_entry_test_order", "").splitlines() if ln.strip()]
+    order_tests = sorted(order_tests, key=lambda o: (
+        _pref.index(o["test_name"]) if o["test_name"] in _pref else len(_pref),
+        _v290_rank(o["test_code"], o["test_name"], o["department"]), o["id"]))
+    unified_rows = []
     groups_by_dept = {}
     dept_order = []
     for ot in order_tests:
@@ -11792,6 +11867,7 @@ def _print_combined_panel_core(visit_id):
             groups_by_dept[dept] = []
             dept_order.append(dept)
         groups_by_dept[dept].extend(rows)
+        unified_rows.extend(_v265_coag_sort_group(rows))
 
     # تحاليل قديمة موافَق على دمجها بس ما تكرر طلب نفس نوعها بهذي الزيارة
     # الجديدة إطلاقاً — تُضاف كصفوف "Previous" مستقلة (بدون نتيجة حالية
@@ -11832,6 +11908,7 @@ def _print_combined_panel_core(visit_id):
                 groups_by_dept[dept] = []
                 dept_order.append(dept)
             groups_by_dept[dept].extend(prev_rows)
+            unified_rows.extend(prev_rows)
 
     for _d in dept_order:   # v265: ترتيب التخثر داخل القسم
         groups_by_dept[_d] = _v265_coag_sort_group(groups_by_dept[_d])
@@ -11890,7 +11967,7 @@ def _print_combined_panel_core(visit_id):
         show_dept_headings = layout_cfg["dept_headings"] == "show"
     else:
         show_dept_headings = False   # v175: بلا عناوين أقسام (Chemistry/Hormones…) افتراضياً؛ اختر «إظهار» بمصمم التقارير إن أردتها
-    all_rows = [r for g in panel_groups for r in g["rows"]]
+    all_rows = [r for g in panel_groups for r in g["rows"]] if show_dept_headings else unified_rows
     # فاصل الصفحة (page_break_before) على أول صف بأول لوحة يطلّع صفحة أولى فاضية (ترويسة فقط) والنتائج تنزل
     # للصفحة 2 — ما له معنى قبل أول صف أصلاً، فنتجاهله هنا (الفواصل بين باقي الصفوف تبقى كما هي).
     for _g in panel_groups[:1]:
@@ -11917,6 +11994,7 @@ def _print_combined_panel_core(visit_id):
             _panel_number_of = ""
     _v254_html = render_template(
         "reports/combined_panel.html",
+        repeat_header_on_print=True,
         patient_name_en=_panel_name_en, sample_time=_panel_time, number_of=_panel_number_of,
         panel_groups=panel_groups, logo_url=logo_url, from_other_lab=from_other_lab, other_lab_visit_id=visit["id"],
         show_dept_headings=show_dept_headings, all_rows=all_rows,
@@ -11994,9 +12072,10 @@ def print_combined_panel(visit_id):
     # v79: أزواج BF+RETIC (و SICKLE+HBPREP) تُطبع بتقرير واحد: نُبقي تحليلًا واحدًا من كل زوج (print_report يدمج الثاني معه).
     # (قبل: كان يحذف الاثنين معًا فيختفي BF/Retic من اللوحة المجمّعة أو يطلعون بملف منفصل)
     _kept_codes, _kept = set(), []
+    _all_extra_codes = {_r["code"] for _r in extra_ids}
     for _r in extra_ids:
         _c = _r["code"]
-        if _c in BF_RETIC_LINK and BF_RETIC_LINK[_c] in _kept_codes:
+        if any(_s in _kept_codes for _s in _v289e_siblings(_c, _all_extra_codes)):
             continue
         _kept_codes.add(_c); _kept.append(_r["id"])
     extra_ids = _kept
@@ -12109,10 +12188,10 @@ _V265_COAG_LABELS = {0: "Prothrombin time (P.T)", 1: "INR", 2: "Active partial t
 def _v265_coag_name_rank(*names):
     for nm in names:
         k = re.sub(r"\s+", " ", (nm or "").strip().lower())
-        if not k or k.endswith(" control"):
+        if not k:
             continue
         rk = _v263_coag_rank(k)
-        if rk in _V265_COAG_LABELS:
+        if rk in _V265_COAG_LABELS or (k.endswith(" control") and rk in (0.5, 2.5)):
             return rk
     return None
 
@@ -12123,7 +12202,7 @@ def _v265_coag_label_row(db, row, *names):
         if str(get_setting(db, "coag_long_names", "1")) != "1":
             return
         rk = _v265_coag_name_rank(*names)
-        if rk is not None:
+        if rk in _V265_COAG_LABELS and not row.get("_is_control_row"):
             row["name"] = _V265_COAG_LABELS[rk]
     except Exception:
         pass
@@ -12239,8 +12318,8 @@ def _v263_coag_inject(html, ot, rows):
 
 
 def _coag_fold_control(rows):
-    """يدمج قيمة "PT Control"/"PTT Control" كعمود Control مع صف PT/PTT نفسه، ولا يطبعها كصف مستقل.
-    Control يظهر فقط لو PT أو PTT موجود (INR/BT/Fibrinogen/D-Dimer بلا Control)."""
+    """v289c: قيمة \"PT Control\"/\"PTT Control\" تُطبع كصف \"Control\" مباشرة تحت صف PT / aPTT نفسه (مو عمود جانبي).
+    تظهر فقط لو PT أو PTT موجود وله Control (INR/BT/Fibrinogen/D-Dimer بلا Control)."""
     ctl = {}
     for r in rows:
         nm = (r.get("param_name") or r.get("name") or "").strip()
@@ -12251,10 +12330,15 @@ def _coag_fold_control(rows):
         nm = (r.get("param_name") or r.get("name") or "").strip()
         if nm.lower().endswith("control"):
             continue
-        key = nm.lower()
-        if key in ("pt", "ptt") and ctl.get(key) not in (None, ""):
-            r["control"] = ctl[key]
         out.append(r)
+        key = nm.lower()
+        if key in ("pt", "ptt", "aptt") and ctl.get(key) not in (None, ""):
+            c = dict(r)
+            c.update({"name": "Control", "param_name": nm + " Control", "result": ctl[key],
+                      "normal_range": "", "range_display": "", "range_tiers": [], "range2": None,
+                      "flag": None, "history": [], "extras": [], "note": None, "note_key": None,
+                      "previous_display": None, "control": None, "_is_control_row": True})
+            out.append(c)
     return out
 
 
@@ -12531,6 +12615,10 @@ _V242_ENGINE_JS = r'''/* v242: محرك تعديل التقرير داخل ال�
     el.style.setProperty('font-size', px + 'px', 'important');
     Array.prototype.forEach.call(el.querySelectorAll('*'), function (c) {
       if (/^(SUP|SUB|BUTTON|SCRIPT|STYLE|SVG|PATH|IMG|INPUT)$/i.test(c.tagName) || skipEl(c)) return;
+      /* v292: حجم اختاره المستخدم داخل نص التقرير (تحديد حرف/مسافة/كلمة وتكبيرها مثل الوورد) لا يُمسح بالحجم العام */
+      if (c.closest && c.closest('.rich-note') && c.style.getPropertyValue('font-size') && c.style.getPropertyPriority('font-size') !== 'important') return;
+      /* v294: <b>/<i>/<u> داخل نص مكبّر (أو مصغّر) يرث حجم أبيه ولا يُرجَّع للحجم العام */
+      if (c.closest && c.closest('.rich-note')) { var _a = c.parentElement, _sk = false; while (_a && _a !== el) { if (_a.style && _a.style.getPropertyValue('font-size') && _a.style.getPropertyPriority('font-size') !== 'important') { _sk = true; break; } _a = _a.parentElement; } if (_sk) return; }
       c.style.setProperty('font-size', px + 'px', 'important');
     });
   }
@@ -13105,6 +13193,69 @@ def _v234_inject_edit_button(resp):
     return resp
 
 
+def _v296_fixes():
+    """سد فجوة فيتامين D3 (فقط النص القديم كما هو) وإصلاح شعار يشير لملف غير موجود."""
+    db = get_db()
+    db.execute("UPDATE reference_ranges SET range_text=? WHERE replace(range_text, char(13), '')=?",
+               ("< 20 ng/ml (Deficiency)\n20 - 29.9 ng/ml (Insufficiency)\n>= 30 ng/ml (Sufficiency)", "< 20 ng/ml (Deficiency)\n21 - 29 ng/ml (Insufficiency)\n> 30 ng/ml (Sufficiency)"))
+    logo = get_setting(db, "logo_path", "")
+    if logo and not os.path.exists(os.path.join(app.static_folder, logo)) and os.path.exists(os.path.join(app.static_folder, "uploads", "logo.jpeg")):
+        set_setting(db, "logo_path", "uploads/logo.jpeg")
+    db.commit()
+
+
+def _v293_vitd_tiers():
+    """مرة واحدة: مدى فيتامين D بثلاث حالات. لا يمس نسبة كتبها المختبر بنفسه."""
+    db = get_db()
+    if db.execute("SELECT 1 FROM settings WHERE key='vitd_tiers_v293'").fetchone():
+        return
+    txt = "< 20 ng/ml (Deficiency)\n20 - 29.9 ng/ml (Insufficiency)\n>= 30 ng/ml (Sufficiency)"
+    rows = db.execute("SELECT r.id, r.range_text, p.name, p.unit FROM reference_ranges r "
+                      "JOIN test_parameters p ON p.id=r.test_parameter_id").fetchall()
+    seen_d = False
+    for r in rows:
+        is_d = re.search(r"vit(amin)?[ .]*d(3)?(?![a-z])|25.?(oh|hydroxy)", r["name"] or "", re.I)
+        if is_d and "1,25" not in (r["name"] or ""):
+            seen_d = True
+        plain = re.match(r"^\s*(30(\.0)?\s*-\s*100(\.0)?)?\s*$", r["range_text"] or "")
+        if is_d and plain and (r["unit"] or "").strip().lower() == "ng/ml" and "1,25" not in r["name"]:
+            db.execute("UPDATE reference_ranges SET range_text=? WHERE id=?", (txt, r["id"]))
+    if seen_d:   # v294: لا نعلّم "منفّذ" إلا إذا وُجدت نسبة فيتامين D فعلاً (قاعدة جديدة قد تُزرع نسبها لاحقاً)
+        db.execute("INSERT INTO settings (key, value) VALUES ('vitd_tiers_v293', '1')")
+    db.commit()
+
+
+@app.before_request
+def _v293_once():
+    if not app.config.get("V293_DONE"):
+        try:
+            _v296_fixes()
+            _v293_vitd_tiers()
+            app.config["V293_DONE"] = True
+        except Exception as e:
+            print("v293 vitamin D:", e)
+
+
+@app.route("/api/word-edits", methods=["GET", "POST", "DELETE"])
+@login_required
+def api_word_edits():
+    """تعديلات الوورد على التقارير: تنسيق فقط، ولا تغيّر النتائج المحفوظة."""
+    db = get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS lis_word_edits (k TEXT, p TEXT, o TEXT, h TEXT, PRIMARY KEY (k, p, o))")
+    key = (request.args.get("key") or "")[:200]
+    if request.method == "DELETE":
+        db.execute("DELETE FROM lis_word_edits WHERE k IN (?, '*')", (key,))
+    elif request.method == "POST":
+        for it in (request.get_json(silent=True) or {}).get("items", [])[:500]:
+            everyone = it.get("scope") == "all"
+            k, p = ("*", "") if everyone else (key, str(it.get("p", "")))
+            db.execute("INSERT OR REPLACE INTO lis_word_edits VALUES (?,?,?,?)",
+                       (k, p, str(it.get("o", "")), str(it.get("h", ""))[:20000]))
+    db.commit()
+    rows = db.execute("SELECT k, p, o, h FROM lis_word_edits WHERE k IN (?, '*') ORDER BY k", (key,)).fetchall()
+    return jsonify(items=[{"p": r[1], "o": r[2], "h": r[3], "scope": "all" if r[0] == "*" else "page"} for r in rows])
+
+
 @app.route("/api/report-header-style", methods=["GET", "POST"])
 @login_required
 def api_report_header_style_v234():
@@ -13216,17 +13367,24 @@ def _print_report_impl_v79(order_test_id):
         template_name = None
 
     sibling_ot = None
-    if ot["test_code"] in BF_RETIC_LINK:
-        sibling_code = BF_RETIC_LINK[ot["test_code"]]
-        sibling_ot = db.execute(
-            "SELECT ot2.*, td2.code as test_code FROM order_tests ot2 "
-            "JOIN test_definitions td2 ON td2.id = ot2.test_definition_id "
-            "WHERE ot2.order_id = ? AND td2.code = ?",
-            (ot["order_id"], sibling_code),
-        ).fetchone()
-        if sibling_ot:
-            template_name = (REPORT_TEMPLATE_MAP[ot["test_code"]] if ot["test_code"] in ("SICKLE", "HBPREP")
-                             else REPORT_TEMPLATE_MAP["BF"])
+    sibling_ots = []
+    if ot["test_code"] in BF_RETIC_LINK or ot["test_code"] in ("SICKLE", "HBPREP", "RETIC"):
+        _present = {r_["c"] for r_ in db.execute(
+            "SELECT td2.code AS c FROM order_tests ot2 JOIN test_definitions td2 ON td2.id = ot2.test_definition_id "
+            "WHERE ot2.order_id = ?", (ot["order_id"],)).fetchall()}
+        for sibling_code in _v289e_siblings(ot["test_code"], _present):
+            _sib = db.execute(
+                "SELECT ot2.*, td2.code as test_code FROM order_tests ot2 "
+                "JOIN test_definitions td2 ON td2.id = ot2.test_definition_id "
+                "WHERE ot2.order_id = ? AND td2.code = ?",
+                (ot["order_id"], sibling_code),
+            ).fetchone()
+            if _sib:
+                sibling_ots.append(_sib)
+        if sibling_ots:
+            sibling_ot = sibling_ots[0]
+            _special = ot["test_code"] in ("SICKLE", "HBPREP") or any(_s["test_code"] in ("SICKLE", "HBPREP") for _s in sibling_ots)
+            template_name = REPORT_TEMPLATE_MAP["SICKLE"] if _special else REPORT_TEMPLATE_MAP["BF"]
 
     custom_template = None
     auto_template = False
@@ -13265,9 +13423,9 @@ def _print_report_impl_v79(order_test_id):
     # Corrected Retic count) happen to live under which test definition.
     test_def_ids = [ot["test_definition_id"]]
     order_test_ids = [order_test_id]
-    if sibling_ot:
-        test_def_ids.append(sibling_ot["test_definition_id"])
-        order_test_ids.append(sibling_ot["id"])
+    for _sib in sibling_ots:
+        test_def_ids.append(_sib["test_definition_id"])
+        order_test_ids.append(_sib["id"])
 
     parameters = []
     seen_param_names = set()
@@ -13321,6 +13479,20 @@ def _print_report_impl_v79(order_test_id):
     # حتى لا يتكرر نفس الخطأ (UndefinedError: 'units' is undefined) لأي
     # قالب جاهز آخر يتوقع نفس المتغيّر مستقبلاً.
     units = {p["name"]: (p["unit"] or "") for p in parameters}
+    # v289e: وحدات مخصصة لهذا المريض (✎ من شاشة الإدخال) تظهر بالتقرير المطبوع أيضاً
+    try:
+        _r_pid = db.execute("SELECT v.patient_id AS pid FROM order_tests x JOIN orders o ON o.id=x.order_id "
+                            "JOIN visits v ON v.id=o.visit_id WHERE x.id=?", (order_test_id,)).fetchone()
+        if _r_pid and _r_pid["pid"]:
+            _ensure_overrides_table(db)
+            _ovu = {r["test_parameter_id"]: r["unit"] for r in db.execute(
+                "SELECT test_parameter_id, unit FROM lis_patient_param_overrides WHERE patient_id=? AND unit IS NOT NULL",
+                (_r_pid["pid"],)).fetchall()}
+            for p in parameters:
+                if p["id"] in _ovu:
+                    units[p["name"]] = _ovu[p["id"]] or ""
+    except Exception:
+        pass
 
     params = {}
     ranges = {}
@@ -13415,7 +13587,7 @@ def _print_report_impl_v79(order_test_id):
 
     cbc_groups = None
     if ot["test_code"] == "CBC":
-        units_by_name = {p["name"]: p["unit"] for p in parameters}
+        units_by_name = {p["name"]: units.get(p["name"], p["unit"] or "") for p in parameters}   # v289f: وحدة المريض (✎) تغلب
         highlight_by_name = {p["name"]: bool(p["highlight"]) for p in parameters}
         cbc_groups = []
         for group in CBC_ROW_GROUPS:
@@ -13459,7 +13631,7 @@ def _print_report_impl_v79(order_test_id):
     custom_heading_align = "center"
     custom_rows_align = "right"
     if custom_template:
-        units_by_name = {p["name"]: p["unit"] for p in parameters}
+        units_by_name = {p["name"]: units.get(p["name"], p["unit"] or "") for p in parameters}   # v289f: وحدة المريض (✎) تغلب
         unit2_by_name = {p["name"]: p["unit2"] for p in parameters}
         unit2_factor_by_name = {p["name"]: p["unit2_factor"] for p in parameters}
         custom_heading = custom_template["heading"] or ot["test_name"]
@@ -14615,12 +14787,14 @@ def print_and_save_result(order_test_id):
     if not ot:
         return jsonify({"ok": False, "error": "التحليل غير موجود."}), 404
     targets = [ot]
-    if ot["test_code"] in BF_RETIC_LINK:
-        sib = db.execute(
-            base_sql + "ot.order_id=? AND td.code=?", (ot["order_id"], BF_RETIC_LINK[ot["test_code"]])
-        ).fetchone()
-        if sib:
-            targets.append(sib)
+    if ot["test_code"] in BF_RETIC_LINK or ot["test_code"] in ("SICKLE", "HBPREP", "RETIC"):
+        _present = {r_["c"] for r_ in db.execute(
+            "SELECT td.code AS c FROM order_tests ot JOIN test_definitions td ON td.id = ot.test_definition_id "
+            "WHERE ot.order_id = ?", (ot["order_id"],)).fetchall()}
+        for _sc in _v289e_siblings(ot["test_code"], _present):
+            sib = db.execute(base_sql + "ot.order_id=? AND td.code=?", (ot["order_id"], _sc)).fetchone()
+            if sib:
+                targets.append(sib)
 
     done = ("Completed", "Verified")
     plan = []
@@ -14772,9 +14946,10 @@ def _do_whatsapp_send_visit(visit_id, mode):
             order_tests = [_o for _o in order_tests if not _v80_is_esr(_o["test_code"], _o["test_name"])]
         seen_codes = set()
         items = []
+        _all_codes = {_o["test_code"] for _o in order_tests}
         for ot in order_tests:
             code = ot["test_code"]
-            if code in BF_RETIC_LINK and BF_RETIC_LINK[code] in seen_codes:
+            if any(_s in seen_codes for _s in _v289e_siblings(code, _all_codes)):
                 continue
             seen_codes.add(code)
             report_html = print_report(ot["id"])
@@ -17262,6 +17437,53 @@ def _v281_relabel_html(html, ot_id):
         return html
 
 
+_FLUID_SPEC_DEFAULT = ["CSF", "Ascitic fluid", "Pleural aspirate", "Synovial fluid", "Pericardial effusion"]
+_FLUID_SPEC_KEY = "fluid_specimen_chips"
+
+
+def _fluid_specimen_list():
+    """v289e: قائمة أزرار نوع السائل (Specimen) — قابلة للتعديل من لوحة الإدخال، تُحفظ كإعداد للمختبر."""
+    try:
+        raw = get_setting(get_db(), _FLUID_SPEC_KEY, "") or ""
+        lst = json.loads(raw) if raw else None
+        if isinstance(lst, list):
+            lst = [str(x).strip() for x in lst if str(x).strip()]
+            if lst:
+                return lst
+    except Exception:
+        pass
+    return list(_FLUID_SPEC_DEFAULT)
+
+
+app.jinja_env.globals["fluid_specimen_list"] = _fluid_specimen_list
+
+
+@app.route("/api/fluid-specimens", methods=["GET", "POST"])
+@login_required
+def api_fluid_specimens():
+    if request.method == "GET":
+        return jsonify({"ok": True, "items": _fluid_specimen_list()})
+    b = request.get_json(silent=True) or {}
+    items = b.get("items")
+    if b.get("reset"):
+        items = []
+    if not isinstance(items, list):
+        return jsonify({"ok": False, "error": "قائمة غير صالحة"}), 400
+    clean = []
+    for x in items:
+        x = str(x or "").strip()[:60]
+        if x and x not in clean:
+            clean.append(x)
+    clean = clean[:20]
+    db = get_db()
+    set_setting(db, _FLUID_SPEC_KEY, json.dumps(clean, ensure_ascii=False) if clean else "")
+    try:
+        db.commit()
+    except Exception:
+        pass
+    return jsonify({"ok": True, "items": _fluid_specimen_list()})
+
+
 @app.route("/api/param-label", methods=["POST"])
 @login_required
 def api_param_label():
@@ -17397,7 +17619,18 @@ def api_fluid_fmt():
 
 
 # v222: موضع (يسار/وسط/يمين) سطر Examiner + التاريخ بتقرير نخاع العظم — يُحفظ كإعداد عام ويظهر زر تبديله بمعاينة التصميم فقط
-app.jinja_env.globals["bma_sign_align"] = lambda: (get_setting(get_db(), "bma_sign_align", "left") if get_setting(get_db(), "bma_sign_align", "left") in ("left", "center", "right") else "left")
+app.jinja_env.globals["bma_sign_align"] = lambda: (get_setting(get_db(), "bma_sign_align", "right") if get_setting(get_db(), "bma_sign_align", "right") in ("left", "center", "right") else "right")   # v289b: الافتراضي يمين
+app.jinja_env.globals["bma_show_date"] = lambda: get_setting(get_db(), "bma_show_date", "0") == "1"   # v289b: التاريخ مخفي افتراضياً
+
+
+@app.route("/api/bma-show-date", methods=["POST"])
+@login_required
+def api_bma_show_date():
+    db = get_db()
+    v = "1" if (request.get_json(silent=True) or {}).get("show") else "0"
+    set_setting(db, "bma_show_date", v)
+    db.commit()
+    return jsonify({"ok": True, "show": v})
 
 
 @app.route("/api/bma-sign-align", methods=["POST"])
@@ -25268,6 +25501,11 @@ $('b1').onclick=function(){save(false)};$('b2').onclick=function(){save(true)};
             print('lis_names not loaded:', _e112)
     except Exception as _le:
         print("ledger_sync not loaded:", _le)
+    try:  # v295: قوائم التحاليل
+        import lis_groups
+        lis_groups.install(app, dict(get_db=get_db, get_setting=get_setting, set_setting=set_setting, login_required=login_required))
+    except Exception as _eg:
+        print('lis_groups not loaded:', _eg)
     # كتالوج التحاليل الجاهز: يُثبَّت تلقائياً مرة واحدة لكل جهاز (يضيف الناقص فقط؛ الأسعار 0 ويحددها العميل)
     try:
         import lab_catalog
@@ -25541,6 +25779,81 @@ def ensure_v288d_tests():
         _db.close()
     except Exception as _e:
         print("ensure_v288d_tests:", _e)
+
+
+# ---------------------------------------------------------------------------
+# v289: Fluid examination / CSF — حقول الإدخال (Specimen ... Conclusion) تُزرع مرة وحدة إذا التحليل بلا حقول،
+# وتحليل مثل «CSF cell count & diff» (كود مختلف) يستخدم نفس قالب وشاشة Fluid. لا يمس أي تحليل آخر.
+# ---------------------------------------------------------------------------
+_V289_FLUID_PARAMS = [("Specimen", ""), ("Appearance", ""), ("RBCs", "/HPF"), ("W.B.C count", "/cmm"),
+                      ("Neutrophils", "%"), ("Lymphocytes", "%"), ("Monocytes", "%"), ("Eosinophils", "%"),
+                      ("Basophils", "%"), ("Others", ""), ("Conclusion", "")]
+_V289_FLUID_NAME_RE = re.compile(r"^\s*(csf|ascitic|pleural|synovial|pericardial|peritoneal|fluid)\b.*(cell|count|diff|exam|cytology|analysis)", re.I)
+FLUID_EXTRA_CODES = set()
+
+
+def _v289_is_fluid_name(name):
+    return bool(_V289_FLUID_NAME_RE.search(name or ""))
+
+
+def ensure_v289_fluid():
+    try:
+        _db = get_db()
+        if not _db.execute("SELECT 1 FROM test_definitions WHERE code='FLUIDEXAM'").fetchone():
+            _db.execute("INSERT INTO test_definitions (code, name, department, sample_type, price, is_active, is_examining_test) "
+                        "VALUES ('FLUIDEXAM', 'Fluid examination', 'Hematology', 'Fluid', 0, 1, 1)")
+        _db.execute("UPDATE test_definitions SET is_examining_test=1 WHERE code='FLUIDEXAM'")   # يظهر اختيار الطبيب الفاحص بزيارة جديدة مثل Retic/Film/BMA
+        rows = _db.execute("SELECT id, code, name FROM test_definitions").fetchall()
+        for r in rows:
+            code = str(r["code"] or "")
+            if code.upper() != "FLUIDEXAM" and not _v289_is_fluid_name(r["name"]):
+                continue
+            tid = r["id"]
+            params = _db.execute("SELECT id, name FROM test_parameters WHERE test_definition_id=?", (tid,)).fetchall()
+            if code.upper() != "FLUIDEXAM":
+                # v289b: تحليل سوائل مستقل (CSF cell count...) يُخفى من «زيارة جديدة» — يبقى Fluid examination واحداً ونوع السائل يُختار داخله
+                try:
+                    _db.execute("UPDATE test_definitions SET is_active=0 WHERE id=?", (tid,))
+                except Exception:
+                    pass
+                # تحليل سوائل بكود مختلف: نفس القالب بدون تغيير الكود (للزيارات القديمة)
+                if code:
+                    FLUID_EXTRA_CODES.add(code)
+                    REPORT_TEMPLATE_MAP[code] = REPORT_TEMPLATE_MAP["FLUIDEXAM"]
+                    EXAM_SIGNATURE_TEST_CODES.add(code)
+                # يُضاف فقط إذا حقوله كلها شبه فارغة (حقل واحد أو أقل) حتى لا نمس تحليلاً مصمَّماً يدوياً
+                if len(params) > 1:
+                    continue
+            have = {(x["name"] or "").strip().lower() for x in params}
+            if len(have) >= 3:
+                continue          # عنده حقول فعلاً
+            old_ids = [x["id"] for x in params]
+            order = 1
+            for n, u in _V289_FLUID_PARAMS:
+                if n.lower() in have:
+                    continue
+                _db.execute("INSERT INTO test_parameters (test_definition_id, name, unit, result_type, sort_order) VALUES (?, ?, ?, 'Text', ?)",
+                            (tid, n, u, order))
+                order += 1
+            # الحقل القديم الوحيد (مثل «CSF cell count & diff») يُحذف فقط إذا ما عليه أي نتيجة محفوظة
+            for oid in old_ids:
+                used = _db.execute("SELECT 1 FROM results WHERE test_parameter_id=? LIMIT 1", (oid,)).fetchone()
+                if not used:
+                    _db.execute("DELETE FROM test_parameters WHERE id=?", (oid,))
+        _db.commit()
+        try:
+            sync_test_sections(_db)
+            _db.commit()
+        except Exception:
+            pass
+        _db.close()
+    except Exception as _e:
+        print("ensure_v289_fluid:", _e)
+
+
+app.jinja_env.globals["fluid_extra_codes"] = lambda: sorted(FLUID_EXTRA_CODES)
+app.jinja_env.globals["is_fluid_code"] = lambda c: (str(c or "") == "FLUIDEXAM" or str(c or "") in FLUID_EXTRA_CODES)
+
 
 
 def ensure_blank_report_test():
@@ -25853,7 +26166,7 @@ def _v93_apply_inr(db, ot, parameters, form, field_prefix, user_id, now, patient
         n = _v93_norm(p["name"])
         if n == "pt":
             roles.setdefault("pt", p)
-        elif n in ("ptcontrol", "mnpt", "ptcontrolmnpt", "controlpt", "ptmnpt"):
+        elif n in ("mnpt", "ptmnpt"):          # v289d: PT Control المطبوع تحت PT ما يدخل بالمعادلة؛ MNPT له خانة/إعداد مستقل
             roles.setdefault("ctl", p)
         elif n == "inr":
             roles.setdefault("inr", p)
@@ -25862,7 +26175,7 @@ def _v93_apply_inr(db, ot, parameters, form, field_prefix, user_id, now, patient
     if "pt" not in roles or "inr" not in roles:
         return False
     pt = _v93_num(db, ot["id"], roles["pt"])
-    ctl = _v93_num(db, ot["id"], roles.get("ctl")) or _v93_float_setting(db, "inr_mnpt")
+    ctl = _v93_num(db, ot["id"], roles.get("ctl")) or _v93_float_setting(db, "inr_mnpt") or 13.0   # v289d: MNPT افتراضي ثابت 13 والعميل يعدّله
     isi = _v93_num(db, ot["id"], roles.get("isi")) or _v93_float_setting(db, "inr_isi")
     val = None
     if pt and ctl and isi and pt > 0 and ctl > 0 and isi > 0:
@@ -26007,6 +26320,27 @@ label{display:block;margin:14px 0 4px;font-weight:700}input{width:100%;padding:9
 <form method="post"><input type="hidden" name="act" value="create_abs"><button {{'disabled' if abs_exists or not retic_id else ''}}>إنشاء Absolute Retic count</button></form>
 <h3>LDL / VLDL</h3><p class="m">موجودة أصلاً: عند عدم إدخالهما يُحسبان بمعادلة Friedewald (VLDL = TG÷5، LDL = TC − HDL − VLDL) وتتوقف الحسبة إذا TG ≥ 400 mg/dL.</p>
 </div></body></html>"""
+
+
+@app.route("/api/inr-settings", methods=["GET", "POST"])
+@login_required
+def api_inr_settings():
+    """v289d: ISI و MNPT المستعملان بمعادلة INR (مستقلّان عن PT Control المطبوع). يعدَّلان من شاشة نتائج التخثر."""
+    db = get_db()
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        for k, key in (("isi", "inr_isi"), ("mnpt", "inr_mnpt")):
+            if k in d:
+                v = str(d.get(k) or "").strip().replace(",", ".")[:10]
+                try:
+                    if v and float(v) <= 0:
+                        return jsonify(ok=False, error="قيمة غير صحيحة"), 400
+                except ValueError:
+                    return jsonify(ok=False, error="قيمة غير صحيحة"), 400
+                set_setting(db, key, v)
+        db.commit()
+    return jsonify(ok=True, isi=get_setting(db, "inr_isi", "") or "", mnpt=get_setting(db, "inr_mnpt", "") or "13")
+
 
 
 @app.route("/management/calc-settings", methods=["GET", "POST"])
@@ -27082,6 +27416,7 @@ if __name__ == "__main__":
     ensure_blank_report_test()
     ensure_bma_fields()
     ensure_v288d_tests()
+    ensure_v289_fluid()
     _startup_mark("انتهى init_db")
     # v108: وحدة NRBC تصير "/100 WBC" (مرة واحدة فقط؛ لا تكتب فوق وحدة عدّلها المشرف يدوياً بعد ذلك)
     try:

@@ -161,8 +161,8 @@
     </tr>
     {% endfor %}
     {% for k, v in EXTRA %}
-    {% if loop.index0 % 2 == 0 %}<tr>{{ c3(k ~ ' :', v, '', 1) }}{% if loop.last %}{{ empty3() }}</tr>{% endif %}
-    {% else %}{{ c3(k ~ ' :', v, '', 1) }}</tr>{% endif %}
+    {% if loop.index0 % 2 == 0 %}<tr>{{ c3(k ~ ' :', v, ((units.get(k) or '')|string|trim if units else '')|replace('-','')) }}{% if loop.last %}{{ empty3() }}</tr>{% endif %}
+    {% else %}{{ c3(k ~ ' :', v, ((units.get(k) or '')|string|trim if units else '')|replace('-','')) }}</tr>{% endif %}
     {% endfor %}
     <tr><td class="cap">Conclusion:</td><td colspan="5"><div class="fx-concl-in">{{ rich_note(order_test_id, 'Conclusion', V.concl, conclusion=True, style='flex:1') }}</div></td></tr>
   </table>
@@ -175,7 +175,7 @@
     <tr><td class="l">W.B.C count:</td><td class="v" colspan="2">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
     <tr><td class="sec" colspan="3">Differential W.B.C</td></tr>
     {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td>{% if key == 'oth' %}<td class="v" colspan="2">{{ V[key] }}</td>{% else %}<td class="v">{{ V[key] }}</td><td class="v" style="width:12%">{% if V[key] %}%{% endif %}</td>{% endif %}</tr>{% endfor %}
-    {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v" colspan="2">{{ v }}</td></tr>{% endfor %}
+    {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v" colspan="2">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
   </table>
   {{ concl() }}
 
@@ -187,7 +187,7 @@
     <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
     <tr><td class="sec" colspan="2">Differential W.B.C</td></tr>
     {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td><td class="v">{{ dv(V[key], '' if key == 'oth' else u_diff) }}</td></tr>{% endfor %}
-    {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}</td></tr>{% endfor %}
+    {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
   </table></div>
   {{ concl() }}
 
@@ -199,7 +199,7 @@
     <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
     <tr><td class="sec" colspan="2">Differential W.B.C</td></tr>
     {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td><td class="v">{{ dv(V[key], '' if key == 'oth' else u_diff) }}</td></tr>{% endfor %}
-    {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}</td></tr>{% endfor %}
+    {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
   </table>
   {{ concl() }}
 
@@ -210,7 +210,7 @@
       <tr><td class="l">Appearance</td><td class="v">{{ V.app }}</td></tr>
       <tr><td class="l">RBCs</td><td class="v">{{ dv(V.rbc, u_rbc) }}</td></tr>
       <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
-      {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}</td></tr>{% endfor %}
+      {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
     </table></div>
     <div class="card4"><h5>Differential W.B.C</h5><table>
       {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td><td class="v">{{ dv(V[key], '' if key == 'oth' else u_diff) }}</td></tr>{% endfor %}
@@ -260,11 +260,78 @@
   ستايل التقرير:
   {% set FSN = {'5':'شبكة BF','6':'شبكة مظلّلة','7':'رسمي مزدوج','8':'تيل دائري','9':'أفقي مضغوط'} %}{% for n in ['5','6','7','8','9','1','2','3','4'] %}<a href="#" data-fs="{{ n }}" class="{{ 'on' if fs == n else '' }}">{{ FSN[n] if n in FSN else 'ستايل ' ~ n }}</a>{% endfor %}
   <button type="button" id="fxSave" title="يصير هذا الستايل هو الافتراضي لكل تقارير Fluid">✔ اجعله الافتراضي</button>
+  <button type="button" id="fxGal" title="شوف كل الستايلات بنفس البيانات واختر الافتراضي">🖼 معرض الستايلات</button>
   <span id="fxMsg" style="color:#15803d"></span>
   <div class="fx-colors">لون الأسماء: <input type="color" id="fxCn" value="{{ FM.name or '#111111' }}"> لون النتائج والوحدات: <input type="color" id="fxCv" value="{{ FM.val or '#111111' }}">
     <button type="button" id="fxCreset">⚫ أسود</button> <button type="button" id="fxCall" title="يصير هذا اللون الافتراضي لكل تقارير Fluid الجديدة">اجعله الافتراضي</button>
     <span id="fxCmsg" style="color:#15803d"></span></div>
 </div>
+
+<style>
+  .fxg-ov { position:fixed; inset:0; background:rgba(15,23,42,.62); z-index:99999; display:none; overflow:auto; direction:rtl; font-family:Tahoma, Arial, sans-serif; }
+  .fxg-ov.on { display:block; }
+  .fxg-box { background:#fff; max-width:1180px; margin:20px auto; border-radius:14px; padding:14px 16px 18px; box-shadow:0 10px 40px rgba(0,0,0,.35); }
+  .fxg-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+  .fxg-top h3 { margin:0; font-size:18px; }
+  .fxg-top button { border:1px solid #94a3b8; background:#fff; border-radius:8px; padding:4px 12px; cursor:pointer; font:14px Tahoma, Arial, sans-serif; }
+  .fxg-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+  .fxg-card { border:2px solid #cbd5e1; border-radius:12px; overflow:hidden; background:#f8fafc; }
+  .fxg-card.cur { border-color:#15803d; }
+  .fxg-card.def { box-shadow:0 0 0 3px #bbf7d0; }
+  .fxg-card h4 { margin:0; padding:6px 10px; background:#1e293b; color:#fff; font-size:14px; display:flex; justify-content:space-between; }
+  .fxg-card h4 span.tag { background:#15803d; border-radius:10px; padding:0 8px; font-size:12px; }
+  .fxg-prev { position:relative; width:100%; height:430px; overflow:hidden; background:#fff; }
+  .fxg-prev iframe { position:absolute; top:0; left:0; width:900px; height:1250px; border:0; transform-origin:0 0; pointer-events:none; }
+  .fxg-act { display:flex; gap:6px; padding:8px; }
+  .fxg-act button { flex:1; padding:6px 4px; border:1px solid #94a3b8; border-radius:8px; background:#fff; cursor:pointer; font:13px Tahoma, Arial, sans-serif; }
+  .fxg-act button.pri { background:#15803d; color:#fff; border-color:#15803d; }
+  @media print { .fxg-ov { display:none !important; } }
+</style>
+<script>
+(function () {
+  if (window.self !== window.top) { var st = document.createElement('style'); st.textContent = '.fx-bar,.fxg-ov{display:none!important}'; document.head.appendChild(st); return; }
+  var btn = document.getElementById('fxGal'); if (!btn) return;
+  var NAMES = {'5':'شبكة BF','6':'شبكة مظلّلة','7':'رسمي مزدوج','8':'تيل دائري','9':'أفقي مضغوط','1':'ستايل 1 — جدول كلاسيكي','2':'ستايل 2 — مؤطّر أزرق','3':'ستايل 3 — خطوط منقّطة','4':'ستايل 4 — بطاقتان'};
+  var ORDER = ['5','6','7','8','9','1','2','3','4'];
+  var cur = '{{ fs }}', def = '{{ fluid_style_default() if fluid_style_default is defined else "5" }}';
+  var ov = null;
+  function build() {
+    ov = document.createElement('div'); ov.className = 'fxg-ov';
+    var h = '<div class="fxg-box"><div class="fxg-top"><h3>🖼 اختر ستايل تقرير Fluid</h3><button type="button" id="fxgClose">✕ إغلاق</button></div><div class="fxg-grid">';
+    ORDER.forEach(function (n) {
+      h += '<div class="fxg-card' + (n === cur ? ' cur' : '') + (n === def ? ' def' : '') + '" data-n="' + n + '"><h4><span>' + NAMES[n] + '</span><span class="tag" style="display:' + (n === def ? 'inline' : 'none') + '">الافتراضي</span></h4>' +
+           '<div class="fxg-prev"><iframe data-n="' + n + '" loading="lazy"></iframe></div>' +
+           '<div class="fxg-act"><button type="button" data-a="use">استعمله لهذا التقرير</button><button type="button" class="pri" data-a="def">✔ اجعله الافتراضي</button></div></div>';
+    });
+    h += '</div><div id="fxgMsg" style="margin-top:10px;color:#15803d;font-size:14px"></div></div>';
+    ov.innerHTML = h; document.body.appendChild(ov);
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.querySelector('#fxgClose').addEventListener('click', close);
+    ov.querySelectorAll('.fxg-prev').forEach(function (b) {
+      var f = b.querySelector('iframe'), w = b.clientWidth || 330, sc = w / 900;
+      f.style.transform = 'scale(' + sc + ')'; b.style.height = Math.round(1250 * sc * 0.62) + 'px';
+      var u = new URL(location.href); u.searchParams.set('fs', f.getAttribute('data-n')); f.src = u.toString();
+    });
+    ov.querySelectorAll('button[data-a]').forEach(function (bt) {
+      bt.addEventListener('click', function () {
+        var card = bt.closest('.fxg-card'), n = card.getAttribute('data-n');
+        if (bt.getAttribute('data-a') === 'use') { var u = new URL(location.href); u.searchParams.set('fs', n); location.href = u.toString(); return; }
+        var m = ov.querySelector('#fxgMsg'); m.style.color = '#334155'; m.textContent = '…';
+        fetch('/api/fluid-style', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ style: n }) })
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            if (j && j.ok) {
+              def = n; m.style.color = '#15803d'; m.textContent = 'تم — ' + NAMES[n] + ' صار الافتراضي لكل تقارير Fluid ✓';
+              ov.querySelectorAll('.fxg-card').forEach(function (c) { var is = c.getAttribute('data-n') === n; c.classList.toggle('def', is); c.querySelector('.tag').style.display = is ? 'inline' : 'none'; });
+            } else { m.style.color = '#b91c1c'; m.textContent = (j && j.error) || 'تعذّر الحفظ'; }
+          }).catch(function () { m.style.color = '#b91c1c'; m.textContent = 'تعذّر الاتصال'; });
+      });
+    });
+  }
+  function close() { if (ov) ov.classList.remove('on'); }
+  btn.addEventListener('click', function () { if (!ov) build(); ov.classList.add('on'); });
+})();
+</script>
 <script>
 (function () {
   var bar = document.getElementById('fxBar'); if (!bar) return;

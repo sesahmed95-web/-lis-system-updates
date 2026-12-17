@@ -11,16 +11,17 @@
   .shx th:first-child { text-align:left; width:45%; }
   .shx td.shx-l { font-weight:bold; font-style:italic; }
   #shxTable td.shx-v, #shxTable td.shx-v * { text-align:center !important; }
+  #shxTable .shx-val .rich-note { display:inline !important; }
   @media screen { .shx tr.x-empty td { opacity:.55; } }
   @media print { .shx tr.x-empty { display:none !important; } .shx.x-allempty { display:none !important; } }
 </style>
 <table class="shx" id="shxTable">
   <tr><th>Test</th><th>Result</th></tr>
-  {% for k, v in params.items() %}{% if not (k|string).endswith('_desc') and (k|string|lower) not in ('comment','other notes') %}
+  {% for k, v in params.items() %}{% if not (k|string).endswith('_desc') and (k|string|lower) not in ('comment','other notes','hct','hematocrit') %}
   {% set _v = (v|string|trim) if v is not none else '' %}
   <tr class="shx-row{{ ' x-empty' if not _v else '' }}">
     <td class="shx-l">{{ rich_note(order_test_id, 'lbl-' ~ (k|string|replace(' ','_')), (k|string) ~ ':', style='display:inline') }}</td>
-    <td class="shx-v">{{ rich_note(order_test_id, k, _v) }}</td>
+    <td class="shx-v"><span class="shx-val">{{ rich_note(order_test_id, k, _v) }}</span>{% set _u = ((units.get(k) if units else '') or '')|string|trim %}{% if _u and _u != '-' and _v %} <span class="shx-u">{{ _u }}</span>{% endif %}</td>
   </tr>
   {% endif %}{% endfor %}
 </table>
@@ -29,7 +30,7 @@
   function sync(){
     var t=document.getElementById('shxTable');if(!t)return;var any=false;
     [].forEach.call(t.querySelectorAll('tr.shx-row'),function(r){
-      var c=r.querySelector('.shx-v'),has=!!(c&&(c.textContent||'').replace(/\u00a0/g,' ').trim());
+      var c=r.querySelector('.shx-val'),has=!!(c&&(c.textContent||'').replace(/\u00a0/g,' ').trim());
       r.classList.toggle('x-empty',!has);if(has)any=true;});
     t.classList.toggle('x-allempty',!any);
   }
