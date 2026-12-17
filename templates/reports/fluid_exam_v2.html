@@ -125,6 +125,13 @@
   .fx.s9 table.fx5 td { border:0; border-bottom:1px solid #9aa3b2; padding:3px 8px; }
   .fx.s9 table.fx5 td.sec { border-bottom:2px solid #111; padding-top:10px; }
   .fx.s9 table.fx5 tr:first-child td { border-top:2px solid #111; }
+  /* v305c: سمك الخط اختياري — بدون data-* يبقى الستايل الأصلي كما هو */
+  .fx[data-nw="bold"] .l, .fx[data-nw="bold"] td.cap { font-weight:700 !important; }
+  .fx[data-nw="normal"] .l, .fx[data-nw="normal"] td.cap { font-weight:400 !important; }
+  .fx[data-vw="bold"] .v { font-weight:700 !important; }
+  .fx[data-vw="normal"] .v { font-weight:400 !important; }
+  .fx[data-uw="bold"] .u, .fx[data-uw="bold"] .eu { font-weight:700 !important; }
+  .fx[data-uw="normal"] .u, .fx[data-uw="normal"] .eu { font-weight:400 !important; }
   .fx-colors { margin-top:8px; padding-top:6px; border-top:1px dashed #cbd5e1; }
   .fx-colors input[type=color] { width:34px; height:24px; padding:0; border:1px solid #94a3b8; border-radius:4px; vertical-align:middle; background:#fff; }
 
@@ -136,7 +143,7 @@
 
 <div class="report-heading" data-keep="1">Fluid examination</div>
 
-<div class="fx s{{ fs }}{{ ' fxg' if fs in ('5','6','7','8','9') else '' }}" id="fxRoot" style="{% if FM.name %}--fxn:{{ FM.name }};{% endif %}{% if FM.val %}--fxv:{{ FM.val }};{% endif %}">
+<div class="fx s{{ fs }}{{ ' fxg' if fs in ('5','6','7','8','9') else '' }}" id="fxRoot"{% if FM.nw %} data-nw="{{ FM.nw }}"{% endif %}{% if FM.vw %} data-vw="{{ FM.vw }}"{% endif %}{% if FM.uw %} data-uw="{{ FM.uw }}"{% endif %} style="{% if FM.name %}--fxn:{{ FM.name }};{% endif %}{% if FM.val %}--fxv:{{ FM.val }};{% endif %}">
 {% macro concl() %}
   <div class="fx-concl-h">Conclusion:</div>
   <div class="fx-concl">{{ rich_note(order_test_id, 'Conclusion', V.concl, conclusion=True, style='flex:1') }}</div>
@@ -149,7 +156,7 @@
   {% set wbc_u = '' if (V.wbc and V.wbc|lower == 'nil') else u_wbc %}
   {% set LD = [('Neutrophils','neut'),('Lymphocytes','lymph'),('Monocytes','mono')] %}
   {% set RD = [('Eosinophils','eos'),('Basophils','baso'),('Others','oth')] %}
-  <table class="fx5">
+  <table class="fx5 no-align">
     <colgroup><col style="width:23%"><col style="width:15%"><col style="width:12%"><col style="width:22%"><col style="width:15%"><col style="width:13%"></colgroup>
     <tr>{{ c3('Specimen:', V.spec, '', 1) }}{{ c3('Appearance:', V.app, '', 1) }}</tr>
     <tr>{{ c3('RBCs:', V.rbc, u_rbc) }}{{ c3('W.B.C count:', V.wbc, wbc_u) }}</tr>
@@ -168,7 +175,7 @@
   </table>
 
 {% elif fs == '1' %}
-  <table>
+  <table class="no-align">
     <tr><td class="l">Specimen:</td><td class="v" colspan="2">{{ V.spec }}</td></tr>
     <tr><td class="l">Appearance:</td><td class="v" colspan="2">{{ V.app }}</td></tr>
     <tr><td class="l">RBCs</td><td class="v" colspan="2">{{ dv(V.rbc, u_rbc) }}</td></tr>
@@ -180,7 +187,7 @@
   {{ concl() }}
 
 {% elif fs == '2' %}
-  <div class="frame"><table>
+  <div class="frame"><table class="no-align">
     <tr><td class="l">Specimen</td><td class="v">{{ V.spec }}</td></tr>
     <tr><td class="l">Appearance</td><td class="v">{{ V.app }}</td></tr>
     <tr><td class="l">RBCs</td><td class="v">{{ dv(V.rbc, u_rbc) }}</td></tr>
@@ -192,7 +199,7 @@
   {{ concl() }}
 
 {% elif fs == '3' %}
-  <table>
+  <table class="no-align">
     <tr><td class="l">Specimen</td><td class="v">{{ V.spec }}</td></tr>
     <tr><td class="l">Appearance</td><td class="v">{{ V.app }}</td></tr>
     <tr><td class="l">RBCs</td><td class="v">{{ dv(V.rbc, u_rbc) }}</td></tr>
@@ -206,13 +213,13 @@
 {% else %}
   <div style="text-align:center;margin:6px 0 2px;"><span class="l">Specimen:</span><span class="pill">{{ V.spec }}</span></div>
   <div class="cards">
-    <div class="card4"><h5>Physical / Cell count</h5><table>
+    <div class="card4"><h5>Physical / Cell count</h5><table class="no-align">
       <tr><td class="l">Appearance</td><td class="v">{{ V.app }}</td></tr>
       <tr><td class="l">RBCs</td><td class="v">{{ dv(V.rbc, u_rbc) }}</td></tr>
       <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
       {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
     </table></div>
-    <div class="card4"><h5>Differential W.B.C</h5><table>
+    <div class="card4"><h5>Differential W.B.C</h5><table class="no-align">
       {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td><td class="v">{{ dv(V[key], '' if key == 'oth' else u_diff) }}</td></tr>{% endfor %}
     </table></div>
   </div>
@@ -263,6 +270,7 @@
   <button type="button" id="fxGal" title="شوف كل الستايلات بنفس البيانات واختر الافتراضي">🖼 معرض الستايلات</button>
   <span id="fxMsg" style="color:#15803d"></span>
   <div class="fx-colors">لون الأسماء: <input type="color" id="fxCn" value="{{ FM.name or '#111111' }}"> لون النتائج والوحدات: <input type="color" id="fxCv" value="{{ FM.val or '#111111' }}">
+    <br>الخط — الأسماء: <select id="fxWn"><option value="">أصلي</option><option value="bold"{% if FM.nw == 'bold' %} selected{% endif %}>Bold</option><option value="normal"{% if FM.nw == 'normal' %} selected{% endif %}>Normal</option></select> النتائج: <select id="fxWv"><option value="">أصلي</option><option value="bold"{% if FM.vw == 'bold' %} selected{% endif %}>Bold</option><option value="normal"{% if FM.vw == 'normal' %} selected{% endif %}>Normal</option></select> الوحدات: <select id="fxWu"><option value="">أصلي</option><option value="bold"{% if FM.uw == 'bold' %} selected{% endif %}>Bold</option><option value="normal"{% if FM.uw == 'normal' %} selected{% endif %}>Normal</option></select>
     <button type="button" id="fxCreset">⚫ أسود</button> <button type="button" id="fxCall" title="يصير هذا اللون الافتراضي لكل تقارير Fluid الجديدة">اجعله الافتراضي</button>
     <span id="fxCmsg" style="color:#15803d"></span></div>
 </div>
@@ -350,13 +358,16 @@
   function saveCol(scope) {
     var n = document.getElementById('fxCn').value, v = document.getElementById('fxCv').value, root = document.getElementById('fxRoot');
     root.style.setProperty('--fxn', n); root.style.setProperty('--fxv', v);
-    fetch('/api/fluid-fmt', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ot: {{ order_test_id|default(0) }}, name: n, val: v, scope: scope }) })
+    var wn = document.getElementById('fxWn').value, wv = document.getElementById('fxWv').value, wu = document.getElementById('fxWu').value;
+    [['nw', wn], ['vw', wv], ['uw', wu]].forEach(function (p) { if (p[1]) root.setAttribute('data-' + p[0], p[1]); else root.removeAttribute('data-' + p[0]); });
+    fetch('/api/fluid-fmt', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ot: {{ order_test_id|default(0) }}, name: n, val: v, nw: wn, vw: wv, uw: wu, scope: scope }) })
       .then(function (r) { return r.json(); }).then(function (j) { var m = document.getElementById('fxCmsg'); m.textContent = j && j.ok ? '✓' : ((j && j.error) || 'تعذّر الحفظ'); }).catch(function () {});
   }
   document.getElementById('fxCn').addEventListener('input', function () { saveCol('one'); });
   document.getElementById('fxCv').addEventListener('input', function () { saveCol('one'); });
+  ['fxWn', 'fxWv', 'fxWu'].forEach(function (id) { document.getElementById(id).addEventListener('change', function () { saveCol('one'); }); });
   document.getElementById('fxCall').addEventListener('click', function () { saveCol('all'); });
-  document.getElementById('fxCreset').addEventListener('click', function () { document.getElementById('fxCn').value = '#111111'; document.getElementById('fxCv').value = '#111111'; saveCol('one'); });
+  document.getElementById('fxCreset').addEventListener('click', function () { document.getElementById('fxCn').value = '#111111'; document.getElementById('fxCv').value = '#111111'; ['fxWn', 'fxWv', 'fxWu'].forEach(function (id) { document.getElementById(id).value = ''; }); saveCol('one'); });
 })();
 </script>
 {% endblock %}

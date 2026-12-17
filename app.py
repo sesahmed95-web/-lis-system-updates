@@ -17592,6 +17592,9 @@ def _fluid_fmt(order_test_id=None):
                 for f in ("name", "val"):
                     if f not in out and _FLUID_HEX.match(str(d.get(f, ""))):
                         out[f] = d[f]
+                for f in ("nw", "vw", "uw"):   # v305c: سمك خط الأسماء/النتائج/الوحدات (bold|normal) — اختياري؛ إذا غير موجود يبقى الستايل الأصلي
+                    if f not in out and str(d.get(f, "")) in ("bold", "normal"):
+                        out[f] = d[f]
     except Exception:
         pass
     return out
@@ -17613,7 +17616,11 @@ def api_fluid_fmt():
     ot = int(d.get("ot") or 0)
     key = "fluid_fmt_default" if (d.get("scope") == "all" or not ot) else ("fluid_fmt_%d" % ot)
     db = get_db()
-    set_setting(db, key, _json.dumps({"name": name, "val": val}))
+    rec = {"name": name, "val": val}
+    for f in ("nw", "vw", "uw"):   # v305c: اختياري؛ القيمة الفارغة = الافتراضي الأصلي للستايل
+        if str(d.get(f, "")) in ("bold", "normal"):
+            rec[f] = str(d.get(f))
+    set_setting(db, key, _json.dumps(rec))
     db.commit()
     return jsonify(ok=True)
 
