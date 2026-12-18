@@ -2024,7 +2024,7 @@
     function txt(td) { return (td.textContent || '').replace(/\s+/g, ' ').trim(); }
     document.addEventListener('DOMContentLoaded', function () {
       Array.prototype.forEach.call(document.querySelectorAll('.rb-box'), function (box) {
-        if (box.getAttribute('data-status') === 'Verified') return;
+        /* v307: تعديل الوحدة/النسبة مسموح حتى للنتائج المعتمدة */
         var otId = (box.id || '').replace('rbox_', '');
         Array.prototype.forEach.call(box.querySelectorAll('tr[data-pid]'), function (tr) {
           Array.prototype.forEach.call(tr.querySelectorAll('td.lis-ed'), function (td) {

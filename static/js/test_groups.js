@@ -1,4 +1,4 @@
-/* v302 (مسح بثلاث خيارات + Blood Bank ينضم للقائمة) / v300: قوائم التحاليل تظهر داخل القسم التابعة له، والشوامل/العامة بقسم «التحاليل الشاملة».
+/* v303 (مسح جماعي + استرجاع المحذوف + أزرار مرتبة) / v302 (مسح بثلاث خيارات + Blood Bank ينضم للقائمة) / v300: قوائم التحاليل تظهر داخل القسم التابعة له، والشوامل/العامة بقسم «التحاليل الشاملة».
    - أزرار ظاهرة: ＋ إضافة تحليل (نافذة اختيار بالأسعار + إنشاء تحليل جديد بسعره)، ✖ مسح تحليل من القائمة،
      ✏️ اسم القائمة، 🗑 مسح القائمة. كل تغيير يسأل: لهذا المريض فقط أم لكل المرضى (القائمة الأساسية ما تتغير إلا بموافقتك).
    - سعر التحليل المضاف يُضاف لسعر القائمة (إذا للقائمة سعر ثابت)، ومسحه يُنقص منه.
@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (!search || !grid) return;
   const COMP = 'التحاليل الشاملة';
   let G = [], open = new Set(), editing = new Set();
+  const manage = new Set(), msel = {};   // وضع المسح الجماعي لكل قائمة
   const L = {};    // قوائم تحاليل «لهذا المريض فقط» (بذاكرة الصفحة، ما تنحفظ)
   const LP = {};   // أسعار قوائم «لهذا المريض فقط»
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -32,8 +33,12 @@ document.addEventListener('DOMContentLoaded', function () {
   .nv-grp-bar{display:flex;flex-wrap:wrap;gap:4px;border-top:1px dashed rgba(100,116,139,.45);margin-top:6px;padding-top:6px}
   .nv-grp-edit{border-top:1px dashed rgba(100,116,139,.5);margin-top:6px;padding-top:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
   .nv-grp-edit .btn,.nv-grp-edit select,.nv-grp-edit input{margin:2px}
-  .nv-grp-row{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
-  .nv-grp-row label{flex:1;min-width:150px}
+  .nv-grp-row{display:flex;align-items:center;gap:3px;flex-wrap:nowrap}
+  .nv-grp-row label{flex:1;min-width:0}
+  .nv-grp-row button,.nv-grp-act button{background:transparent!important;border:none!important;box-shadow:none!important;padding:0 4px!important;min-width:0!important;width:auto!important;height:auto!important;line-height:1.3;font-size:13px;color:inherit;opacity:.9;cursor:pointer}
+  .nv-grp-row button:hover,.nv-grp-act button:hover{opacity:1;transform:none}
+  .nv-grp-row button.nv-grp-x{color:#b91c1c!important}
+  .nv-grp-mbar{display:flex;flex-wrap:wrap;gap:4px;background:rgba(251,191,36,.18);border-radius:8px;padding:6px;margin-top:6px}
   .nv-grp-px{font-size:12px;min-width:44px;text-align:end}
   .nv-grp-x{color:#b91c1c}
   .nv-grp-comp>summary{color:#0369a1}
@@ -222,6 +227,33 @@ document.addEventListener('DOMContentLoaded', function () {
     draw(); upd(); q.focus();
   }
 
+  // ---------- مسح جماعي + استرجاع ----------
+  const codeOf = id => ((TEST_META[id] || {}).code || '');
+  function bulkHide(ids) {
+    let p = Promise.resolve(), done = [];
+    ids.forEach(id => { p = p.then(() => nvHideTest(String(id)).then(ok => { if (ok) done.push(+id); })); });
+    return p.then(() => { if (typeof refreshPrices === 'function') refreshPrices(); if (done.length) window.nvGroupsForget(done); else render(); return done.length; });
+  }
+  function setVisAll(g, v) { g.vis = g.vis || {}; g.tests.forEach(i => { g.vis[i] = v; }); save(); }
+  function openRestore() {
+    const {ov, bx} = overlay();
+    const h = el('div', '♻️ التحاليل المحذوفة / المخفية — استرجاع'); h.style.cssText = 'font-weight:700;margin-bottom:8px';
+    const box = el('div', 'جاري التحميل...'); box.style.cssText = 'max-height:50vh;overflow:auto;border:1px solid #cbd5e1;border-radius:8px;padding:6px;text-align:start';
+    const close = el('button', 'إغلاق', () => ov.remove()); close.style.cssText = 'margin-top:8px;padding:8px 14px;border-radius:8px;border:0;cursor:pointer;color:#fff;background:#64748b';
+    bx.append(h, box, close);
+    fetch('/api/tests/removed').then(r => r.json()).then(j => {
+      box.innerHTML = '';
+      if (!j.tests || !j.tests.length) { box.textContent = 'ما كو تحاليل محذوفة.'; return; }
+      j.tests.forEach(t => {
+        const r = el('div'); r.className = 'nv-pk-row';
+        const n = el('span', (t.short || t.name) + (t.dept ? '  ·  ' + t.dept : '')); n.className = 'nv-pk-n'; n.title = t.name || '';
+        const b = el('button', '♻️ استرجاع', () => fetch('/api/tests/' + t.id + '/restore', {method: 'POST'}).then(x => x.json()).then(d => { if (d.ok) { r.remove(); box.dataset.changed = '1'; } }));
+        r.append(n, b); box.append(r);
+      });
+    }).catch(() => { box.textContent = 'تعذّر التحميل'; });
+    const old = close.onclick; close.onclick = () => { ov.remove(); if (box.dataset.changed) location.reload(); };
+  }
+
   function newGroup(sec) {
     const n = (prompt(sec ? 'اسم القائمة الجديدة داخل قسم ' + sec.name + ' (بالإنكليزي)' : 'اسم التحليل الشامل / القائمة العامة') || '').trim();
     if (!n) return;
@@ -271,6 +303,11 @@ document.addEventListener('DOMContentLoaded', function () {
       const row = el('div'); row.className = 'nv-grp-row';
       const c = el('input'), t = el('label');
       c.type = 'checkbox'; c.checked = $(id).checked; c.onchange = () => { check(id, c.checked); render(); };
+      if (manage.has(g.name)) {
+        const ms = (msel[g.name] = msel[g.name] || new Set());
+        const mc = el('input'); mc.type = 'checkbox'; mc.checked = ms.has(id); mc.title = 'تحديد للمسح';
+        mc.onchange = () => { mc.checked ? ms.add(id) : ms.delete(id); render(); }; row.append(mc);
+      }
       t.append(c, ' ' + label(id)); row.append(t);
       if (isEd) {
         const p = num('السعر', priceFor(id, currentDoctorId()) ?? ''); p.style.width = '70px'; p.onchange = () => nvSetOverride(id, p.value);
@@ -292,7 +329,24 @@ document.addEventListener('DOMContentLoaded', function () {
     const bar = el('div'); bar.className = 'nv-grp-bar';
     bar.append(el('button', '＋ إضافة تحليل', () => openPicker(g)), el('button', '✏️ اسم القائمة', () => renameGroup(g)), el('button', '🗑 مسح القائمة', () => deleteGroup(g)));
     if (L[g.name] || has(LP, g.name)) bar.append(el('button', '↺ إلغاء تعديل هذا المريض', () => { if (g.applied) ids.forEach(i => nvSetOverride(i, '')); g.applied = false; delete L[g.name]; delete LP[g.name]; applyGroupPrice(g); render(); }));
+    bar.append(el('button', '🧹 مسح عدة تحاليل', () => { manage.has(g.name) ? manage.delete(g.name) : manage.add(g.name); msel[g.name] = new Set(); render(); }),
+      el('button', '👁 إظهار الكل بالقسم', () => setVisAll(g, 'show')), el('button', '🙈 إخفاء الكل من القسم', () => setVisAll(g, 'hide')), el('button', '♻️ استرجاع المحذوف', openRestore));
     body.append(bar);
+    if (manage.has(g.name)) {
+      const ms = (msel[g.name] = msel[g.name] || new Set()), mb = el('div'); mb.className = 'nv-grp-mbar';
+      const all = T(g).filter($);
+      const pick = fn => () => { ms.clear(); all.filter(fn).forEach(i => ms.add(i)); render(); };
+      const sel = () => Array.from(ms).filter($);
+      mb.append(el('span', 'المحدد: ' + sel().length),
+        el('button', 'تحديد الكل', pick(() => true)),
+        el('button', 'تحديد التلقائية (G_)', pick(i => /^G_/i.test(codeOf(i)))),
+        el('button', 'تحديد سعرها 0', pick(i => basePrice(i) === 0)),
+        el('button', 'إلغاء التحديد', pick(() => false)),
+        el('button', '✖ مسح المحدد من القائمة', () => { const ids = sel(); if (!ids.length) return; askScope('مسح ' + ids.length + ' تحليل من ' + g.name).then(sc => { if (sc) { ms.clear(); change(g, sc, [], ids); } }); }),
+        el('button', '🗑 مسح المحدد نهائيًا', () => { const ids = sel(); if (!ids.length) return; if (!confirm('مسح ' + ids.length + ' تحليل نهائيًا من قائمة الطلبات (من القسم والقائمة)؟\nالنتائج والزيارات القديمة ما تتأثر، ويمكن استرجاعها من ♻️.')) return; ms.clear(); bulkHide(ids); }),
+        el('button', 'إنهاء', () => { manage.delete(g.name); render(); }));
+      body.append(mb);
+    }
 
     if (isEd) {
       const ed = el('div'); ed.className = 'nv-grp-edit';
@@ -374,11 +428,13 @@ document.addEventListener('DOMContentLoaded', function () {
   window.nvDeleteChoice = id => deleteChoice(id);
 
   // تحليل انمسح نهائيًا: ينشال من كل القوائم
-  window.nvGroupsForget = function (id) {
-    id = +id; let ch = false;
+  window.nvGroupsForget = function (ids) {
+    ids = [].concat(ids).map(Number); let ch = false;
     G.forEach(g => {
-      const i = g.tests.indexOf(id); if (i >= 0) { g.tests.splice(i, 1); ch = true; }
-      if (L[g.name]) { const j = L[g.name].indexOf(id); if (j >= 0) L[g.name].splice(j, 1); }
+      ids.forEach(id => {
+        const i = g.tests.indexOf(id); if (i >= 0) { g.tests.splice(i, 1); ch = true; }
+        if (L[g.name]) { const j = L[g.name].indexOf(id); if (j >= 0) L[g.name].splice(j, 1); }
+      });
     });
     if (ch) save(); else render();
   };

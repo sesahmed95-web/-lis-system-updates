@@ -3195,10 +3195,50 @@ def recent_visits_page():
     return render_template("front_desk/recent_visits.html", recent_visits=recent_visits)
 
 
+@app.route("/lis-selfcheck")
+def lis_selfcheck():
+    """v306: فحص ذاتي يُفتح على جهاز العميل (http://127.0.0.1:9090/lis-selfcheck): يبيّن أي ملفات/ميزات ناقصة بعد التحديث التلقائي."""
+    import hashlib
+    base = os.path.dirname(os.path.abspath(__file__))
+    files = ["app.py", "lis_groups.py", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
+             "templates/front_desk/new_visit.html", "templates/front_desk/visit_results_entry.html",
+             "templates/reports/base_report.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
+             "templates/reports/bm_biopsy.html", "templates/reports/fluid_exam_v2.html", "templates/reports/special_hematology.html",
+             "templates/reports/partials/fmt_style.html", "templates/reports/partials/word_mode.html", "static/js/test_groups.js"]
+    out = {}
+    for f in files:
+        fp = os.path.join(base, f)
+        if os.path.isfile(fp):
+            with open(fp, "rb") as fh:
+                data = fh.read()
+            out[f] = {"size": len(data), "md5": hashlib.md5(data).hexdigest()[:8]}
+        else:
+            out[f] = "MISSING"
+    markers = {"templates/front_desk/new_visit.html": ["nvMoveGrpRow", "test_groups.js مضمّن", "nv-row-name"],
+               "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292"],
+               "templates/reports/fluid_exam_v2.html": ["data-nw", "no-align"],
+               "templates/reports/blood_film.html": ["rng-x"],
+               "templates/reports/base_report.html": ["v292"]}
+    mk = {}
+    for f, keys in markers.items():
+        try:
+            with open(os.path.join(base, f), encoding="utf-8", errors="ignore") as fh:
+                txt = fh.read()
+            mk[f] = {k: (k in txt) for k in keys}
+        except Exception:
+            mk[f] = "MISSING"
+    rules = {r.rule for r in app.url_map.iter_rules()}
+    need = ["/api/test-groups", "/api/order-tests/<int:order_test_id>/param-edit", "/api/order-tests/<int:order_test_id>/rich",
+            "/api/word-edits", "/api/report-tweaks", "/api/fluid-specimens", "/api/tests/<int:test_id>/move", "/api/report-edit/<int:order_test_id>"]
+    routes = {n: (n in rules) for n in need}
+    return jsonify(version="v307", files=out, markers=mk, routes=routes, frozen=bool(getattr(sys, "frozen", False)),
+                   hint="أي MISSING أو false = التحديث ما وصل كامل لهذا الجهاز")
+
+
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v294", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v307", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -10279,6 +10319,13 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
             if value_text is not None:
                 _v288_drop_rich_override(db, ot["id"], param["name"])
 
+    # v305d: أي باراميتر انحفظ الآن من شاشة الإدخال → احذف تعديل الطباعة القديم له
+    try:
+        _saved_names = [pp["name"] for pp in parameters if (form.get(f"{field_prefix}param_{pp['id']}", "") or "").strip() != ""]
+        _v305d_drop_report_edit_values(db, ot["id"], _saved_names)
+    except Exception:
+        pass
+
     # RETIC ("Retic Count" المفرد فقط): يحتسب Corrected Retic count تلقائيًا
     # من Reticulocyte count وHCT (راجع ensure_retic_parameters بـdatabase.py
     # وتعليق _apply_retic_correction أدناه للتفاصيل الكاملة).
@@ -10740,6 +10787,30 @@ def _parse_range_text(txt):
     return None, None
 
 
+def _v307_rng_show(db, ot, params, ranges):
+    """v307: {اسم الباراميتر: نص النسبة} للباراميترات التي عدّل المستخدم نسبتها صراحةً (عامة أو لهذا المريض فقط)."""
+    out = {}
+    try:
+        ed = set(json.loads(get_setting(db, "range_edited_v307", "[]") or "[]"))
+        pid = ot["patient_id"] if "patient_id" in ot.keys() else None
+        for n, r in (ranges or {}).items():
+            k = str(n).strip().lower()
+            if k in ed or ("p%s|%s" % (pid, k)) in ed:
+                if not r:
+                    continue
+                try:
+                    txt = (r["range_text"] or "").strip()
+                    if not txt and r["low"] is not None and r["high"] is not None:
+                        txt = "%g - %g" % (r["low"], r["high"])
+                except Exception:
+                    txt = str(r)
+                if txt:
+                    out[n] = txt
+    except Exception:
+        app.logger.exception("v307 rng_show failed")
+    return out
+
+
 @app.route("/api/order-tests/<int:order_test_id>/param-edit", methods=["POST"])
 @login_required
 def api_order_test_param_edit(order_test_id):
@@ -10754,8 +10825,7 @@ def api_order_test_param_edit(order_test_id):
         "JOIN patients p ON p.id=v.patient_id WHERE ot.id=?", (order_test_id,)).fetchone()
     if not ot:
         return jsonify({"ok": False, "error": "التحليل غير موجود"}), 404
-    if ot["status"] == "Verified":
-        return jsonify({"ok": False, "error": "النتيجة معتمدة — افتحها للتعديل أولاً."}), 400
+    # v307: الوحدة/النسبة الطبيعية «عرض» وليست قيمة نتيجة — نسمح بتعديلها حتى لو النتيجة معتمدة (العميل غالباً يعتمد النتائج فكان التعديل مرفوضاً)
     body = request.get_json(silent=True) or {}
     try:
         param_id = int(body.get("param_id"))
@@ -10773,6 +10843,18 @@ def api_order_test_param_edit(order_test_id):
     unit = (body.get("unit") or "").strip() if has_unit else None
     rtxt = normalize_range_text((body.get("range") or "").strip()) if has_range else None
     low, high = _parse_range_text(rtxt) if has_range else (None, None)
+    if has_range:   # v307: نتذكّر أي باراميتر عدّل المستخدم نسبته صراحةً (لإظهارها بتقارير ما فيها عمود نسبة: Blood film/Retic)
+        try:
+            _k = (prm["name"] or "").strip().lower()
+            _ent = ("p%s|%s" % (ot["patient_id"], _k)) if scope == "patient" else _k
+            _cur = set(json.loads(get_setting(db, "range_edited_v307", "[]") or "[]"))
+            if rtxt:
+                _cur.add(_ent)
+            else:
+                _cur.discard(_ent)
+            set_setting(db, "range_edited_v307", json.dumps(sorted(_cur), ensure_ascii=False))
+        except Exception:
+            app.logger.exception("v307 range_edited record failed")
 
     if scope == "lab":
         # نسبة خاصة بجهاز/مختبر (مثلاً المختبر الثاني): تُحفظ باسمه وتنزل تلقائياً لكل مريض يُرسَل له.
@@ -12492,7 +12574,7 @@ def _v234_load_edits(db, order_test_id):
 
 
 _V241_FONTS = ("Cambria", "Arial", "Tahoma", "Times New Roman", "Calibri", "Segoe UI")
-_V241_FMT_KEYS = ("name", "val", "unit", "sec", "txt")
+_V241_FMT_KEYS = ("name", "val", "unit", "sec", "txt", "ttl", "hdr")   # v307: ttl عنوان التقرير، hdr عناوين الأعمدة (Investigation/Result/Unit/Reference Range)
 
 
 def _v241_clean_fmt(raw):
@@ -12524,6 +12606,8 @@ def _v241_fmt_css(fmt):
         "unit": "body table.bf-box td.u, body table.bf-box td.u *:not(sup), body .lt-cbc td.c-unit, body .cbc-main td:nth-child(n+3), body .lt-unit",
         "sec": "body table.bf-box td.sec, body table.bf-box td.sec *:not(button), body .lt-title, body .lt-cbc .sec-t",
         "txt": 'body table.bf-box td[colspan="5"], body table.bf-box td[colspan="5"] *, body table.bf-box tr.concl td, body .box-field, body .box-field *',
+        "ttl": "body .report-heading, body .report-title",
+        "hdr": "body #rptResults th, body #rptResults thead td",
     }
     css = []
     for k in _V241_FMT_KEYS:
@@ -12699,13 +12783,14 @@ _V242_ENGINE_JS = r'''/* v242: محرك تعديل التقرير داخل ال�
     var NARROW = {
       sec: 'table.bf-box td.sec, .lt-title, .lt-cbc .sec-t',
       txt: 'table.bf-box td[colspan="5"], table.bf-box tr.concl td:not(.cap), .box-field',
+      ttl: '.report-heading, .report-title', hdr: 'table th, table thead td',
       name: 'table.bf-box td.l, table.bf-box td.cap', val: 'table.bf-box td.v', unit: 'table.bf-box td.u'
     };
     var BROAD = {
       sec: ', h1, h2, h3, h4, h5, h6, td.sec, th.sec, .sec, [class*="section-title"], [class*="group-title"]',
       txt: ', .rich-note, [class*="rich"], .conclusion'
     };
-    ['name', 'val', 'unit', 'sec', 'txt'].forEach(function (k) {
+    ['name', 'val', 'unit', 'sec', 'txt', 'ttl', 'hdr'].forEach(function (k) {
       var px = F[k] || DF[k]; if (!px) return;
       var sel = NARROW[k] + (F[k] ? (BROAD[k] || '') : '');
       if (k === 'name' || k === 'val' || k === 'unit') sel = '[data-v242k="' + k + '"], ' + sel;
@@ -12924,6 +13009,50 @@ def _v234_effective(db, order_test_id):
                         "row": _rows242.get(n) or {}} for n, x in vals.items()]}
 
 
+def _v305d_writeback_values(db, order_test_id, vals):
+    """v305d: يكتب القيم المصحّحة (اسم باراميتر → قيمة نصية غير فارغة) بجدول results لهذا التحليل بنفس منطق شاشة الإدخال
+    (Flag + result_history). يرجّع مجموعة أسماء الباراميترات التي كُتبت فعلاً؛ الباقي يبقى تعديل طباعة فقط."""
+    if not vals:
+        return set()
+    ot = db.execute(
+        "SELECT ot.*, td.name as test_name, td.code as test_code, p.id as patient_id, p.gender as gender, "
+        "p.age as age, p.age_unit as age_unit, v.id as visit_id FROM order_tests ot "
+        "JOIN test_definitions td ON td.id = ot.test_definition_id JOIN orders o ON o.id = ot.order_id "
+        "JOIN visits v ON v.id = o.visit_id JOIN patients p ON p.id = v.patient_id WHERE ot.id=?", (order_test_id,)).fetchone()
+    if not ot:
+        return set()
+    params = [pp for pp in get_ordered_parameters(db, ot) if pp["name"] in vals and str(vals[pp["name"]] or "").strip() != ""]
+    if not params:
+        return set()
+    form = {f"param_{pp['id']}": str(vals[pp["name"]]).strip() for pp in params}
+    save_order_test_results(db, ot, params, form, session.get("user_id"), field_prefix="", patient_id=ot["patient_id"])
+    db.commit()
+    return {pp["name"] for pp in params}
+
+
+def _v305d_drop_report_edit_values(db, order_test_id, names):
+    """v305d: عند حفظ نتيجة من شاشة الإدخال، أي تعديل طباعة قديم لنفس الباراميتر يُحذف (آخر تصحيح هو الذي يسري)."""
+    if not names:
+        return
+    try:
+        _v234_edits_table(db)
+        ed = _v234_load_edits(db, order_test_id) or {}
+        vv = ed.get("values")
+        if not isinstance(vv, dict) or not any(n in vv for n in names):
+            return
+        for n in names:
+            vv.pop(n, None)
+        if not vv:
+            ed.pop("values", None)
+        if ed:
+            db.execute("UPDATE lis_report_edits SET data=?, updated_at=? WHERE order_test_id=?",
+                       (json.dumps(ed, ensure_ascii=False), datetime.now().isoformat(timespec="seconds"), order_test_id))
+        else:
+            db.execute("DELETE FROM lis_report_edits WHERE order_test_id=?", (order_test_id,))
+    except Exception:
+        app.logger.exception("v305d drop stale report edits failed")
+
+
 @app.route("/api/report-edit/<int:order_test_id>", methods=["GET", "POST", "DELETE"])
 @login_required
 def api_report_edit(order_test_id):
@@ -12959,6 +13088,15 @@ def api_report_edit(order_test_id):
                 if n in orig and isinstance(v, str) and v.strip() != (orig[n] or "").strip():
                     # v240: نحافظ على الأسطر المتعددة (تعليقات متعددة) ونمسح الفراغات الزائدة فقط
                     vals[n] = "\n".join(x.rstrip() for x in v.replace("\r", "").strip().split("\n"))[:2000]
+            if vals:
+                # v305d: تصحيح قيمة من «تعديل بيانات التقرير» يُكتب أيضاً بجدول النتائج الأصلي، حتى لا يرجع الخطأ القديم عند
+                # فتح التحليل من جديد بشاشة الإدخال (كان التعديل يبقى «طبقة طباعة» فوق النتيجة الخاطئة المخزّنة).
+                try:
+                    _wb = _v305d_writeback_values(db, order_test_id, vals)
+                    for _n in _wb:
+                        vals.pop(_n, None)
+                except Exception:
+                    app.logger.exception("v305d report-edit write-back failed")
             if vals:
                 out["values"] = vals
             # v242: الأحجام/الخط + تعديلات الصفوف (اسم/وحدة/حذف) + باراميترات مضافة — لهذا التقرير أو لكل تقارير النوع (scope_type)
@@ -13142,7 +13280,7 @@ h+='<h4>➕ باراميترات مضافة لهذا التقرير</h4><div id=
 var hasC=false;
 if(hasC){h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v234sc" style="width:auto"'+(d.show_comment?' checked':'')+'> إظهار حقل Comment في هذا التقرير المطبوع (الافتراضي: مخفي)</label></div>'}
 h+='<div class="full" style="margin-top:6px"><label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#0f172a"><input type="checkbox" id="v241rl" style="width:auto"'+(d.show_ref_lab?' checked':'')+'> إظهار اسم المختبر المرسل بحقل Referred from (الافتراضي: يظهر)</label></div>';
-var FM=d.fmt||{};var FL=[['name','حجم أسماء الباراميترات'],['val','حجم النتائج'],['unit','حجم الوحدات'],['sec','حجم عناوين الأقسام'],['txt','حجم نصوص الوصف/Conclusion']];
+var FM=d.fmt||{};var FL=[['name','حجم أسماء الباراميترات'],['val','حجم النتائج'],['unit','حجم الوحدات'],['sec','حجم عناوين الأقسام'],['txt','حجم نصوص الوصف/Conclusion'],['ttl','حجم عنوان التقرير (مثل Complete Blood Count)'],['hdr','حجم عناوين الأعمدة (Investigation / Result / Unit / Reference Range)']];
 h+='</div><h4>\uD83D\uDD20 الأحجام ونوع الخط (لهذا التقرير فقط — اتركها فارغة للافتراضي)</h4><div class="g">';
 var DEF=d.def_fmt||{};FL.forEach(function(x){h+='<div><label>'+x[1]+' <span style="color:#94a3b8">(الافتراضي '+(DEF[x[0]]||'')+')</span></label><input type="number" min="6" max="40" data-fm="'+x[0]+'" placeholder="'+(DEF[x[0]]||'')+'" value="'+(FM[x[0]]||'')+'"></div>'});
 h+='<div><label>نوع الخط</label><select data-fm="font"><option value="">الافتراضي (Cambria)</option>'+['Cambria','Arial','Tahoma','Times New Roman','Calibri','Segoe UI'].map(function(f){return '<option'+(FM.font===f?' selected':'')+'>'+f+'</option>'}).join('')+'</select></div>';
@@ -13188,6 +13326,39 @@ def _v234_inject_edit_button(resp):
         js = _V234_EDIT_JS.replace("__OT__", str(otid)).encode("utf-8")
         head, _, tail = data.rpartition(b"</body>")
         resp.set_data(head + js + b"</body>" + tail)
+    except Exception:
+        pass
+    return resp
+
+
+_V305D_BOLD_CODES = {"BF", "BFRETIC", "BMA", "BMBIOPSY", "WBCDIFF"}
+_V305D_BOLD_CSS = ('<style id="lis-v305d-bold">'
+    'body table.bf-box td.v, body table.bf-box td.v *:not(sup), body table.bf-box tr.concl td, body table.bf-box tr.concl td *,'
+    'body table.bf-box td[colspan="5"], body table.bf-box td[colspan="5"] *, body .conclusion, body .conclusion *, body .rich-note, body .rich-note *,'
+    'body .box-field, body .box-field *, body .result-values, body .lt-val, body .lt-val2{font-weight:700}'
+    '</style>')
+
+
+@app.after_request
+def _v305d_default_bold(resp):
+    """v305d: Blood film / BMA / BM Biopsy / WBC differential: النتائج وحقل Conclusion بخط Bold افتراضياً (بدون !important
+    حتى لو المستخدم ألغى الـBold لحقل معيّن بالمحرر يبقى تنسيقه الخاص هو الغالب لأنه inline)."""
+    try:
+        if request.endpoint != "print_report":
+            return resp
+        if resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        otid = int((request.view_args or {}).get("order_test_id") or 0)
+        if not otid:
+            return resp
+        r = get_db().execute("SELECT td.code AS c FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id WHERE ot.id=?", (otid,)).fetchone()
+        if not r or str(r["c"] or "").upper() not in _V305D_BOLD_CODES:
+            return resp
+        data = resp.get_data()
+        if b"lis-v305d-bold" in data or b"</head>" not in data:
+            return resp
+        head, _, tail = data.partition(b"</head>")
+        resp.set_data(head + _V305D_BOLD_CSS.encode("utf-8") + b"</head>" + tail)
     except Exception:
         pass
     return resp
@@ -13807,6 +13978,7 @@ def _print_report_impl_v79(order_test_id):
     _v263_html = render_template(
         template_name,
         ot=ot, params=params, ranges=ranges, units=units, notes=notes, cbc_groups=cbc_groups,
+        rng_show=_v307_rng_show(db, ot, params, ranges),
         custom_rows=custom_rows, custom_heading=custom_heading,
         custom_heading_align=custom_heading_align, custom_rows_align=custom_rows_align,
         show_prev_values=show_prev_values, previous_visit_date=previous_visit_date,
@@ -26002,6 +26174,7 @@ def _v93_move_test(db, test_id, sid):
         return None
     dept = (sec["dept_name"] or "").strip() or sec["name"]
     db.execute("UPDATE test_definitions SET section_id=?, department=? WHERE id=?", (sid, dept, test_id))
+    db.commit()   # v306: log_action يفتح اتصال ثاني؛ بدون commit قبله ينتظر قفل الكتابة 5 ثواني (سبب بطء النقل)
     try:
         log_action("MoveTest", "test_definition", test_id, "%s: %s -> %s" % (t["name"], t["department"], dept))
     except Exception:

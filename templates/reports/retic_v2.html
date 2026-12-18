@@ -13,7 +13,7 @@
 {% set _off = lis_corr_off(order_test_id|default(0)) if (lis_corr_off is defined and order_test_id is defined and order_test_id) else False %}
 
 {% macro nk(x) %}{{ (x|string|lower|replace(' ','')|replace('.','')|replace(':','')|replace('/','')|replace('-','')|replace('%','')|replace('_','')) }}{% endmacro %}
-{% macro unit_of(name, default) %}{% set u = (units.get(name) if units is defined else '') or '' %}{{ '' if u|trim == '-' else (u|trim or default) }}{% endmacro %}
+{% macro unit_of(name, default) %}{% set u = (units.get(name) if units is defined else '') or '' %}{{ '' if u|trim == '-' else (u|trim or default) }}{% if rng_show is defined and rng_show and rng_show.get(name) %} ({{ rng_show.get(name) }}){% endif %}{% endmacro %}
 
 {% set ITEMS = [] %}
 {% set _ = ITEMS.append(('Reticulocyte count', params.get('Reticulocyte count', ''), unit_of('Reticulocyte count', '%')|trim)) %}

@@ -194,6 +194,32 @@ def install(app, d):
                 g["section_id"] = by_name.get(_n(g["section"])) or _sections(db).get(_n(g["section"]))
         return groups
 
+    def _cols(db):
+        return {r["name"] for r in db.execute("PRAGMA table_info(test_definitions)")}
+
+    @app.route("/api/tests/removed")
+    @login_required
+    def api_tests_removed():
+        """v302: التحاليل المخفية/المحذوفة من قائمة الطلبات (للاسترجاع)."""
+        db = get_db()
+        cols = _cols(db)
+        cond = ["COALESCE(is_active,1)=0"]
+        for c in ("is_hidden", "hidden"):
+            if c in cols:
+                cond.append("COALESCE(%s,0)=1" % c)
+        rows = db.execute("SELECT id, code, name, short_name, department FROM test_definitions WHERE " + " OR ".join(cond) + " ORDER BY department, name").fetchall()
+        return jsonify(ok=True, tests=[{"id": r["id"], "code": r["code"], "name": r["name"], "short": r["short_name"], "dept": r["department"]} for r in rows])
+
+    @app.route("/api/tests/<int:tid>/restore", methods=["POST"])
+    @login_required
+    def api_test_restore(tid):
+        db = get_db()
+        cols = _cols(db)
+        sets = ["is_active=1"] + ["%s=0" % c for c in ("is_hidden", "hidden") if c in cols]
+        db.execute("UPDATE test_definitions SET " + ", ".join(sets) + " WHERE id=?", (tid,))
+        db.commit()
+        return jsonify(ok=True)
+
     @app.route("/api/test-groups", methods=["GET", "POST"])
     @login_required
     def api_test_groups():

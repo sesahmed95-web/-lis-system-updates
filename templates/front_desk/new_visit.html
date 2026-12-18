@@ -140,8 +140,8 @@
   /* حقل اسم المريض: خط عربي فيه نزول (ي ق ع ج) كان يُقتطع من الأسفل بسبب ارتفاع/line-height ضيّق */
   #patient_name, #patient_name_en { line-height: 1.7 !important; min-height: 36px !important; padding-top: 5px !important; padding-bottom: 7px !important; }
   .nv-row { gap: 8px; }
-  .nv-row-name { grid-template-columns: 120px minmax(0, 1fr); }
-  .nv-row-contact { grid-template-columns: 1fr 1.2fr 1.4fr; }
+  .nv-row-name { grid-template-columns: minmax(0, 1fr); }  /* اسم المريض ياخذ عرض الصف كامل */
+  .nv-row-contact { grid-template-columns: 1fr 1.2fr 1.4fr minmax(84px, 110px); }
   .nv-row-ref { grid-template-columns: 1.35fr 1.35fr .8fr .9fr; }
   .nv-layout textarea.nv-autogrow { height: 34px; min-height: 34px; line-height: 1.6; }
 
@@ -213,11 +213,6 @@
 
       <div class="form-grid">
         <div class="nv-row nv-row-name">
-        <div class="form-field">
-          <label for="sample_no_input" title="يُولَّد تلقائيًا ويتسلسل حسب الإعدادات، وتقدر تعدّله">رقم العينة</label>
-          <input type="text" name="sample_no" id="sample_no_input" autocomplete="off" dir="ltr" maxlength="40"
-                 title="يُولَّد تلقائيًا ويتسلسل من جديد حسب الإعدادات — تقدر تعدّله يدويًا">
-        </div>
         <div class="form-field" id="patientMatches">
           <label>{{ t('patient_name') }} *</label>
           <div style="display:flex; gap:6px;">
@@ -315,6 +310,11 @@
             <label>{{ t('address') }}</label>
             <input type="text" name="address" id="address_input">
           </div>
+        <div class="form-field nv-sample-field">
+          <label for="sample_no_input" title="يُولَّد تلقائيًا ويتسلسل حسب الإعدادات، وتقدر تعدّله">رقم العينة</label>
+          <input type="text" name="sample_no" id="sample_no_input" autocomplete="off" dir="ltr" maxlength="40"
+                 title="يُولَّد تلقائيًا ويتسلسل من جديد حسب الإعدادات — تقدر تعدّله يدويًا">
+        </div>
         </div>
       </div>
     </div>
@@ -2790,8 +2790,8 @@
   (function () {
     var form = document.getElementById('newVisitForm');
     if (!form) return;
-    var ORDER = ['sample_no_input', 'patient_name', 'gender_select', 'birth_year_input', 'age_input', 'age_unit_select', 'phone_input',
-      'email_input', 'address_input', 'referral_lab_name', 'doctor_name', 'examining_doctor', 'home_visit_select',
+    var ORDER = ['patient_name', 'gender_select', 'birth_year_input', 'age_input', 'age_unit_select', 'phone_input',
+      'email_input', 'address_input', 'sample_no_input', 'referral_lab_name', 'doctor_name', 'examining_doctor', 'home_visit_select',
       'home_visit_address_input', 'home_visit_fee_input', 'contact_method_select', 'totalAmountInput', 'paidAmountInput',
       'weight_input', 'height_input', 'symptoms_input', 'disease_input', 'therapy_input', 'fasting_select',
       'national_id_input', 'passport_number_input', 'travel_certificate_input', 'lab_card_number_input'];

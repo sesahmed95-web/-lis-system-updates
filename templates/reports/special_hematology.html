@@ -21,7 +21,7 @@
   {% set _v = (v|string|trim) if v is not none else '' %}
   <tr class="shx-row{{ ' x-empty' if not _v else '' }}">
     <td class="shx-l">{{ rich_note(order_test_id, 'lbl-' ~ (k|string|replace(' ','_')), (k|string) ~ ':', style='display:inline') }}</td>
-    <td class="shx-v"><span class="shx-val">{{ rich_note(order_test_id, k, _v) }}</span>{% set _u = ((units.get(k) if units else '') or '')|string|trim %}{% if _u and _u != '-' and _v %} <span class="shx-u">{{ _u }}</span>{% endif %}</td>
+    <td class="shx-v"><span class="shx-val">{{ rich_note(order_test_id, k, _v) }}</span>{% set _u = ((units.get(k) if units else '') or '')|string|trim %}{% if _u and _u != '-' and _v %} <span class="shx-u">{{ _u }}{% if rng_show is defined and rng_show and rng_show.get(k) %} ({{ rng_show.get(k) }}){% endif %}</span>{% endif %}</td>
   </tr>
   {% endif %}{% endfor %}
 </table>
