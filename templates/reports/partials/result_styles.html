@@ -296,7 +296,7 @@
     {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
     {% if row.result not in (none, '') or row.show_blank %}
     <tr class="rs-a-main"{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
-      <td class="rs-a-first" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</td>
+      <td class="rs-a-first" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</td>
       {% for e in ex.test %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
       <td class="rs-a-res">{{ cur_val(row, auto_color) }}{% if row.value2 not in (none, '') %}<span class="rs-a-sec">{{ row.value2 }}</span>{% endif %}{% if row.control %}<span class="rs-a-sec">{{ L.control }}: {{ row.control }}</span>{% endif %}</td>
       {% for e in ex.result %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
@@ -347,7 +347,7 @@
   {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
   <div class="rs-bg-block"{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
     <div class="rs-bg-row" style="{{ gt }}">
-      <div class="rs-bg-name" style="{% if row.color %}color:{{ row.color }};{% endif %}font-size:min(var(--rs-name-size), calc(52cqw / {{ (([row.name|string|length, 14]|max) * 0.56)|round(2) }}));">{{ row.name }}</div>
+      <div class="rs-bg-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}font-size:min(var(--rs-name-size), calc(52cqw / {{ (([row.name|string|length, 14]|max) * 0.56)|round(2) }}));">{{ row.name }}</div>
       {% for e in ex.test %}<div class="rs-bg-extra">{{ (row.extras or {}).get(e.id, '') }}</div>{% endfor %}
       <div class="rs-bg-val rs-cur">
         {% if row.result not in (none, '') %}<div>{{ cur_val(row, auto_color) }}</div>{% else %}<div></div>{% endif %}
@@ -467,7 +467,7 @@
     {% if row.result not in (none, '') or row.show_blank %}
     <tr{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
       <td class="rs-r3-first">
-        <div class="rs-r3-name" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</div>
+        <div class="rs-r3-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</div>
         {% for t in row.range_tiers or [] %}<div class="rs-r3-sub">{{ (t.label ~ ' ') if t.label else '' }}{{ t.value }}{% if row.unit %} {{ row.unit }}{% endif %}</div>{% endfor %}
         {% if row.range2 %}<div class="rs-r3-sub">{{ row.range2 }}{% if row.unit2 %} {{ row.unit2 }}{% endif %}</div>{% endif %}
         {% for e in ex.name %}{% set tv = (row.extras or {}).get(e.id, '') %}{% if tv %}<div class="rs-r3-sub"><b>{{ e.title }}:</b> {{ tv }}</div>{% endif %}{% endfor %}
@@ -495,7 +495,7 @@
   {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
   <div class="rs-bc-block"{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
     <div class="rs-bc-top">
-      <div class="rs-bc-name" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</div>
+      <div class="rs-bc-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</div>
       {% if ex.name %}<div class="rs-bc-extra">{% for e in ex.name %}{% set tv = (row.extras or {}).get(e.id, '') %}{% if tv %}<span style="margin-inline-start:10px;"><b>{{ e.title }}:</b> {{ tv }}</span>{% endif %}{% endfor %}</div>{% endif %}
       {% if row.result not in (none, '') %}
       <div class="rs-bc-vals">

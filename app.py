@@ -3200,11 +3200,11 @@ def lis_selfcheck():
     """v306: فحص ذاتي يُفتح على جهاز العميل (http://127.0.0.1:9090/lis-selfcheck): يبيّن أي ملفات/ميزات ناقصة بعد التحديث التلقائي."""
     import hashlib
     base = os.path.dirname(os.path.abspath(__file__))
-    files = ["app.py", "lis_groups.py", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
+    files = ["app.py", "lis_groups.py", "lab_resfmt.py", "static/js/resfmt_apply.js", "static/js/resfmt_bar.js", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
              "templates/front_desk/new_visit.html", "templates/front_desk/visit_results_entry.html",
-             "templates/reports/base_report.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
+             "templates/reports/base_report.html", "templates/reports/partials/hdr_fit.html", "templates/reports/electrophoresis.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
              "templates/reports/bm_biopsy.html", "templates/reports/fluid_exam_v2.html", "templates/reports/special_hematology.html",
-             "templates/reports/partials/fmt_style.html", "templates/reports/partials/word_mode.html", "static/js/test_groups.js"]
+             "templates/reports/partials/fmt_style.html", "templates/reports/partials/word_mode.html", "static/js/test_groups.js", "whatsapp_bridge.py"]
     out = {}
     for f in files:
         fp = os.path.join(base, f)
@@ -3214,11 +3214,17 @@ def lis_selfcheck():
             out[f] = {"size": len(data), "md5": hashlib.md5(data).hexdigest()[:8]}
         else:
             out[f] = "MISSING"
-    markers = {"templates/front_desk/new_visit.html": ["nvMoveGrpRow", "test_groups.js مضمّن", "nv-row-name"],
-               "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292"],
+    markers = {"app.py": ["ensure_v309_coag_redirect", "_v309_wa_digits", "_v309_ascii_digits"],
+               "whatsapp_bridge.py": ["v309"],
+               "templates/front_desk/new_visit.html": ["nvMoveGrpRow", "test_groups.js مضمّن", "nv-row-name"],
+               "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292", "v308 resfmt_bar"],
                "templates/reports/fluid_exam_v2.html": ["data-nw", "no-align"],
                "templates/reports/blood_film.html": ["rng-x"],
-               "templates/reports/base_report.html": ["v292"]}
+               "templates/reports/partials/fmt_style.html": ["v308 resfmt_apply"],
+               "templates/reports/base_report.html": ["v292", "hdr_fit.html"],
+               "templates/reports/partials/hdr_fit.html": ["v310 hdr_fit"],
+               "templates/reports/electrophoresis.html": ["v310"],
+               "lab_resfmt.py": ["v310"]}
     mk = {}
     for f, keys in markers.items():
         try:
@@ -3229,16 +3235,16 @@ def lis_selfcheck():
             mk[f] = "MISSING"
     rules = {r.rule for r in app.url_map.iter_rules()}
     need = ["/api/test-groups", "/api/order-tests/<int:order_test_id>/param-edit", "/api/order-tests/<int:order_test_id>/rich",
-            "/api/word-edits", "/api/report-tweaks", "/api/fluid-specimens", "/api/tests/<int:test_id>/move", "/api/report-edit/<int:order_test_id>"]
+            "/api/word-edits", "/api/report-tweaks", "/api/fluid-specimens", "/api/tests/<int:test_id>/move", "/api/report-edit/<int:order_test_id>", "/api/result-fmt/<int:visit_id>"]
     routes = {n: (n in rules) for n in need}
-    return jsonify(version="v307", files=out, markers=mk, routes=routes, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v310", files=out, markers=mk, routes=routes, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v307", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v310", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -3309,7 +3315,7 @@ def new_visit():
         gender = request.form.get("gender", "")
         age = request.form.get("age") or None
         age_unit = request.form.get("age_unit") or "Years"
-        phone = request.form.get("phone", "")
+        phone = _v309_ascii_digits(request.form.get("phone", ""))   # v309: أرقام عربية → إنجليزية
         email = request.form.get("email", "").strip()
         address = request.form.get("address", "")
         national_id = request.form.get("national_id", "").strip()
@@ -3376,6 +3382,10 @@ def new_visit():
             ).fetchone()
             if existing:
                 patient_id = existing["id"]
+                # v309: الرقم المكتوب بالزيارة الجديدة كان يُهمَل لو اختار الموظف مريضاً موجوداً → ما ينفع إرسال واتساب. نحفظه ببطاقته.
+                _ph309 = (phone or "").strip()
+                if _ph309:
+                    db.execute("UPDATE patients SET phone=? WHERE id=? AND COALESCE(phone,'')<>?", (_ph309, patient_id, _ph309))
 
         if patient_id is None:
             name_en = (request.form.get("patient_name_en") or "").strip() or transliterate_arabic_name(name)
@@ -4394,7 +4404,7 @@ def patient_new():
             "branch_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (_pn_name, _pn_name_en, request.form.get("gender"),
              request.form.get("age") or None, request.form.get("age_unit") or "Years",
-             request.form.get("phone"), request.form.get("email"),
+             _v309_ascii_digits(request.form.get("phone")), request.form.get("email"),
              request.form.get("address"), request.form.get("national_id"),
              request.form.get("passport_number"), request.form.get("lab_card_number"),
              request.form.get("contact_method", "None"), request.form.get("title", "Mr."),
@@ -4439,7 +4449,7 @@ def patient_edit(patient_id):
             "travel_certificate_number=? WHERE id=?",
             (_pe_name, _pe_name_en, request.form.get("gender"),
              request.form.get("age") or None, request.form.get("age_unit") or "Years",
-             request.form.get("phone"), request.form.get("email"),
+             _v309_ascii_digits(request.form.get("phone")), request.form.get("email"),
              request.form.get("address"), request.form.get("national_id"),
              request.form.get("passport_number"), request.form.get("lab_card_number"),
              request.form.get("contact_method", "None"), request.form.get("title", "Mr."),
@@ -5895,7 +5905,7 @@ def doctors_list():
             "INSERT INTO doctors (full_name, specialty, phone, email, commission_percent) "
             "VALUES (?, ?, ?, ?, ?)",
             (request.form.get("full_name", "").strip(), request.form.get("specialty"),
-             request.form.get("phone"), request.form.get("email"),
+             _v309_ascii_digits(request.form.get("phone")), request.form.get("email"),
              float(request.form.get("commission_percent") or 0)),
         )
         db.commit()
@@ -6420,7 +6430,7 @@ def visit_edit(visit_id):
             "national_id=?, passport_number=?, travel_certificate_number=?, lab_card_number=? WHERE id=?",
             (_ve_name, _ve_name_en, request.form.get("gender"),
              request.form.get("age") or None, request.form.get("age_unit") or "Years",
-             request.form.get("phone"), request.form.get("title", "Mr."), request.form.get("email", "").strip(),
+             _v309_ascii_digits(request.form.get("phone")), request.form.get("title", "Mr."), request.form.get("email", "").strip(),
              request.form.get("national_id", "").strip(), request.form.get("passport_number", "").strip(),
              request.form.get("travel_certificate_number", "").strip(), request.form.get("lab_card_number", "").strip(),
              visit["patient_id"]),
@@ -10976,6 +10986,8 @@ def _v133_ensure_default_param(db, ot):
             return False
         if db.execute("SELECT 1 FROM test_parameters WHERE test_definition_id=? LIMIT 1", (td["id"],)).fetchone():
             return False
+        if str(td["code"] or "").upper() in _V309_COAG_MAP and _v309_coag_id(db):
+            return False   # v309: PT,INR/INR/aPTT… تتحوّل للتخثر الحقيقي، لا نسوّي لها باراميتر وهمي
         try:
             db.execute("INSERT INTO test_parameters (test_definition_id, name, unit, result_type, sort_order) VALUES (?, ?, '', 'Numeric', 1)",
                        (td["id"], td["name"]))
@@ -11677,7 +11689,7 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
             "control": None,
             "history": _hist, "extras": _extras, "note": _note, "note_key": _nkey,
             "range2": range2_display,
-            "name": display_name,
+            "name": display_name, "param_name": p["name"],
             "result": value,
             "unit": (_ovu_panel[p["id"]] if p["id"] in _ovu_panel else p["unit"]) or "",
             "range_display": range_display,
@@ -11978,7 +11990,7 @@ def _print_combined_panel_core(visit_id):
                 _short_test_name(td_row["name"], _td_short_name(db, test_def_id)) if _names_mode("reports") == "short" else td_row["name"])
             _ex, _note, _nkey = _row_extras_and_note(row_ctx, test_def_id, p["name"])
             prev_rows.append({
-                "name": pname, "result": None, "unit": p["unit"] or "", "range_display": "",
+                "param_name": p["name"], "name": pname, "result": None, "unit": p["unit"] or "", "range_display": "",
                 "range_tiers": [], "flag": None, "value2": None,
                 "unit2": p["unit2"] if p["unit2"] else None, "range2_display": None, "range2": None,
                 "color": None,
@@ -14509,16 +14521,9 @@ def _open_whatsapp_with_pdf(phone, pdf_path, country_code):
     بنفسه بضغطة وحدة، بدل الاعتماد على أتمتة Selenium الهشة (اللي كانت
     تحتاج Chrome منفصل، وتسبب أقفال ملفات، وتوقف البرنامج بالكامل).
     يرجّع (opened_whatsapp: bool, opened_folder: bool)."""
-    import re as _re
-    digits = _re.sub(r"\D", "", phone or "")
+    digits = _v309_wa_digits(phone, country_code)   # v309: أرقام عربية، +9640…، 00…
     if not digits:
         return False, False
-    if digits.startswith("00"):
-        digits = digits[2:]
-    elif digits.startswith("0"):
-        digits = country_code + digits[1:]
-    elif not digits.startswith(country_code):
-        digits = country_code + digits
 
     opened_wa = False
     try:
@@ -15047,15 +15052,8 @@ def _whatsapp_generate_and_queue_multi(db, visit_row, patient_id, patient_name, 
     # تحديد ملف معيّن — عكس _open_whatsapp_with_pdf المفرد اللي يحدد ملف
     # واحد بعينه) حتى يقدر المستخدم يحدد كل الملفات المولَّدة الجديدة
     # مرة وحدة ويسحبها سوا.
-    import re as _re
-    digits = _re.sub(r"\D", "", phone or "")
     country_code = get_setting(db, "whatsapp_country_code", "964")
-    if digits.startswith("00"):
-        digits = digits[2:]
-    elif digits.startswith("0"):
-        digits = country_code + digits[1:]
-    elif digits and not digits.startswith(country_code):
-        digits = country_code + digits
+    digits = _v309_wa_digits(phone, country_code)   # v309
 
     opened_wa = False
     if digits:
@@ -26103,6 +26101,12 @@ try:
 except Exception as _fmt_e:
     print("lab_fmt not loaded:", _fmt_e)
 
+try:  # v308: تنسيق النتائج لكل زيارة
+    import lab_resfmt
+    lab_resfmt.register(app, get_db=get_db, login_required=login_required)
+except Exception as _rf_e:
+    print("lab_resfmt not loaded:", _rf_e)
+
 
 # =====================================================================================
 # v93 — (1) زر رجوع موحّد بكل صفحة + بطاقة المريض داخل البرنامج فقط (مع زرّي الرجوع)
@@ -27586,6 +27590,113 @@ def v221_abbr_page():
     return Response(_V221_PAGE, mimetype="text/html")
 
 
+# ====================== v309: (1) PT,INR صف واحد  (2) رقم الهاتف/واتساب ======================
+# (1) lis_groups ينشئ تحاليل فارغة (G_PT, G_PTINR, G_INR, G_APTT…) فإذا اختارها الموظف يسوّي البرنامج لها باراميتر واحد باسم التحليل
+#     فيطلع بالتقرير صف "PT,INR" بدون Control ولا INR. الحل: trigger يحوّل أي طلب جديد لها إلى تحليل التخثر الحقيقي مع
+#     بارامترات (PT, PT Control, INR) المختارة، + ترحيل الطلبات القديمة مع نقل نتيجتها لباراميتر PT الصحيح.
+_V309_COAG_MAP = {"G_PT": "pt,pt control,inr", "G_PTINR": "pt,pt control,inr", "G_INR": "pt,pt control,inr",
+                  "G_APTT": "ptt,ptt control", "G_FIB": "plasma fibrinogen con", "G_DDIMER": "d. dimer", "G_BT": "bleeding time"}
+_V309_COAG_TARGET = {"G_PT": "pt", "G_PTINR": "pt", "G_INR": "inr", "G_APTT": "ptt", "G_FIB": "plasma fibrinogen con",
+                     "G_DDIMER": "d. dimer", "G_BT": "bleeding time"}
+
+
+def _v309_coag_id(db):
+    r = db.execute("SELECT test_definition_id i FROM test_parameters WHERE lower(name)='pt control' ORDER BY id LIMIT 1").fetchone()
+    return r["i"] if r else None
+
+
+def _v309_trigger_sql():
+    whens = " ".join("WHEN '%s' THEN '%s'" % (k, v) for k, v in _V309_COAG_MAP.items())
+    codes = ",".join("'%s'" % k for k in _V309_COAG_MAP)
+    coag = "(SELECT test_definition_id FROM test_parameters WHERE lower(name)='pt control' ORDER BY id LIMIT 1)"
+    sel = ("(SELECT group_concat(tp.id) FROM test_parameters tp WHERE tp.test_definition_id=%s AND instr(',' || "
+           "(CASE (SELECT code FROM test_definitions WHERE id=NEW.test_definition_id) %s END) || ',', ',' || lower(tp.name) || ',')>0)" % (coag, whens))
+    return ("CREATE TRIGGER trg_v309_coag_redirect AFTER INSERT ON order_tests "
+            "WHEN (SELECT code FROM test_definitions WHERE id=NEW.test_definition_id) IN (%s) AND %s IS NOT NULL AND %s IS NOT NULL "
+            "BEGIN UPDATE order_tests SET selected_param_ids=%s, test_definition_id=%s WHERE id=NEW.id; END" % (codes, coag, sel, sel, coag))
+
+
+def _v309_migrate_coag_orders(db):
+    """يرحّل الطلبات القديمة (التحليل الفارغ + باراميتره الوهمي) للتخثر الحقيقي. آمن ويتكرر بدون ضرر. يرجّع عدد الطلبات."""
+    cid = _v309_coag_id(db)
+    if not cid:
+        return 0
+    codes = ",".join("'%s'" % k for k in _V309_COAG_MAP)
+    rows = db.execute("SELECT ot.id ot, td.code code FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id "
+                      "WHERE td.code IN (%s) AND td.id<>?" % codes, (cid,)).fetchall()
+    if not rows:
+        return 0
+    try:
+        lab_integrity.auto_backup(DB_PATH, min_interval_h=0)
+    except Exception:
+        pass
+    pmap = {r["name"].lower(): r["id"] for r in db.execute("SELECT id, name FROM test_parameters WHERE test_definition_id=?", (cid,))}
+    done = 0
+    for r in rows:
+        names = _V309_COAG_MAP[r["code"]].split(",")
+        sel = [str(pmap[n]) for n in names if n in pmap]
+        if not sel:
+            continue
+        target = pmap.get(_V309_COAG_TARGET[r["code"]])
+        if target:
+            has = db.execute("SELECT 1 FROM results WHERE order_test_id=? AND test_parameter_id=?", (r["ot"], target)).fetchone()
+            if not has:
+                cur = db.execute("SELECT id FROM results WHERE order_test_id=? ORDER BY id LIMIT 1", (r["ot"],)).fetchone()
+                if cur:
+                    db.execute("UPDATE results SET test_parameter_id=? WHERE id=?", (target, cur["id"]))
+        db.execute("UPDATE order_tests SET test_definition_id=?, selected_param_ids=? WHERE id=?", (cid, ",".join(sel), r["ot"]))
+        done += 1
+    db.commit()
+    return done
+
+
+def ensure_v309_coag_redirect():
+    try:
+        db = get_db()
+        if _v309_coag_id(db):
+            db.execute("DROP TRIGGER IF EXISTS trg_v309_coag_redirect")
+            db.execute(_v309_trigger_sql())
+            db.commit()
+            n = _v309_migrate_coag_orders(db)
+            if n:
+                print("v309: converted %d PT/INR placeholder orders to Coagulation" % n)
+        db.close()
+    except Exception as _e:
+        print("ensure_v309_coag_redirect:", _e)
+
+
+# (2) رقم الهاتف: أرقام عربية/فارسية → إنجليزية + تنظيف رقم واتساب
+def _v309_ascii_digits(s):
+    if s is None:
+        return None
+    import unicodedata
+    out = []
+    for ch in str(s):
+        if ch.isdigit() and not ("0" <= ch <= "9"):
+            try:
+                out.append(str(unicodedata.digit(ch)))
+                continue
+            except (TypeError, ValueError):
+                pass
+        out.append(ch)
+    return "".join(out).strip()
+
+
+def _v309_wa_digits(phone, country_code="964"):
+    d = re.sub(r"\D", "", _v309_ascii_digits(phone) or "")
+    cc = re.sub(r"\D", "", str(country_code or "964")) or "964"
+    if not d:
+        return ""
+    if d.startswith("00"):
+        d = d[2:]
+    if d.startswith(cc):
+        rest = d[len(cc):]
+        return cc + (rest[1:] if rest.startswith("0") else rest)
+    if d.startswith("0"):
+        return cc + d[1:]
+    return cc + d
+
+
 if __name__ == "__main__":
     _startup_mark("انتهى تحميل كل الوحدات، بدء init_db")
     try:
@@ -27597,6 +27708,7 @@ if __name__ == "__main__":
     ensure_bma_fields()
     ensure_v288d_tests()
     ensure_v289_fluid()
+    ensure_v309_coag_redirect()
     _startup_mark("انتهى init_db")
     # v108: وحدة NRBC تصير "/100 WBC" (مرة واحدة فقط؛ لا تكتب فوق وحدة عدّلها المشرف يدوياً بعد ذلك)
     try:

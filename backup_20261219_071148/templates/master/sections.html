@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block page_title %}🗂️ الأقسام{% endblock %}
+{% block content %}
+<div dir="rtl">
+<div class="card">
+  <h3>🗂️ أقسام التحاليل</h3>
+  <p class="muted">القسم الرئيسي (مثل «كيمياء») يضم أقسامًا فرعية (كيمياء حيوية، هرمونات، فيتامينات، دلائل ورمية). تظهر بصفحة الزيارة الجديدة كقوائم يفتحها السهم.
+  «اسم القسم بالتقارير» هو نفس حقل القسم (department) القديم: ما تكتبه هنا يظهر بمصمم التقارير وبعناوين اللوحة المجمّعة. اتركه فارغًا للقسم الرئيسي الذي يعمل كمجموعة فقط.</p>
+
+  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:12px 0">
+    <input type="hidden" name="action" value="add">
+    <div><label>اسم القسم</label><br><input name="name" required placeholder="مثال: Tumor markers"></div>
+    <div><label>يتبع قسم رئيسي</label><br>
+      <select name="parent_id"><option value="">— قسم رئيسي —</option>
+      {% for s in secs %}<option value="{{ s['id'] }}">{{ s['name'] }}</option>{% endfor %}</select></div>
+    <div><label>اسم القسم بالتقارير</label><br><input name="dept_name" placeholder="افتراضيًا نفس الاسم"></div>
+    <button class="btn" type="submit">+ إضافة قسم</button>
+  </form>
+
+  <table style="width:100%">
+    <thead><tr><th>الاسم</th><th>يتبع</th><th>اسم القسم بالتقارير</th><th>الترتيب</th><th>عدد التحاليل</th><th></th></tr></thead>
+    <tbody>
+    {% for s in secs %}
+    <tr>
+      <td><input form="upd{{ s['id'] }}" name="name" value="{{ s['name'] }}" style="width:150px"></td>
+      <td><select form="upd{{ s['id'] }}" name="parent_id"><option value="">—</option>
+        {% for p in secs if p['id'] != s['id'] %}<option value="{{ p['id'] }}" {{ 'selected' if p['id'] == s['parent_id'] else '' }}>{{ p['name'] }}</option>{% endfor %}</select></td>
+      <td><input form="upd{{ s['id'] }}" name="dept_name" value="{{ s['dept_name'] or '' }}" style="width:150px"></td>
+      <td><input form="upd{{ s['id'] }}" name="sort_order" type="number" value="{{ s['sort_order'] or 0 }}" style="width:70px"></td>
+      <td>{{ counts.get(s['id'], 0) }}</td>
+      <td style="white-space:nowrap">
+        <form id="upd{{ s['id'] }}" method="post" style="display:inline"><input type="hidden" name="action" value="update"><input type="hidden" name="id" value="{{ s['id'] }}">
+          <button class="btn small" type="submit">حفظ</button></form>
+        <form method="post" style="display:inline" onsubmit="return confirm('حذف القسم؟')">
+          <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ s['id'] }}">
+          <button class="btn small secondary" type="submit">حذف</button></form></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h3>↔️ نقل تحاليل إلى قسم</h3>
+  <form method="post">
+    <input type="hidden" name="action" value="move_tests">
+    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px">
+      <div><label>القسم الهدف</label><br><select name="section_id" required>
+        {% for s in secs %}<option value="{{ s['id'] }}">{{ s['name'] }}</option>{% endfor %}</select></div>
+      <div><label>بحث</label><br><input id="mvFilter" placeholder="رمز أو اسم…" autocomplete="off"></div>
+      <button class="btn" type="submit">نقل المحدد</button>
+    </div>
+    <div id="mvList" style="columns:3 220px;max-height:340px;overflow:auto;border:1px solid var(--border,#ddd);padding:8px;border-radius:8px">
+      {% for t in tests %}
+      <label class="mv-item" style="display:block;font-size:13px"><input type="checkbox" name="test_ids" value="{{ t['id'] }}">
+        <b dir="ltr">{{ t['code'] }}</b> {{ t['name'] }} <span class="muted">({{ t['section_name'] or t['department'] or '—' }})</span></label>
+      {% endfor %}
+    </div>
+  </form>
+</div>
+
+<div class="card" id="namesCard">
+  <h3>🏷️ أسماء الفحوصات واختصاراتها (مجمّعة حسب القسم)</h3>
+  <p class="muted">عدّلي اسم الفحص أو اختصاره مباشرة — يُحفظ تلقائيًا (✓). Enter ينقلك للحقل التالي. «➕ فحص» يضيف فحصًا جديدًا داخل القسم، و«🙈 إخفاء» يخفي القسم وفحوصاته من قائمة الطلبات (لا يُحذف شيء من الزيارات السابقة). الاختصار يُستخدم بملصق الباركود.</p>
+  <input id="nmFilter" placeholder="🔎 بحث باسم أو رمز أو اختصار…" autocomplete="off" style="margin-bottom:8px;max-width:340px;">
+  {% set ns = namespace(cur='', open=false) %}
+  {% for t in tests %}
+    {% set sn = t['section_name'] or '— بلا قسم —' %}
+    {% if sn != ns.cur %}
+      {% if ns.open %}</tbody></table></div>{% endif %}
+      {% set ns.cur = sn %}{% set ns.open = true %}
+      <div class="nm-group" style="margin-top:12px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+          <h4 style="margin:0;">{{ sn }}</h4>
+          {% if t['section_id'] %}
+          <button type="button" class="btn small secondary" data-nm-add="{{ t['section_id'] }}" data-nm-sec="{{ sn }}">➕ فحص</button>
+          <button type="button" class="btn small secondary" data-nm-hide="{{ t['section_id'] }}" data-nm-sec="{{ sn }}">🙈 إخفاء</button>
+          {% endif %}
+        </div>
+        <table style="width:100%"><thead><tr><th style="width:90px">الرمز</th><th>اسم الفحص</th><th style="width:170px">الاختصار</th></tr></thead><tbody>
+    {% endif %}
+    <tr class="nm-row">
+      <td dir="ltr"><b>{{ t['code'] }}</b></td>
+      <td><div style="display:flex;align-items:center;gap:6px"><input class="nm-in" data-id="{{ t['id'] }}" data-f="name" value="{{ t['name'] }}" style="width:100%;max-width:340px"><span class="nm-st" style="visibility:hidden;font-size:12px">✓</span></div></td>
+      <td><div style="display:flex;align-items:center;gap:6px"><input class="nm-in" data-id="{{ t['id'] }}" data-f="short_name" value="{{ t['short_name'] or '' }}" placeholder="—" dir="ltr" style="width:130px"><span class="nm-st" style="visibility:hidden;font-size:12px">✓</span></div></td>
+    </tr>
+  {% endfor %}
+  {% if ns.open %}</tbody></table></div>{% endif %}
+</div>
+<script>
+(function () {
+  function flash(st, ok) { st.style.visibility = 'visible'; st.style.color = ok ? '#2e7d32' : '#c62828'; st.textContent = ok ? '✓' : '✕'; setTimeout(function () { st.style.visibility = 'hidden'; }, 1500); }
+  document.querySelectorAll('.nm-in').forEach(function (inp) {
+    var timer = null, last = inp.value;
+    function save() {
+      if (inp.value === last) return;
+      var st = inp.parentNode.querySelector('.nm-st');
+      fetch('/master/test-catalog/' + inp.dataset.id + '/field', { method: 'POST', body: new URLSearchParams({ field: inp.dataset.f, value: inp.value }) })
+        .then(function (r) { return r.json(); }).then(function (d) {
+          flash(st, d.ok); if (d.ok) last = inp.value; else { if (d.error) alert(d.error); inp.value = last; }
+        }).catch(function () { flash(st, false); });
+    }
+    inp.addEventListener('change', save);
+    inp.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(save, 700); });
+  });
+  var f = document.getElementById('nmFilter');
+  f.addEventListener('input', function () {
+    var q = f.value.toLowerCase().trim();
+    document.querySelectorAll('#namesCard .nm-row').forEach(function (r) {
+      var txt = r.textContent + ' ' + Array.prototype.map.call(r.querySelectorAll('input'), function (i) { return i.value; }).join(' ');
+      r.style.display = (!q || txt.toLowerCase().indexOf(q) !== -1) ? '' : 'none';
+    });
+  });
+  function api(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(function (r) { return r.json(); });
+  }
+  document.getElementById('namesCard').addEventListener('click', function (e) {
+    var a = e.target.closest('[data-nm-add]'), h = e.target.closest('[data-nm-hide]');
+    if (a) {
+      var n = prompt('اسم الفحص الجديد داخل «' + a.dataset.nmSec + '»:'); if (!n || !n.trim()) return;
+      api('/api/sections/' + a.dataset.nmAdd + '/add-test', { name: n.trim() }).then(function (d) { if (d.ok) location.reload(); else alert(d.error || 'تعذّرت الإضافة'); });
+    } else if (h) {
+      if (!confirm('إخفاء القسم «' + h.dataset.nmSec + '» وكل فحوصاته من قائمة الطلبات؟ (لا يُحذف شيء من الزيارات السابقة)')) return;
+      api('/api/sections/' + h.dataset.nmHide + '/hide').then(function (d) { if (d.ok) location.reload(); else alert(d.error || 'تعذّر الإخفاء'); });
+    }
+  });
+})();
+</script>
+
+<div class="card">
+  <h3>⌨️ رموز بديلة وشرط الارتباط</h3>
+  <p class="muted">«رموز بديلة»: أسماء تُفهم عند كتابة التحاليل بصفحة الزيارة (مفصولة بفاصلة). «يحتاج»: تحليل يُضاف تلقائيًا معه (مثال: BF يحتاج CBC؛ والعكس غير مطلوب).</p>
+  <form method="post">
+    <input type="hidden" name="action" value="save_tests_meta">
+    <input id="metaFilter" placeholder="بحث…" autocomplete="off" style="margin-bottom:8px">
+    <table style="width:100%">
+      <thead><tr><th>الرمز</th><th>التحليل</th><th>رموز بديلة</th><th>يحتاج (أكواد)</th></tr></thead>
+      <tbody>
+      {% for t in tests %}
+      <tr class="meta-row"><td dir="ltr"><b>{{ t['code'] }}</b></td><td>{{ t['name'] }}</td>
+        <td><input name="aliases_{{ t['id'] }}" value="{{ t['aliases'] or '' }}" dir="ltr" style="width:220px"></td>
+        <td><input name="requires_{{ t['id'] }}" value="{{ t['requires_codes'] or '' }}" dir="ltr" style="width:120px" placeholder="CBC"></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button class="btn" type="submit" style="margin-top:10px">حفظ الكل</button>
+  </form>
+</div>
+</div>
+<script>
+(function(){
+  function f(inp, sel){ inp.addEventListener('input', function(){ var q=inp.value.toLowerCase().trim();
+    document.querySelectorAll(sel).forEach(function(el){ el.style.display = (!q || el.textContent.toLowerCase().indexOf(q)!==-1) ? '' : 'none'; }); }); }
+  f(document.getElementById('mvFilter'), '.mv-item');
+  var m=document.getElementById('metaFilter'); m.addEventListener('input', function(){ var q=m.value.toLowerCase().trim();
+    document.querySelectorAll('.meta-row').forEach(function(r){ r.style.display=(!q||r.textContent.toLowerCase().indexOf(q)!==-1)?'':'none'; }); });
+})();
+</script>
+{% include "_enter_nav.html" ignore missing %}
+{% endblock %}

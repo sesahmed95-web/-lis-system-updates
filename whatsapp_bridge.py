@@ -129,9 +129,14 @@ def normalize_phone(phone: str, default_country_code: str = "964") -> str:
     """يحوّل رقم الهاتف المحلي (07XXXXXXXXX) لصيغة دولية بدون + أو أصفار
     بادئة، متل ما يطلبها رابط wa.me. default_country_code = العراق افتراضيًا،
     يُغيّر من ملف الإعدادات إذا المختبر ببلد ثاني."""
-    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    # v309: أرقام عربية/فارسية (٠٧٧٠…) تتحوّل لإنجليزية، و+9640770… تفقد الصفر الزائد
+    import unicodedata
+    digits = "".join(str(unicodedata.digit(ch, ch)) if ch.isdigit() else "" for ch in (phone or ""))
     if digits.startswith("00"):
         digits = digits[2:]
+    if digits.startswith(default_country_code):
+        rest = digits[len(default_country_code):]
+        return default_country_code + (rest[1:] if rest.startswith("0") else rest)
     if digits.startswith("0"):
         digits = default_country_code + digits[1:]
     if not digits.startswith(default_country_code) and len(digits) <= 11:

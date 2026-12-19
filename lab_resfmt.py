@@ -1,0 +1,95 @@
+# -*- coding: utf-8 -*-
+"""v308: تنسيق نتيجة (غامق/ناعم/خط تحت/محاذاة/؟ !/حجم/خط/لون) لكل زيارة ولكل حقل — جدول result_fmt جديد، لا يمس أي جدول قديم."""
+import json, re
+from flask import request, jsonify
+from markupsafe import Markup
+
+FONTS = ["Arial", "Times New Roman", "Tahoma", "Segoe UI", "Calibri", "Verdana", "Georgia", "Courier New"]
+_KEY = re.compile(r"^[\w .,'()/+\-%\u0600-\u06FF]{1,60}$")
+
+
+def clean_entry(d):
+    out = {}
+    if not isinstance(d, dict):
+        return out
+    for k in ("bold", "narrow", "under"):
+        if d.get(k) in (1, True, "1"):
+            out[k] = 1
+    if d.get("align") in ("left", "center", "right"):
+        out["align"] = d["align"]
+    if d.get("mark") in ("?", "!"):
+        out["mark"] = d["mark"]
+    try:
+        sz = int(float(d.get("size")))
+        if 8 <= sz <= 40:
+            out["size"] = sz
+    except (TypeError, ValueError):
+        pass
+    if d.get("family") in FONTS:
+        out["family"] = d["family"]
+    if isinstance(d.get("color"), str) and re.match(r"^#[0-9a-fA-F]{6}$", d["color"]):
+        out["color"] = d["color"].lower()
+    return out
+
+
+def register(app, get_db, login_required):
+    def ensure(db):
+        db.execute("CREATE TABLE IF NOT EXISTS result_fmt (visit_id INTEGER NOT NULL, fkey TEXT NOT NULL, fmt TEXT NOT NULL, PRIMARY KEY (visit_id, fkey))")
+
+    def load(visit_id):
+        db = get_db()
+        try:
+            ensure(db)
+            return {r["fkey"]: json.loads(r["fmt"]) for r in db.execute("SELECT fkey, fmt FROM result_fmt WHERE visit_id=?", (visit_id,))}
+        except Exception:
+            return {}
+        finally:
+            try: db.close()
+            except Exception: pass
+
+    def current_visit():
+        va = (request.view_args or {}) if request else {}
+        if va.get("visit_id"):
+            return int(va["visit_id"])
+        if va.get("order_test_id"):
+            db = get_db()
+            try:
+                # v310: رقم الزيارة الحقيقي (orders.visit_id) وليس رقم الطلب order_id — ممكن يختلفون عند العميل
+                r = db.execute("SELECT o.visit_id AS vid FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE ot.id=?", (va["order_test_id"],)).fetchone()
+                return int(r["vid"]) if r and r["vid"] else 0
+            except Exception:
+                return 0
+            finally:
+                try: db.close()
+                except Exception: pass
+        return 0
+
+    def payload():
+        try:
+            v = current_visit()
+            return Markup("<script>window.__RESFMT=%s;</script>" % json.dumps(load(v) if v else {}, ensure_ascii=False).replace("</", "<\\/"))
+        except Exception:
+            return Markup("")
+    app.jinja_env.globals["resfmt_payload"] = payload
+
+    @app.route("/api/result-fmt/<int:visit_id>", methods=["GET", "POST"], endpoint="lab_resfmt_api")
+    @login_required
+    def api(visit_id):
+        if request.method == "GET":
+            return jsonify(ok=True, fmt=load(visit_id))
+        d = request.get_json(silent=True) or {}
+        key = str(d.get("key") or "").strip().lower()
+        if not _KEY.match(key):
+            return jsonify(ok=False, error="مفتاح غير صالح"), 400
+        e = clean_entry(d.get("fmt"))
+        db = get_db()
+        try:
+            ensure(db)
+            if e:
+                db.execute("INSERT OR REPLACE INTO result_fmt (visit_id, fkey, fmt) VALUES (?,?,?)", (visit_id, key, json.dumps(e)))
+            else:
+                db.execute("DELETE FROM result_fmt WHERE visit_id=? AND fkey=?", (visit_id, key))
+            db.commit()
+        finally:
+            db.close()
+        return jsonify(ok=True, fmt=load(visit_id))

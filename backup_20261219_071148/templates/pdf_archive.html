@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block page_title %}🗄️ أرشيف PDF{% endblock %}
+{% block content %}
+<style>
+  .ar-w{overflow-x:auto}
+  .ar-t{width:100%;min-width:820px;border-collapse:collapse;table-layout:fixed;background:#fff}
+  .ar-t th{background:#205072;color:#fff;padding:9px 10px;text-align:right;font-size:13px}
+  .ar-t td{text-align:right;padding:8px 10px;border-bottom:1px solid #E2E8F0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ar-t tr:hover td{background:#F8FAFC}
+  .ar-t td.act{overflow:visible;text-overflow:clip}
+  .ar-t td.nm{white-space:normal;word-break:break-word;overflow:visible}
+  .ar-b{margin-inline-start:2px}
+  .ar-b{border:0;border-radius:7px;padding:5px 9px;font:700 12.5px Tahoma;cursor:pointer;color:#fff;text-decoration:none;display:inline-block}
+  .ar-b.v{background:#205072}.ar-b.d{background:#15803D}.ar-b.x{background:#B91C1C}
+  #arOv{position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.6);display:none;flex-direction:column;padding:14px}
+  #arOv .bar{display:flex;gap:8px;align-items:center;background:#fff;border-radius:10px 10px 0 0;padding:8px 12px}
+  #arOv .bar b{flex:1}#arOv iframe{flex:1;border:0;background:#fff;border-radius:0 0 10px 10px}
+  #arDel{position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.6);display:none;align-items:center;justify-content:center}
+  #arDel .bx{background:#fff;border-radius:12px;padding:16px 18px;width:340px}
+  #arDel input{width:100%;padding:8px;margin:5px 0 9px;border:1px solid #CBD5E1;border-radius:7px}
+</style>
+<div style="max-width:1200px;">
+  <div style="background:#fff;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+    <div style="font-weight:700;margin-bottom:6px;">📁 مكان حفظ ملفات الـPDF بهذا الجهاز</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <input id="arDir" type="text" dir="ltr" value="{{ archive_dir or '' }}" placeholder="مثال: D:\نتائج المرضى" style="flex:1;min-width:260px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;">
+      <button type="button" class="ar-b v" onclick="arPick()">📂 اختيار مجلد…</button>
+      <label style="font-size:12.5px;"><input type="checkbox" id="arMove" checked> نقل الملفات الموجودة للمكان الجديد</label>
+      <button type="button" class="ar-b d" onclick="arSaveDir()">💾 حفظ المكان</button>
+    </div>
+    <div style="font-size:12px;color:#64748B;margin-top:5px;">كل ملف يُحفظ باسم: «اسم المريض - تاريخ السحب - الوقت.pdf». <span id="arDirMsg"></span></div>
+  </div>
+  <form method="get" style="display:flex; gap:10px; margin-bottom:16px;">
+    <input type="text" name="q" value="{{ q }}" placeholder="اسم المريض أو رقم التسجيل أو الهاتف..." autofocus
+           style="flex:1; padding:10px 12px; border:1px solid #E2E8F0; border-radius:8px; font-size:14px;">
+    <button class="btn" type="submit">🔍 بحث</button>
+  </form>
+
+  {% if rows %}
+  <div class="ar-w">
+  <table class="ar-t">
+    <colgroup><col style="width:80px"><col style="width:30%"><col style="width:17%"><col style="width:135px"><col style="width:285px"></colgroup>
+    <thead><tr><th>رقم التسجيل</th><th>اسم المريض</th><th>الطبيب المُرسِل</th><th>التاريخ والوقت</th><th>إجراءات</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row['registration_number'] }}</td>
+        <td class="nm" title="{{ row['full_name'] }}"><b>{{ row['full_name'] }}</b></td>
+        <td>{{ row['doctor_name'] or row['center_name'] or '—' }}</td>
+        <td dir="ltr" style="text-align:right">{{ (row['visit_at'] or row['updated_at'] or '')[:16].replace('T',' ') }}</td>
+        <td class="act">
+          <button type="button" class="ar-b v" data-n="{{ row['full_name']|e }}" onclick="arOpen({{ row['visit_id'] }}, this.dataset.n)">📄 عرض</button>
+          <a class="ar-b d" href="{{ url_for('pdf_archive_open', visit_id=row['visit_id']) }}?download=1" onclick="return arExt({{ row['visit_id'] }}, this.href);">⬇ تحميل PDF</a>
+          <button type="button" class="ar-b x" data-n="{{ row['full_name']|e }}" onclick="arDel({{ row['visit_id'] }}, this.dataset.n)">🗑 حذف</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p style="color:#64748B;">{% if q %}لا توجد نتائج مطابقة لـ "{{ q }}".{% else %}لا توجد زيارات مكتملة النتائج بعد.{% endif %}</p>
+  {% endif %}
+</div>
+
+<div id="arOv">
+  <div class="bar"><b id="arTitle"></b>
+    <button class="ar-b v" onclick="arPrint()">🖨 طباعة</button>
+    <a class="ar-b d" id="arDl" href="#" onclick="return arExt(_cur, this.href);">⬇ تحميل</a>
+    <button class="ar-b x" onclick="arClose()">✕ إغلاق</button></div>
+  <iframe id="arFrame" src="about:blank"></iframe>
+</div>
+<div id="arDel"><div class="bx">
+  <h3 style="margin:0 0 6px">🗑 حذف من الأرشيف</h3>
+  <div id="arDelName" style="color:#475569;margin-bottom:6px"></div>
+  <div style="font-size:12px;color:#B91C1C;margin-bottom:6px">يحتاج موافقة مسؤول/مشرف المختبر (حسابه وكلمة مروره).</div>
+  <input id="arU" placeholder="اسم مستخدم المسؤول (أو اتركه فارغًا لباسورد حماية المختبر)" autocomplete="off">
+  <input id="arP" type="password" placeholder="كلمة المرور" autocomplete="new-password">
+  <div id="arErr" style="color:#B91C1C;font-size:12px;min-height:16px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ar-b x" onclick="arDelGo()">حذف</button><button class="ar-b v" onclick="arDelClose()">إلغاء</button></div>
+</div></div>
+<script>
+  var OPEN = "{{ url_for('pdf_archive_open', visit_id=0) }}".replace(/0\/open$/, '');
+  var _del = 0, _cur = 0;
+  function arDownload(url){ var a=document.createElement('a'); a.href=url; a.download=''; document.body.appendChild(a); a.click(); a.remove(); }
+  function arToast(msg, bad){ var d=document.getElementById('arToast'); if(!d){ d=document.createElement('div'); d.id='arToast';
+      d.style.cssText='position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:100002;padding:10px 18px;border-radius:10px;color:#fff;font:700 14px Tahoma;box-shadow:0 6px 20px rgba(0,0,0,.3)'; document.body.appendChild(d); }
+    d.style.background = bad ? '#B91C1C' : '#14233a'; d.textContent = msg; d.style.display='block'; clearTimeout(d._t); d._t=setTimeout(function(){ d.style.display='none'; }, bad ? 9000 : 2500); }
+  function arExt(id, fallback, onFail){   // يفتح PDF ببرنامج الـPDF المنصّب بالحاسبة؛ لو ماكو (جهاز ثاني) يرجع للبديل بدون ما يترك صفحة البرنامج
+    if(!id) return false;
+    arToast('⏳ جاري فتح الملف...');
+    fetch(OPEN + id + '/open-external', {method:'POST', credentials:'same-origin'}).then(function(r){
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function(d){
+      if(d.ok) return;
+      if(d.remote){ if(onFail) onFail(); else arDownload(fallback); return; }   // جهاز ثاني: بديل داخلي
+      arToast('⚠️ ' + (d.error || 'تعذّر فتح الملف'), true);                        // خطأ حقيقي: نعرضه بدل الفشل الصامت
+    }).catch(function(e){ arToast('⚠️ تعذّر الاتصال بالبرنامج: ' + e.message, true); });
+    return false;
+  }
+  function arOpen(id, name){   // «عرض»: يفتح ببرنامج الـPDF مباشرة؛ نافذة العرض الداخلية فقط كاحتياط للأجهزة الثانية
+    _cur = id;
+    arExt(id, '', function(){
+      document.getElementById('arTitle').textContent = '📄 ' + name;
+      document.getElementById('arDl').href = OPEN + id + '/open?download=1';
+      document.getElementById('arFrame').src = OPEN + id + '/open';
+      document.getElementById('arOv').style.display = 'flex';
+    });
+  }
+  function arDirMsg(t,bad){var m=document.getElementById('arDirMsg');m.style.color=bad?'#B91C1C':'#15803D';m.textContent=t;}
+  function arPick(){ arDirMsg('⏳ تظهر نافذة اختيار المجلد على شاشة جهاز السيرفر...');
+    fetch('/reports/archive/pick-folder',{method:'POST',credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
+      if(d.ok&&d.path){document.getElementById('arDir').value=d.path;arDirMsg('اضغط «حفظ المكان» للتأكيد.');}
+      else arDirMsg(d.error||'لم يُختر مجلد — اكتب المسار يدويًا بالحقل.',!d.ok);
+    }).catch(function(){arDirMsg('تعذّر الاتصال',true);}); }
+  function arSaveDir(){ var v=document.getElementById('arDir').value.trim(); if(!v){arDirMsg('اكتب المسار أولًا',true);return;}
+    fetch('/reports/archive/set-dir',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({dir:v,move:document.getElementById('arMove').checked})})
+    .then(function(r){return r.json();}).then(function(d){ if(d.ok){arDirMsg('✅ تم الحفظ'+(d.moved?(' — نُقل '+d.moved+' ملف'):''));} else arDirMsg(d.error||'فشل',true); })
+    .catch(function(){arDirMsg('تعذّر الاتصال',true);}); }
+  function arClose(){ document.getElementById('arOv').style.display='none'; document.getElementById('arFrame').src='about:blank'; }
+  function arPrint(){ var f=document.getElementById('arFrame'); try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ window.open(f.src,'_blank'); } }
+  function arDel(id, name){ _del=id; document.getElementById('arDelName').textContent=name; document.getElementById('arU').value=''; document.getElementById('arP').value=''; document.getElementById('arErr').textContent=''; document.getElementById('arDel').style.display='flex'; document.getElementById('arU').focus(); }
+  function arDelClose(){ document.getElementById('arDel').style.display='none'; }
+  function arDelGo(){
+    var fd = new FormData(); fd.append('gate_username', document.getElementById('arU').value); fd.append('gate_password', document.getElementById('arP').value);
+    fetch(OPEN + _del + '/delete', {method:'POST', body:fd}).then(function(r){return r.json();}).then(function(d){
+      if (d.ok) location.reload(); else document.getElementById('arErr').textContent = d.message || 'مرفوض';
+    }).catch(function(){ document.getElementById('arErr').textContent='تعذر الاتصال'; });
+  }
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape'){ arClose(); arDelClose(); } });
+</script>
+{% endblock %}
