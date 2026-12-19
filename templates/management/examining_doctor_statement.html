@@ -7,6 +7,7 @@
     <input type="month" name="month" value="{{ month }}" onchange="this.form.submit()">
   </form>
 </div>
+{% set acct_kind = "exam" %}{% set acct_key = doctor_name %}{% set acct_period = month %}{% set acct_phone_url = url_for("v311_exam_phone_save", doctor_name=doctor_name) %}{% set acct_print_url = url_for("v311_exam_stmt_print", doctor_name=doctor_name, month=month) %}{% set acct_pdf_url = url_for("v311_exam_stmt_pdf", doctor_name=doctor_name, month=month) %}{% set acct_wa_url = url_for("v311_exam_stmt_whatsapp", doctor_name=doctor_name, month=month) %}{% include "management/_acct_tools.html" %}
 <div class="card">
   <h3>{{ doctor_name }} — {{ month }}</h3>
   <table>

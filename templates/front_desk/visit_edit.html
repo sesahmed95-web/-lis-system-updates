@@ -198,13 +198,14 @@
     <button type="submit" formaction="{{ url_for('visit_undo_remove_test', visit_id=visit['id']) }}"
             class="btn small secondary" style="margin-bottom:12px;">↩ تراجع عن حذف: {{ last_removed['test_name'] }}</button>
     {% endif %}
-    <table>
+    <style>.ot-det summary{cursor:pointer;list-style:none;font-weight:600}.ot-det summary::-webkit-details-marker{display:none}.ot-det .ot-arr{display:inline-block;transition:transform .15s;color:#205072}.ot-det[open] .ot-arr{transform:rotate(90deg)}.ot-det ul{margin:4px 18px 4px 0;padding:0 14px 0 0;font-size:12.5px;font-weight:400}</style>
+<table>
       <thead><tr><th>{{ t('test') }}</th><th>{{ t('price') }}</th><th>{{ t('status') }}</th><th></th></tr></thead>
       <tbody>
         {% for ot in order_tests %}
         <tr>
           <td>
-            {{ ot['name'] }}
+            {% if ot['detail'] %}<details class="ot-det"><summary title="{{ ot['full_name'] }}"><span class="ot-arr">▸</span> {{ ot['display_name'] }}</summary><ul>{% for p in ot['detail'] %}<li>{{ p['name'] }}{% if p['price'] %} <span class="muted">({{ '%.0f'|format(p['price']) }})</span>{% endif %}</li>{% endfor %}</ul></details>{% else %}<span title="{{ ot['full_name'] }}">{{ ot['display_name'] }}</span>{% endif %}
             {# per_test_doctor_v1 #}
             {% if ot['is_examining_test'] %}
             <div style="margin-top:4px;"><select name="test_doctor_{{ ot['id'] }}" style="max-width:230px;" {{ 'disabled' if locked }} title="الطبيب الفاحص لهذا التحليل (الافتراضي = طبيب الزيارة)">

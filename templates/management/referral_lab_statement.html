@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block page_title %}كشف حساب {{ lab['name'] }}{% endblock %}
 {% block content %}
+{% set acct_kind = "lab" %}{% set acct_key = lab["id"] %}{% set acct_period = month %}{% include "management/_acct_tools.html" %}
 <div class="card">
   <h3>{{ lab['name'] }}</h3>
   <form method="GET" class="filters">

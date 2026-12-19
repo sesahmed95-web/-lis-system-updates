@@ -29,6 +29,7 @@
     <div class="stmt-sub">شهر: {{ month }}</div>
   </div>
 
+  {% if acct_note and acct_note.strip() %}<div style="border:1.5px solid #205072;background:#F8FAFC;border-radius:6px;padding:8px 12px;margin:0 0 14px;white-space:pre-wrap;font-size:14px;">{{ acct_note }}</div>{% endif %}
   <h4>الحساب اليومي</h4>
   <table>
     <thead><tr><th>اليوم</th><th>عدد التحاليل</th><th>المجموع</th></tr></thead>

@@ -38,6 +38,7 @@
 <style id="printOrientationStyle">@page { size: A4 landscape; margin: 10mm; }</style>
 
 <div class="report-rtl" dir="rtl">
+{% set acct_kind = "daily" %}{% set acct_key = "_" %}{% set acct_period = "all" %}{% include "management/_acct_tools.html" %}
 <div class="report-toolbar">
   <form method="GET">
     <label>التاريخ: </label>

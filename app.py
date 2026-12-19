@@ -3488,6 +3488,7 @@ def new_visit():
             )
             total += price or 0
 
+        _v311_merge_coag_orders(db, order_id)      # v311: PT + INR ... = صف Coagulation واحد
         _apply_partner_forward(db, order_id, request.form.get("forward_lab_id"))
 
         # newvisit_testdoctor_v1: طبيب فاحص لكل تحليل (قوائم test_doctor_new_<id>؛ فارغ = الطبيب الافتراضي) ثم إعادة حساب الأجر
@@ -3909,6 +3910,7 @@ def api_visit_add_tests(visit_id):
         added.append({"id": int(tid), "name": test["name"], "price": price if price is not None else 0,
                       "price_missing": price is None})
         added_total += price or 0
+    _v311_merge_coag_orders(db, order["id"])       # v311
     if not added:
         return jsonify({"ok": False, "error": "تعذّر إضافة التحاليل المحددة."}), 400
 
@@ -5992,7 +5994,8 @@ def doctor_statement(doctor_id):
     total = sum((r["price"] or 0) for r in rows)
     commission_due = total * ((doctor["commission_percent"] or 0) / 100)
     return render_template("management/doctor_statement.html", doctor=doctor, rows=rows, month=month,
-                            total=total, commission_due=commission_due)
+                            total=total, commission_due=commission_due,
+                            acct_phone=doctor["phone"] or "", acct_note=_v311_note_get(db, "doc", doctor_id, month))
 
 
 
@@ -6034,24 +6037,11 @@ def examining_doctor_rates(doctor_name):
 def examining_doctor_statement(doctor_name):
     db = get_db()
     month = request.args.get("month", datetime.now().strftime("%Y-%m"))
-    # per_test_doctor_v1: الأجر لكل تحليل حسب طبيبه (وليس حسب طبيب الزيارة فقط)
-    _cand = db.execute(
-        "SELECT v.id, v.registration_number, v.created_at, p.full_name "
-        "FROM visits v JOIN patients p ON p.id = v.patient_id "
-        "WHERE substr(v.created_at,1,7)=? AND (v.examining_doctor=? OR EXISTS ("
-        "SELECT 1 FROM orders o JOIN order_tests ot ON ot.order_id=o.id WHERE o.visit_id=v.id AND ot.examining_doctor=?)) "
-        "ORDER BY v.created_at",
-        (month, doctor_name, doctor_name),
-    ).fetchall()
-    rows = []
-    for _r in _cand:
-        _fee = sum(x[2] for x in examining_fee_breakdown(db, _r["id"]) if x[0] == doctor_name)
-        if _fee > 0:
-            rows.append({"registration_number": _r["registration_number"], "examining_doctor_fee": _fee,
-                         "created_at": _r["created_at"], "full_name": _r["full_name"]})
-    total = sum((r["examining_doctor_fee"] or 0) for r in rows)
+    rows, total = _v311_exam_rows(db, doctor_name, month)      # per_test_doctor_v1 (v311: نفس الحساب بدالة مشتركة)
     return render_template("management/examining_doctor_statement.html", doctor_name=doctor_name,
-                            rows=rows, month=month, total=total)
+                            rows=rows, month=month, total=total,
+                            acct_phone=get_setting(db, "examdoc_phone|%s" % doctor_name, ""),
+                            acct_note=_v311_note_get(db, "exam", doctor_name, month))
 
 
 @app.route("/management/referral-labs", methods=["GET", "POST"])
@@ -6145,7 +6135,8 @@ def referral_lab_statement(center_id):
     if not lab:
         return "Not found", 404
     return render_template("management/referral_lab_statement.html", lab=lab, rows=rows,
-                            by_day=by_day, by_test=by_test, total=total, month=month)
+                            by_day=by_day, by_test=by_test, total=total, month=month,
+                            acct_note=_v311_note_get(db, "lab", center_id, month))
 
 
 @app.route("/management/referral-labs/<int:center_id>/statement/pdf")
@@ -6158,7 +6149,7 @@ def referral_lab_statement_pdf(center_id):
     lab, rows, by_day, by_test, total = _referral_lab_statement_data(db, center_id, month)
     if not lab:
         return "Not found", 404
-    html_content = render_template("management/print_referral_lab_statement.html", lab=lab,
+    html_content = render_template("management/print_referral_lab_statement.html", lab=lab, acct_note=_v311_note_get(db, "lab", center_id, month),
                                     by_day=by_day, by_test=by_test, total=total, month=month)
     pdf_path = pdf_export.make_temp_pdf_path(f"reflab{center_id}_{month}")
     try:
@@ -6185,7 +6176,7 @@ def referral_lab_statement_whatsapp(center_id):
         flash("لا يوجد رقم واتساب مسجّل لهذا المختبر — أضِفه أولًا من نفس هذي الصفحة.")
         return redirect(url_for("referral_labs_list"))
 
-    html_content = render_template("management/print_referral_lab_statement.html", lab=lab,
+    html_content = render_template("management/print_referral_lab_statement.html", lab=lab, acct_note=_v311_note_get(db, "lab", center_id, month),
                                     by_day=by_day, by_test=by_test, total=total, month=month)
     pdf_path = pdf_export.make_temp_pdf_path(f"reflab{center_id}_{month}")
     try:
@@ -6562,10 +6553,11 @@ def visit_edit(visit_id):
 
     order_tests = db.execute(
         "SELECT ot.id, ot.status, ot.test_definition_id, ot.fee_waived, ot.hidden_from_log, ot.examining_doctor, td.name, td.is_examining_test, "
-        "COALESCE(ot.price, td.price) as price "
+        "ot.selected_param_ids, COALESCE(ot.price, td.price) as price "
         "FROM order_tests ot JOIN test_definitions td ON td.id = ot.test_definition_id WHERE ot.order_id=?",
         (order["id"] if order else 0,),
     ).fetchall()
+    order_tests = _v311_decorate_order_tests(db, order_tests)      # v311
     all_tests = db.execute("SELECT * FROM test_definitions WHERE is_active=1 ORDER BY department, name").fetchall()
     current_doctor_name = ""
     if visit["doctor_id"]:
@@ -8654,7 +8646,7 @@ def _daily_report_html(db, report_date):
         lab_exp_rows = []
     lab_exp_total = sum(r["amount"] or 0 for r in lab_exp_rows)
     lab_exp_text = "، ".join(f"{r['kind']} ({r['amount']:.0f})" for r in lab_exp_rows)
-    return render_template("front_desk/daily_report.html", rows=rows, report_date=report_date,
+    return render_template("front_desk/daily_report.html", rows=rows, report_date=report_date, acct_note=_v311_note_get(db, "daily", "_", "all"),
                             lab_exp_total=lab_exp_total, lab_exp_text=lab_exp_text,
                             grand_total=grand_total, grand_expenses=grand_total_expenses,
                             grand_expenses_only=grand_expenses, grand_examining_fees=grand_examining_fees,
@@ -15103,6 +15095,9 @@ def _do_whatsapp_send_visit(visit_id, mode):
         return False, "الزيارة غير موجودة."
     if not visit["phone"]:
         return False, "لا يوجد رقم هاتف مسجّل لهذا المريض — أضِفه من ملف المريض أولًا."
+    _bad = _v311_wa_phone_problem(visit["phone"], get_setting(db, "whatsapp_country_code", "964"))
+    if _bad:
+        return False, _bad
 
     if mode == "separate":
         order_tests = db.execute(
@@ -15168,6 +15163,9 @@ def _do_whatsapp_send_result(order_test_id):
         return False, "النتيجة غير موجودة.", None
     if not ot["phone"]:
         return False, "لا يوجد رقم هاتف مسجّل لهذا المريض — أضِفه من ملف المريض أولًا.", ot["visit_id"]
+    _bad = _v311_wa_phone_problem(ot["phone"], get_setting(db, "whatsapp_country_code", "964"))
+    if _bad:
+        return False, _bad, ot["visit_id"]
 
     html_content = print_report(order_test_id)
     if not isinstance(html_content, str):
@@ -27660,6 +27658,9 @@ def ensure_v309_coag_redirect():
             n = _v309_migrate_coag_orders(db)
             if n:
                 print("v309: converted %d PT/INR placeholder orders to Coagulation" % n)
+            m = _v311_merge_coag_orders(db)
+            if m:
+                print("v311: merged %d duplicate Coagulation rows" % m)
         db.close()
     except Exception as _e:
         print("ensure_v309_coag_redirect:", _e)
@@ -27695,6 +27696,302 @@ def _v309_wa_digits(phone, country_code="964"):
     if d.startswith("0"):
         return cc + d[1:]
     return cc + d
+
+
+
+# ======================= v311 =======================
+# (1) PT/INR (وكل قائمة Coag) كانت تتحوّل لتحليل «Coagulation Tests» الحقيقي بصف مستقل لكل عنصر، فتتكرر لوحة
+#     PT / PT Control / INR بإدخال النتائج ويتكرر الاسم ببيانات المريض. هنا ندمجها بصف واحد (السعر = مجموع الأسعار).
+def _v311_merge_coag_orders(db, order_id=None):
+    try:
+        cid = _v309_coag_id(db)
+        if not cid:
+            return 0
+        q = "SELECT id, order_id, selected_param_ids, price, status FROM order_tests WHERE test_definition_id=?"
+        args = [cid]
+        if order_id is not None:
+            q += " AND order_id=?"
+            args.append(order_id)
+        by = {}
+        for r in db.execute(q + " ORDER BY order_id, id", args).fetchall():
+            by.setdefault(r["order_id"], []).append(r)
+        merged = 0
+        for oid, rows in by.items():
+            if len(rows) < 2:
+                continue
+            keep = rows[0]
+            if (keep["status"] or "") in ("Completed", "Verified"):
+                continue
+            ids_union, full, price = set(), False, float(keep["price"] or 0)
+
+            def _ids(raw):
+                return {int(x) for x in (raw or "").split(",") if x.strip().isdigit()}
+            k_ids = _ids(keep["selected_param_ids"])
+            if not k_ids:
+                full = True
+            ids_union |= k_ids
+            dels = []
+            for d in rows[1:]:
+                if (d["status"] or "") in ("Completed", "Verified"):
+                    continue
+                if db.execute("SELECT 1 FROM results WHERE order_test_id=? LIMIT 1", (d["id"],)).fetchone():
+                    continue
+                d_ids = _ids(d["selected_param_ids"])
+                if not d_ids:
+                    full = True
+                ids_union |= d_ids
+                price += float(d["price"] or 0)
+                dels.append(d["id"])
+            if not dels:
+                continue
+            if full:
+                sel = None
+            else:
+                order_ids = [r["id"] for r in db.execute(
+                    "SELECT id FROM test_parameters WHERE test_definition_id=? ORDER BY sort_order, id", (cid,)).fetchall()]
+                sel = ",".join(str(i) for i in order_ids if i in ids_union) or None
+            db.execute("UPDATE order_tests SET selected_param_ids=?, price=? WHERE id=?", (sel, price, keep["id"]))
+            for did in dels:
+                db.execute("DELETE FROM order_tests WHERE id=?", (did,))
+            merged += len(dels)
+            try:
+                vr = db.execute("SELECT visit_id FROM orders WHERE id=?", (oid,)).fetchone()
+                if vr:
+                    recompute_examining_doctor_fee(db, vr["visit_id"])
+            except Exception:
+                pass
+        if merged:
+            db.commit()
+        return merged
+    except Exception as _e:
+        print("v311 merge coag:", _e)
+        return 0
+
+
+# (2) عرض أسماء التحاليل ببيانات المريض: اسم ما طلبه المريض فعلاً + سهم صغير يفتح تفاصيل القائمة/التحليل
+def _v311_decorate_order_tests(db, rows):
+    out = []
+    pcache = {}
+    for r in rows:
+        d = dict(r)
+        tdid = d["test_definition_id"]
+        if tdid not in pcache:
+            pcache[tdid] = db.execute(
+                "SELECT id, name, price FROM test_parameters WHERE test_definition_id=? ORDER BY sort_order, id", (tdid,)).fetchall()
+        params = pcache[tdid]
+        sel = {int(x) for x in (d.get("selected_param_ids") or "").split(",") if x.strip().isdigit()}
+        shown = [p for p in params if p["id"] in sel] if sel else list(params)
+        d["full_name"] = d["name"]
+        d["display_name"] = d["name"]
+        d["detail"] = []
+        if sel and shown:
+            main = [p for p in shown if not re.search(r"\bcontrol\b", p["name"] or "", re.I)] or shown
+            if len(main) <= 3:
+                d["display_name"] = ", ".join(p["name"] for p in main)
+            else:
+                d["display_name"] = "%s (%d)" % (d["name"], len(main))
+                d["detail"] = [dict(id=p["id"], name=p["name"], price=p["price"]) for p in shown]
+        elif len(shown) > 1:
+            d["detail"] = [dict(id=p["id"], name=p["name"], price=p["price"]) for p in shown]
+        out.append(d)
+    return out
+
+
+# (3) حسابات: ملاحظة تظهر أعلى الكشف بالطباعة والـPDF + رقم واتساب الطبيب الفاحص (شهري)
+def _v311_note_get(db, kind, key, period):
+    return get_setting(db, "acctnote|%s|%s|%s" % (kind, key, period), "") or ""
+
+
+@app.route("/accounts/note", methods=["POST"])
+@login_required
+def v311_accounts_note_save():
+    db = get_db()
+    d = request.get_json(silent=True) or {}
+    kind = re.sub(r"[^\w\-]", "", str(d.get("kind") or ""))[:20]
+    key = str(d.get("key") or "")[:120].replace("|", "/")
+    period = str(d.get("period") or "")[:20].replace("|", "/")
+    if kind not in ("exam", "doc", "lab", "daily"):
+        return jsonify(ok=False, error="bad kind"), 400
+    set_setting(db, "acctnote|%s|%s|%s" % (kind, key, period), str(d.get("text") or "")[:2000])
+    db.commit()
+    return jsonify(ok=True)
+
+
+def _v311_wa_phone_problem(phone, country_code="964"):
+    """رسالة واضحة إذا رقم الهاتف غير صالح (بدل رسالة «واتساب غير مثبّت» المضلّلة)."""
+    digits = _v309_wa_digits(phone, country_code)
+    if len(digits) < 11:
+        return "رقم الهاتف «%s» غير صالح — اكتبه كامل (مثال 07701234567) ثم أعد المحاولة." % (phone or "")
+    return ""
+
+
+def _v311_exam_rows(db, doctor_name, month):
+    _cand = db.execute(
+        "SELECT v.id, v.registration_number, v.created_at, p.full_name "
+        "FROM visits v JOIN patients p ON p.id = v.patient_id "
+        "WHERE substr(v.created_at,1,7)=? AND (v.examining_doctor=? OR EXISTS ("
+        "SELECT 1 FROM orders o JOIN order_tests ot ON ot.order_id=o.id WHERE o.visit_id=v.id AND ot.examining_doctor=?)) "
+        "ORDER BY v.created_at",
+        (month, doctor_name, doctor_name),
+    ).fetchall()
+    rows = []
+    for _r in _cand:
+        _fee = sum(x[2] for x in examining_fee_breakdown(db, _r["id"]) if x[0] == doctor_name)
+        if _fee > 0:
+            rows.append({"registration_number": _r["registration_number"], "examining_doctor_fee": _fee,
+                         "created_at": _r["created_at"], "full_name": _r["full_name"]})
+    return rows, sum((r["examining_doctor_fee"] or 0) for r in rows)
+
+
+def _v311_exam_print_html(db, doctor_name, month):
+    rows, total = _v311_exam_rows(db, doctor_name, month)
+    return render_template(
+        "management/print_account_statement.html",
+        title="كشف حساب الطبيب الفاحص — %s" % doctor_name, subtitle="شهر: %s" % month,
+        headers=["رقم الزيارة", "اسم المريض", "التاريخ", "الأجر"],
+        rows=[[r["registration_number"], r["full_name"], (r["created_at"] or "")[:10], "%.0f" % (r["examining_doctor_fee"] or 0)] for r in rows],
+        totals=[("الإجمالي", "%.0f" % total)], note=_v311_note_get(db, "exam", doctor_name, month))
+
+
+def _v311_doc_rows(db, doctor_id, month):
+    doctor = db.execute("SELECT * FROM doctors WHERE id=?", (doctor_id,)).fetchone()
+    rows = db.execute(
+        "SELECT ot.id, td.name as test_name, COALESCE(ot.price, td.price) as price, "
+        "p.full_name as patient_name, ot.created_at "
+        "FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id "
+        "JOIN orders o ON o.id=ot.order_id JOIN visits v ON v.id=o.visit_id "
+        "JOIN patients p ON p.id=v.patient_id "
+        "WHERE ot.doctor_id=? AND substr(ot.created_at,1,7)=? ORDER BY ot.created_at", (doctor_id, month)).fetchall()
+    total = sum((r["price"] or 0) for r in rows)
+    return doctor, rows, total
+
+
+def _v311_doc_print_html(db, doctor_id, month):
+    doctor, rows, total = _v311_doc_rows(db, doctor_id, month)
+    due = total * ((doctor["commission_percent"] or 0) / 100)
+    return render_template(
+        "management/print_account_statement.html",
+        title="كشف حساب الطبيب — %s" % doctor["full_name"], subtitle="شهر: %s" % month,
+        headers=["المريض", "التحليل", "السعر", "التاريخ"],
+        rows=[[r["patient_name"], r["test_name"], "%.0f" % (r["price"] or 0), (r["created_at"] or "")[:10]] for r in rows],
+        totals=[("الإجمالي", "%.0f" % total), ("العمولة المستحقة (%s%%)" % (doctor["commission_percent"] or 0), "%.0f" % due)],
+        note=_v311_note_get(db, "doc", doctor_id, month))
+
+
+def _v311_pdf_and_whatsapp(db, html, label, phone, back_url):
+    import pdf_export
+    cc = get_setting(db, "whatsapp_country_code", "964")
+    bad = _v311_wa_phone_problem(phone, cc)
+    if bad:
+        flash("❌ " + bad)
+        return redirect(back_url)
+    pdf_path = pdf_export.make_temp_pdf_path(_safe_pdf_name_part(label))
+    try:
+        _v86_html_to_pdf(html, request.url_root, pdf_path)
+    except Exception as exc:
+        flash("❌ تعذّر توليد ملف PDF: %s" % exc)
+        return redirect(back_url)
+    opened_wa, _ = _open_whatsapp_with_pdf(phone, pdf_path, cc)
+    if opened_wa:
+        flash("📎 جهّزنا الكشف وفتحنا واتساب على الرقم — اسحب الملف من نافذة المجلد وأرسله.")
+    else:
+        flash("❌ تعذّر فتح تطبيق واتساب — تأكد إنه مثبّت على هذا الجهاز (الملف جاهز بالمجلد).")
+    return redirect(back_url)
+
+
+@app.route("/management/examining-doctor-rates/<doctor_name>/statement/print")
+@roles_required("admin", "accountant")
+def v311_exam_stmt_print(doctor_name):
+    db = get_db()
+    month = request.args.get("month", datetime.now().strftime("%Y-%m"))
+    return _v311_exam_print_html(db, doctor_name, month)
+
+
+@app.route("/management/examining-doctor-rates/<doctor_name>/statement/pdf")
+@roles_required("admin", "accountant")
+def v311_exam_stmt_pdf(doctor_name):
+    import pdf_export
+    db = get_db()
+    month = request.args.get("month", datetime.now().strftime("%Y-%m"))
+    pdf_path = pdf_export.make_temp_pdf_path(_safe_pdf_name_part("%s_%s" % (doctor_name, month)))
+    try:
+        _v86_html_to_pdf(_v311_exam_print_html(db, doctor_name, month), request.url_root, pdf_path)
+    except Exception as exc:
+        flash("❌ تعذّر توليد ملف PDF: %s" % exc)
+        return redirect(url_for("examining_doctor_statement", doctor_name=doctor_name, month=month))
+    return send_file(pdf_path, as_attachment=True, download_name="%s_%s.pdf" % (_safe_pdf_name_part(doctor_name), month))
+
+
+@app.route("/management/examining-doctor-rates/<doctor_name>/phone", methods=["POST"])
+@roles_required("admin", "accountant")
+def v311_exam_phone_save(doctor_name):
+    db = get_db()
+    phone = (request.form.get("phone") or "").strip()
+    set_setting(db, "examdoc_phone|%s" % doctor_name, phone)
+    db.commit()
+    flash("تم حفظ رقم واتساب الطبيب الفاحص.")
+    return redirect(url_for("examining_doctor_statement", doctor_name=doctor_name, month=request.form.get("month") or datetime.now().strftime("%Y-%m")))
+
+
+@app.route("/management/examining-doctor-rates/<doctor_name>/statement/whatsapp", methods=["POST"])
+@roles_required("admin", "accountant")
+def v311_exam_stmt_whatsapp(doctor_name):
+    db = get_db()
+    month = request.args.get("month", datetime.now().strftime("%Y-%m"))
+    phone = get_setting(db, "examdoc_phone|%s" % doctor_name, "")
+    back = url_for("examining_doctor_statement", doctor_name=doctor_name, month=month)
+    if not phone:
+        flash("لا يوجد رقم واتساب مسجّل لهذا الطبيب الفاحص — أضِفه من نفس الصفحة.")
+        return redirect(back)
+    return _v311_pdf_and_whatsapp(db, _v311_exam_print_html(db, doctor_name, month), "%s_%s" % (doctor_name, month), phone, back)
+
+
+@app.route("/management/doctors/<int:doctor_id>/statement/print")
+@roles_required("admin")
+def v311_doc_stmt_print(doctor_id):
+    db = get_db()
+    return _v311_doc_print_html(db, doctor_id, request.args.get("month", datetime.now().strftime("%Y-%m")))
+
+
+@app.route("/management/doctors/<int:doctor_id>/statement/pdf")
+@roles_required("admin")
+def v311_doc_stmt_pdf(doctor_id):
+    import pdf_export
+    db = get_db()
+    month = request.args.get("month", datetime.now().strftime("%Y-%m"))
+    doctor = db.execute("SELECT full_name FROM doctors WHERE id=?", (doctor_id,)).fetchone()
+    if not doctor:
+        return "Not found", 404
+    pdf_path = pdf_export.make_temp_pdf_path(_safe_pdf_name_part("%s_%s" % (doctor["full_name"], month)))
+    try:
+        _v86_html_to_pdf(_v311_doc_print_html(db, doctor_id, month), request.url_root, pdf_path)
+    except Exception as exc:
+        flash("❌ تعذّر توليد ملف PDF: %s" % exc)
+        return redirect(url_for("doctor_statement", doctor_id=doctor_id, month=month))
+    return send_file(pdf_path, as_attachment=True, download_name="%s_%s.pdf" % (_safe_pdf_name_part(doctor["full_name"]), month))
+
+
+@app.route("/management/doctors/<int:doctor_id>/statement/phone", methods=["POST"])
+@roles_required("admin")
+def v311_doc_phone_save(doctor_id):
+    db = get_db()
+    db.execute("UPDATE doctors SET phone=? WHERE id=?", ((request.form.get("phone") or "").strip() or None, doctor_id))
+    db.commit()
+    flash("تم حفظ رقم واتساب الطبيب.")
+    return redirect(url_for("doctor_statement", doctor_id=doctor_id, month=request.form.get("month") or datetime.now().strftime("%Y-%m")))
+
+
+@app.route("/management/doctors/<int:doctor_id>/statement/whatsapp", methods=["POST"])
+@roles_required("admin")
+def v311_doc_stmt_whatsapp(doctor_id):
+    db = get_db()
+    month = request.args.get("month", datetime.now().strftime("%Y-%m"))
+    doctor = db.execute("SELECT * FROM doctors WHERE id=?", (doctor_id,)).fetchone()
+    back = url_for("doctor_statement", doctor_id=doctor_id, month=month)
+    if not doctor or not doctor["phone"]:
+        flash("لا يوجد رقم واتساب مسجّل لهذا الطبيب — أضِفه من نفس الصفحة.")
+        return redirect(back)
+    return _v311_pdf_and_whatsapp(db, _v311_doc_print_html(db, doctor_id, month), "%s_%s" % (doctor["full_name"], month), doctor["phone"], back)
 
 
 if __name__ == "__main__":
