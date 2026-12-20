@@ -4,7 +4,7 @@
     try {
       var b = document.querySelector('.lab-title-box');
       if (b) {
-        b.style.whiteSpace = 'nowrap';
+        b.style.whiteSpace = 'nowrap'; b.style.fontSize = '';
         var p = b.parentElement, n = 0, s = parseFloat(getComputedStyle(b).fontSize);
         while (b.scrollWidth > (p.clientWidth * 0.96) && s > 12 && n++ < 40) { s -= 1; b.style.fontSize = s + 'px'; }
       }
@@ -12,12 +12,14 @@
       if (m) {
         var box = m.closest('.lh-h5') || m.parentElement, nm = m.querySelector('.h5-name'), sb = m.querySelector('.h5-sub');
         var lg = box.querySelector('.h5-logo'), room = box.clientWidth - (lg ? 2 * (lg.offsetWidth + 8) : 0);
-        var s2 = parseFloat(getComputedStyle(nm).fontSize), k = 0;
+        nm.style.fontSize = ''; if (sb) sb.style.fontSize = ''; var s2 = parseFloat(getComputedStyle(nm).fontSize), k = 0;
         while (m.scrollWidth > room && s2 > 12 && k++ < 40) { s2 -= 1; nm.style.fontSize = s2 + 'px'; if (sb) sb.style.fontSize = s2 + 'px'; }
       }
     } catch (e) {}
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fit); else fit();
   window.addEventListener('load', fit); window.addEventListener('beforeprint', fit);
+  try { var mq = window.matchMedia('print'); if (mq.addEventListener) mq.addEventListener('change', fit); else if (mq.addListener) mq.addListener(fit); } catch (e) {}
+  window.addEventListener('resize', fit);
 })();
 </script>

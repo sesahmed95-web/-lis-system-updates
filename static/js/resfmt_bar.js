@@ -23,6 +23,16 @@
   }
   function toggle(k) { return function () { var e = entry(); if (e[k]) delete e[k]; else e[k] = 1; preview(cur, e); save(e); }; }
   function setv(k, v) { var e = entry(); if (v === '' || v == null) delete e[k]; else e[k] = v; preview(cur, e); save(e); }
+  function setDef(e) {
+    var bx = cur.closest('.rb-box'), tc = bx && bx.querySelector('.lis-tc'), code = tc ? (tc.dataset.code || '') : '';
+    if (!code) { alert('تعذّر معرفة التقرير لهذا الحقل'); return; }
+    if (busy) return; busy = true; var k = code.toLowerCase() + '/' + keyOf(cur);   /* الافتراضي لكل (تقرير + اسم حقل) */
+    fetch('/api/result-fmt/0', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key: k, fmt: e})})
+      .then(function (r) { return r.json(); }).then(function (j) {
+        busy = false; if (!j.ok) { alert(j.error || 'ما انحفظ'); return; }
+        fmt = null; return load().then(function () { show(cur); });
+      }).catch(function () { busy = false; alert('تعذّر الحفظ'); });
+  }
   function build() {
     bar = document.createElement('div'); bar.className = 'rs-np';
     bar.style.cssText = 'position:absolute;z-index:99998;background:#0f172a;color:#fff;border-radius:8px;padding:3px 5px;display:none;white-space:nowrap;direction:ltr;box-shadow:0 2px 8px rgba(0,0,0,.35)';
@@ -36,6 +46,8 @@
     var ff = document.createElement('select'); ff.title = 'نوع الخط'; ff.id = 'rfFam'; FONTS.forEach(function (f) { ff.add(new Option(f || 'الخط', f)); }); ff.onchange = function () { setv('family', ff.value); };
     var co = document.createElement('input'); co.type = 'color'; co.title = 'لون الخط'; co.id = 'rfCol'; co.style.cssText = 'width:28px;height:22px;padding:0;vertical-align:middle'; co.onchange = function () { setv('color', co.value); };
     bar.append(sz, ff, co, el('button', '✖', 'إلغاء تنسيق هذا الحقل (لهذا المريض)', function () { save({}); preview(cur, {}); }));
+    bar.append(el('button', '⭐', 'احفظ هذا التنسيق افتراضيًا لكل المرضى لهذا الحقل في هذا التقرير فقط (حتى تغيّره)', function () { var e = entry(); delete e._none; setDef(e); }),
+      el('button', '☆', 'ألغِ التنسيق الافتراضي لهذا الحقل في هذا التقرير', function () { setDef({}); }));
     ['mousedown', 'focusin'].forEach(function (t) { bar.addEventListener(t, function (ev) { if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return; ev.preventDefault(); }); });
     document.body.append(bar);
   }

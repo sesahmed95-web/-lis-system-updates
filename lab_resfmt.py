@@ -36,11 +36,30 @@ def register(app, get_db, login_required):
     def ensure(db):
         db.execute("CREATE TABLE IF NOT EXISTS result_fmt (visit_id INTEGER NOT NULL, fkey TEXT NOT NULL, fmt TEXT NOT NULL, PRIMARY KEY (visit_id, fkey))")
 
-    def load(visit_id):
+    def visit_codes(db, visit_id):
+        try:
+            return {str(r["code"]).lower() for r in db.execute(
+                "SELECT td.code AS code FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+                "JOIN test_definitions td ON td.id=ot.test_definition_id WHERE o.visit_id=?", (visit_id,)) if r["code"]}
+        except Exception:
+            return set()
+
+    def load(visit_id, only_code=None):
         db = get_db()
         try:
             ensure(db)
-            return {r["fkey"]: json.loads(r["fmt"]) for r in db.execute("SELECT fkey, fmt FROM result_fmt WHERE visit_id=?", (visit_id,))}
+            own = {r["fkey"]: json.loads(r["fmt"]) for r in db.execute("SELECT fkey, fmt FROM result_fmt WHERE visit_id=?", (visit_id,))}
+            if visit_id == 0:
+                return own
+            # v314b: الافتراضي لكل المرضى يُحفظ لكل (تقرير + اسم حقل) بالمفتاح  رمز_التحليل/اسم_الحقل  فلا يتأثر تقرير ثاني بنفس اسم الحقل
+            codes = {only_code.lower()} if only_code else visit_codes(db, visit_id)
+            out = {}
+            for r in db.execute("SELECT fkey, fmt FROM result_fmt WHERE visit_id=0"):
+                head, sep, rest = r["fkey"].partition("/")
+                if sep and head.lower() in codes:
+                    out[rest] = json.loads(r["fmt"])
+            out.update(own)
+            return {k: v for k, v in out.items() if not v.get("_none")}
         except Exception:
             return {}
         finally:
@@ -67,7 +86,17 @@ def register(app, get_db, login_required):
     def payload():
         try:
             v = current_visit()
-            return Markup("<script>window.__RESFMT=%s;</script>" % json.dumps(load(v) if v else {}, ensure_ascii=False).replace("</", "<\\/"))
+            code = None
+            va = (request.view_args or {}) if request else {}
+            if va.get("order_test_id"):
+                _db = get_db()
+                try:
+                    _r = _db.execute("SELECT td.code AS code FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id WHERE ot.id=?", (va["order_test_id"],)).fetchone()
+                    code = _r["code"] if _r else None
+                finally:
+                    try: _db.close()
+                    except Exception: pass
+            return Markup("<script>window.__RESFMT=%s;</script>" % json.dumps(load(v, code) if v else {}, ensure_ascii=False).replace("</", "<\\/"))
         except Exception:
             return Markup("")
     app.jinja_env.globals["resfmt_payload"] = payload
@@ -76,7 +105,7 @@ def register(app, get_db, login_required):
     @login_required
     def api(visit_id):
         if request.method == "GET":
-            return jsonify(ok=True, fmt=load(visit_id))
+            return jsonify(ok=True, fmt=load(visit_id, request.args.get("code")))
         d = request.get_json(silent=True) or {}
         key = str(d.get("key") or "").strip().lower()
         if not _KEY.match(key):
@@ -88,7 +117,11 @@ def register(app, get_db, login_required):
             if e:
                 db.execute("INSERT OR REPLACE INTO result_fmt (visit_id, fkey, fmt) VALUES (?,?,?)", (visit_id, key, json.dumps(e)))
             else:
-                db.execute("DELETE FROM result_fmt WHERE visit_id=? AND fkey=?", (visit_id, key))
+                has_def = visit_id != 0 and any(db.execute("SELECT 1 FROM result_fmt WHERE visit_id=0 AND fkey=?", (c + "/" + key,)).fetchone() for c in visit_codes(db, visit_id))
+                if has_def:   # لهذا المريض بدون تنسيق رغم وجود افتراضي
+                    db.execute("INSERT OR REPLACE INTO result_fmt (visit_id, fkey, fmt) VALUES (?,?,?)", (visit_id, key, json.dumps({"_none": 1})))
+                else:
+                    db.execute("DELETE FROM result_fmt WHERE visit_id=? AND fkey=?", (visit_id, key))
             db.commit()
         finally:
             db.close()

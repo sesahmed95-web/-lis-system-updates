@@ -3202,7 +3202,7 @@ def lis_selfcheck():
     base = os.path.dirname(os.path.abspath(__file__))
     files = ["app.py", "lis_groups.py", "lab_resfmt.py", "static/js/resfmt_apply.js", "static/js/resfmt_bar.js", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
              "templates/front_desk/new_visit.html", "templates/front_desk/visit_results_entry.html",
-             "templates/reports/base_report.html", "templates/reports/partials/hdr_fit.html", "templates/reports/electrophoresis.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
+             "templates/reports/base_report.html", "templates/reports/partials/hdr_fit.html", "templates/reports/partials/title_override.html", "templates/search_results.html", "release_manifest.py", "templates/reports/electrophoresis.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
              "templates/reports/bm_biopsy.html", "templates/reports/fluid_exam_v2.html", "templates/reports/special_hematology.html",
              "templates/reports/partials/fmt_style.html", "templates/reports/partials/word_mode.html", "static/js/test_groups.js", "whatsapp_bridge.py"]
     out = {}
@@ -3217,14 +3217,16 @@ def lis_selfcheck():
     markers = {"app.py": ["ensure_v309_coag_redirect", "_v309_wa_digits", "_v309_ascii_digits"],
                "whatsapp_bridge.py": ["v309"],
                "templates/front_desk/new_visit.html": ["nvMoveGrpRow", "test_groups.js مضمّن", "nv-row-name"],
-               "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292", "v308 resfmt_bar"],
+               "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292", "v308 resfmt_bar", "v312", "v313", "lisSaveRT"],
                "templates/reports/fluid_exam_v2.html": ["data-nw", "no-align"],
                "templates/reports/blood_film.html": ["rng-x"],
                "templates/reports/partials/fmt_style.html": ["v308 resfmt_apply"],
                "templates/reports/base_report.html": ["v292", "hdr_fit.html"],
                "templates/reports/partials/hdr_fit.html": ["v310 hdr_fit"],
                "templates/reports/electrophoresis.html": ["v310"],
-               "lab_resfmt.py": ["v310"]}
+               "lab_resfmt.py": ["v310", "v314"],
+               "templates/reports/partials/title_override.html": ["v312"],
+               "templates/search_results.html": ["نتائج البحث"]}
     mk = {}
     for f, keys in markers.items():
         try:
@@ -3236,15 +3238,40 @@ def lis_selfcheck():
     rules = {r.rule for r in app.url_map.iter_rules()}
     need = ["/api/test-groups", "/api/order-tests/<int:order_test_id>/param-edit", "/api/order-tests/<int:order_test_id>/rich",
             "/api/word-edits", "/api/report-tweaks", "/api/fluid-specimens", "/api/tests/<int:test_id>/move", "/api/report-edit/<int:order_test_id>", "/api/result-fmt/<int:visit_id>"]
+    need += ["/api/order-tests/<int:ot_id>/report-title", "/search"]
     routes = {n: (n in rules) for n in need}
-    return jsonify(version="v310", files=out, markers=mk, routes=routes, frozen=bool(getattr(sys, "frozen", False)),
-                   hint="أي MISSING أو false = التحديث ما وصل كامل لهذا الجهاز")
+    # v314: مقارنة كل ملف بالبصمة المسجّلة وقت بناء التحديث (release_manifest.py) — تكشف أي ملف ناقص أو قديم أو متضرر
+    release = {"manifest": "MISSING"}
+    try:
+        import importlib
+        rm = importlib.import_module("release_manifest")
+        miss, diff, ok = [], [], 0
+        for f, h in rm.RELEASE["files"].items():
+            fp = os.path.join(base, f)
+            if not os.path.isfile(fp):
+                if not f.startswith("static/"):      # static لا تصل بالتحديث الموقّع (مضمّنة بالقوالب)؛ مو نقص
+                    miss.append(f)
+                continue
+            with open(fp, "rb") as fh:
+                data = fh.read()
+            if f.endswith((".py", ".html", ".js", ".css", ".txt", ".json", ".md")):
+                data = data.replace(b"\r\n", b"\n")
+            if hashlib.sha256(data).hexdigest() == h:
+                ok += 1
+            else:
+                diff.append(f)
+        release = {"manifest": rm.RELEASE.get("version"), "ok": ok, "missing": miss, "differs": diff,
+                   "complete": (not miss and not diff)}
+    except Exception as e:
+        release = {"manifest": "ERROR " + str(e)[:80]}
+    return jsonify(version="v315", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+                   hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v310", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v315", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -10260,7 +10287,7 @@ def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", 
             if _txt:
                 value = _txt
         if value == "":
-            if (param["result_type"] != "Numeric" and field in form):   # v289f: كل التحاليل النصية (بول/براز/سائل/زرع/Sickling/CBC Comment...)
+            if field in form:   # v289f + v314: مسح أي نتيجة (نصية أو رقمية) إذا الحقل موجود بالنموذج وفارغ؛ الحقل الغائب عن النموذج ما ينلمس
                 _old = db.execute("SELECT id, value_numeric, value_text, flag FROM results WHERE order_test_id=? AND test_parameter_id=?",
                                   (ot["id"], param["id"])).fetchone()
                 if _old and (_old["value_numeric"] is not None or (_old["value_text"] or "").strip() != ""):
@@ -27993,6 +28020,137 @@ def v311_doc_stmt_whatsapp(doctor_id):
         return redirect(back)
     return _v311_pdf_and_whatsapp(db, _v311_doc_print_html(db, doctor_id, month), "%s_%s" % (doctor["full_name"], month), doctor["phone"], back)
 
+
+
+# ======================= v313 =======================
+# السهم المتفرع بحقول النص (نخاع العظم، الاسبريت، البايوبسي، الفلم، Conclusion ...):
+# الحقل يخزّن السهم كرمز نصي داخل النص نفسه (لا تغيير ببنية القاعدة):  ⟦ARW¦الحجم¦المصدر¦هدف1¦هدف2...⟧  (السطر الجديد داخل الرمز = ⏎)
+# وهذه الدالة تحوّله لشكل السهم الحقيقي (HTML/CSS + SVG) بكل صفحة طباعة / PDF / عرض. التقارير القديمة بدون رمز ما تتأثر أبداً.
+_V313_ARW_RE = re.compile(r"⟦ARW¦([^¦⟧]*)¦([^⟧]*)⟧")
+_V313_SKIP_RE = re.compile(r"(<textarea\b.*?</textarea>|<script\b.*?</script>|<style\b.*?</style>|<title\b.*?</title>|<!--.*?-->|<[^>]*>)", re.S | re.I)
+_V313_CSS = ('<style id="lis-arw-css">'
+    '.lisarw{display:flex;align-items:center;width:max-content;max-width:100%;margin:5px 0;direction:ltr;text-align:left;'
+    'white-space:normal;line-height:1.45;color:#111;--z:1;page-break-inside:avoid;break-inside:avoid}'
+    '.lisarw .la-s{flex:0 1 auto;max-width:42%;font-weight:600}'
+    '.lisarw .la-st{flex:0 0 auto;width:calc(16px*var(--z));border-top:calc(1.6px*var(--z)) solid #111;margin:0 0 0 6px}'
+    '.lisarw .la-ts{flex:1 1 auto;display:flex;flex-direction:column;min-width:0}'
+    '.lisarw .la-t{position:relative;display:flex;align-items:center;padding:calc(2px + var(--g,0px)/2) 0 calc(2px + var(--g,0px)/2) calc(31px*var(--z))}'
+    '.lisarw .la-t:before{content:"";position:absolute;left:0;top:50%;width:calc(14px*var(--z));border-top:calc(1.6px*var(--z)) solid #111}'
+    '.lisarw .la-t:after{content:"";position:absolute;left:0;top:0;bottom:0;border-left:calc(1.6px*var(--z)) solid #111}'
+    '.lisarw .la-t:first-child:after{top:50%}.lisarw .la-t:last-child:after{bottom:50%}'
+    '.lisarw .la-ts.la-one .la-t:after{display:none}'
+    '.lisarw .la-h{position:absolute;left:calc(13px*var(--z));top:50%;transform:translateY(-50%);width:calc(12px*var(--z));height:calc(12px*var(--z))}'
+    '.lisarw .la-x{display:block}'
+    '</style>')
+
+
+def _v313_arrow_html(m):
+    _zg = (m.group(1) or "1").split("~")
+    try:
+        z = float(_zg[0].strip() or 1)
+    except Exception:
+        z = 1.0
+    try:
+        g = max(0, min(40, int(float(_zg[1])))) if len(_zg) > 1 else 0
+    except Exception:
+        g = 0
+    z = max(0.5, min(3.0, z))
+    parts = m.group(2).split("¦")
+    src = parts[0] if parts else ""
+    tgs = [t for t in parts[1:] if t.strip()] or [""]
+    fx = lambda t: t.strip().replace("⏎", "<br>")
+    h = ('<span class="lisarw" style="--z:%.2f;--g:%dpx"><span class="la-s">%s</span><span class="la-st"></span>'
+         '<span class="la-ts%s">' % (z, g, fx(src), " la-one" if len(tgs) == 1 else ""))
+    for t in tgs:
+        h += ('<span class="la-t"><svg class="la-h" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg">'
+              '<polygon points="1,1 11,6 1,11" fill="none" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>'
+              '<span class="la-x">%s</span></span>' % fx(t))
+    return h + "</span></span>"
+
+
+def _v313_render_arrows(html):
+    """يستبدل رموز السهم بشكلها الحقيقي داخل نص الصفحة فقط (لا داخل الوسوم ولا textarea ولا script)."""
+    try:
+        if not isinstance(html, str) or "⟦ARW¦" not in html:
+            return html
+        out = []
+        for seg in _V313_SKIP_RE.split(html):
+            if seg and not seg.startswith("<") and "⟦ARW¦" in seg:
+                seg = _V313_ARW_RE.sub(_v313_arrow_html, seg)
+            out.append(seg)
+        html = "".join(out)
+        if "lis-arw-css" not in html:
+            html = html.replace("</head>", _V313_CSS + "</head>", 1) if "</head>" in html else _V313_CSS + html
+        return html
+    except Exception:
+        _v74_log_exc("v313 render arrows failed")
+        return html
+
+
+@app.after_request
+def _v313_arrows_after(resp):
+    try:
+        if resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        data = resp.get_data()
+        if "⟦ARW¦".encode("utf-8") not in data:
+            return resp
+        resp.set_data(_v313_render_arrows(data.decode("utf-8", "replace")).encode("utf-8"))
+    except Exception:
+        _v74_log_exc("v313 arrows after_request failed")
+    return resp
+
+
+_v313_orig_html_to_pdf = _v86_html_to_pdf
+
+
+def _v86_html_to_pdf(html_content, url_root, pdf_path):          # noqa: F811  (v313: السهم يظهر بكل ملفات PDF)
+    return _v313_orig_html_to_pdf(_v313_render_arrows(html_content), url_root, pdf_path)
+
+
+
+
+# ---------------- v312: عنوان التقرير القابل للتعديل لكل تحليل (من لوحة إدخال النتائج) ----------------
+def _v312_title_table(db):
+    db.execute("CREATE TABLE IF NOT EXISTS ot_report_title (order_test_id INTEGER PRIMARY KEY, title TEXT NOT NULL, updated_at TEXT)")
+
+
+def v312_ot_title(order_test_id):
+    """يرجع عنوان التقرير المخصص لهذا التحليل (أو ''). لا يرمي أي خطأ أبدًا حتى لا يخرب الطباعة."""
+    try:
+        db = get_db()
+        _v312_title_table(db)
+        r = db.execute("SELECT title FROM ot_report_title WHERE order_test_id=?", (int(order_test_id),)).fetchone()
+        return (r["title"] if r else "") or ""
+    except Exception:
+        return ""
+
+
+app.jinja_env.globals["v312_ot_title"] = v312_ot_title
+
+
+@app.route("/api/order-tests/<int:ot_id>/report-title", methods=["GET", "POST"])
+@login_required
+def api_v312_report_title(ot_id):
+    db = get_db()
+    _v312_title_table(db)
+    if request.method == "GET":
+        return jsonify({"ok": True, "title": v312_ot_title(ot_id)})
+    body = request.get_json(silent=True) or {}
+    title = str(body.get("title") or "").strip()[:200]
+    if not db.execute("SELECT 1 FROM order_tests WHERE id=?", (ot_id,)).fetchone():
+        return jsonify({"ok": False, "error": "التحليل غير موجود"}), 404
+    if title:
+        db.execute("INSERT INTO ot_report_title (order_test_id, title, updated_at) VALUES (?,?,datetime('now')) "
+                   "ON CONFLICT(order_test_id) DO UPDATE SET title=excluded.title, updated_at=excluded.updated_at", (ot_id, title))
+    else:
+        db.execute("DELETE FROM ot_report_title WHERE order_test_id=?", (ot_id,))
+    db.commit()
+    try:
+        log_action("SaveReportTitle", "order_test", ot_id)
+    except Exception:
+        pass
+    return jsonify({"ok": True, "title": title})
 
 if __name__ == "__main__":
     _startup_mark("انتهى تحميل كل الوحدات، بدء init_db")

@@ -6042,3 +6042,6 @@
     sock.connect(sa)
 
 [2026-12-19T07:43:51] SLOW 26.1s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-19T08:00:27] SLOW 2.0s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-19T12:57:21] SLOW 2.7s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-19T12:59:23] SLOW 4.3s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)

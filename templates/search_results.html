@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block page_title %}بحث{% endblock %}
+{% block content %}
+<div class="card" style="padding:14px">
+  <h3 style="margin:0 0 10px">نتائج البحث عن: {{ q }}</h3>
+  {% if not q or q|length < 2 %}
+    <p class="muted">اكتب حرفين على الأقل في مربع البحث.</p>
+  {% elif not rows %}
+    <p class="muted">لا توجد نتائج.</p>
+  {% else %}
+  <div style="overflow-x:auto">
+  <table style="width:100%;border-collapse:collapse">
+    <thead><tr style="background:#205072;color:#fff">
+      <th style="padding:6px 8px;text-align:right">المريض</th><th style="padding:6px 8px;text-align:right">رقم التسجيل</th>
+      <th style="padding:6px 8px;text-align:right">التحليل</th><th style="padding:6px 8px;text-align:right">الحالة</th>
+      <th style="padding:6px 8px;text-align:right">التاريخ</th><th style="padding:6px 8px"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr style="border-bottom:1px solid #E2E8F0">
+        <td style="padding:6px 8px">{{ r['patient_name'] }}</td>
+        <td style="padding:6px 8px">{{ r['registration_number'] }}</td>
+        <td style="padding:6px 8px">{{ r['test_name'] }}</td>
+        <td style="padding:6px 8px">{{ r['status'] }}</td>
+        <td style="padding:6px 8px">{{ r['created_at'] }}</td>
+        <td style="padding:6px 8px"><a class="btn small" href="{{ url_for('visit_results_entry', visit_id=r['visit_id']) }}">فتح</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
