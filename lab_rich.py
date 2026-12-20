@@ -38,6 +38,16 @@ def save(db, ot_id, key, html):
     return True, clean
 
 
+def _tidy_lines(html):
+    """v316: الحقل يستعمل white-space:pre-wrap، فأي \\n أو \\r بجانب <br> يطلع سطر زائد (مسافة كبيرة بين الأسطر) — نشيلها."""
+    h = str(html or "").replace("\r\n", "\n").replace("\r", "\n")
+    h = re.sub(r"(<br\s*/?>)[ \t]*\n+", r"\1", h, flags=re.I)
+    h = re.sub(r"\n+[ \t]*(<br\s*/?>)", r"\1", h, flags=re.I)
+    h = re.sub(r"(</(?:div|p|li|ul|ol)>)[ \t]*\n+", r"\1", h, flags=re.I)
+    h = re.sub(r"\n+[ \t]*(<(?:div|p|li|ul|ol)[\s>])", r"\1", h, flags=re.I)
+    return h
+
+
 def render(db, ot_id, key, fallback="", fallback_html=None, style="", hide_empty=False, bullets=False):
     """HTML لبلوك الملاحظة. fallback = نص عادي (يُهرَّب وتُحفظ أسطره)، أو fallback_html جاهز وآمن (مثل render_conclusion)."""
     stored = get(db, ot_id, key) if ot_id else None
@@ -50,6 +60,7 @@ def render(db, ot_id, key, fallback="", fallback_html=None, style="", hide_empty
         inner = ("<ul>" + "".join("<li>%s</li>" % escape(l) for l in lines) + "</ul>") if lines else ""
     else:
         inner = escape(str(fallback or "")).replace("\r\n", "\n").replace("\n", "<br>")
+    inner = _tidy_lines(inner)
     if hide_empty and not re.sub(r"<[^>]*>|&nbsp;|\s", "", inner):
         return ""
     attrs = ' class="rich-note" dir="ltr"'

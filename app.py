@@ -1259,7 +1259,7 @@ def render_conclusion_filter(text):
     if not text:
         return ""
     colors = get_conclusion_marker_colors(get_db())
-    lines = str(text).split("\n")
+    lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")   # v316: \r كان يتحول لسطر زائد (مسافة كبيرة بين الأسطر)
     rendered = []
     for line in lines:
         pos = 0
@@ -14737,7 +14737,7 @@ def _post_save_background(visit_id, order_test_ids=()):
                         except Exception:
                             pass
                         try:
-                            _maybe_archive_visit_pdf(wdb, visit_id)
+                            _maybe_archive_visit_pdf(wdb, visit_id, force=True)   # v316: يكفي تحليل مكتمل واحد — الملف نفسه يكبر كلما اكتمل تحليل جديد لنفس الزيارة
                         except Exception:
                             pass
                     finally:
@@ -14880,13 +14880,28 @@ def _maybe_archive_visit_pdf(db, visit_id, force=False):
             dt = datetime.fromisoformat(visit["created_at"])
         except (TypeError, ValueError):
             dt = datetime.now()
-        stamp_part = dt.strftime("%Y-%m-%d %H-%M")
-        filename = f"{safe_name} - {stamp_part}.pdf"
+        # v316: اسم الملف = اسم المريض - تاريخ الزيارة - رقم الزيارة. نفس الزيارة = نفس الملف دائماً (حتى لو اكتمل تحليل بعد شهر يتحدّث ويضاف لنفس الملف)،
+        # وزيارة جديدة (حتى بنفس اليوم) = رقم زيارة جديد = ملف جديد. عنوان الـPDF (اللي يظهر ببرنامج الـPDF) = اسم المريض فقط.
+        stamp_part = dt.strftime("%Y-%m-%d")
+        _reg = _re2.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(visit["registration_number"] or "")).strip() or ("v%s" % visit_id)
+        filename = f"{safe_name} - {stamp_part} - {_reg}.pdf"
         pdf_path = os.path.join(archive_dir, filename)
         _other = db.execute("SELECT visit_id FROM saved_reports WHERE pdf_path=? AND visit_id<>?", (pdf_path, visit_id)).fetchone()
-        if _other:  # نفس الاسم ونفس الدقيقة لزيارة ثانية: نضيف رقم التسجيل
-            pdf_path = os.path.join(archive_dir, f"{safe_name} - {stamp_part} - {visit['registration_number']}.pdf")
+        if _other:  # نفس الاسم والتاريخ والرقم لزيارة ثانية (نادر): نضيف رقم الزيارة الداخلي
+            pdf_path = os.path.join(archive_dir, f"{safe_name} - {stamp_part} - {_reg} - {visit_id}.pdf")
+        try:
+            _old = db.execute("SELECT pdf_path FROM saved_reports WHERE visit_id=?", (visit_id,)).fetchone()
+            _old = _old["pdf_path"] if _old else None
+        except Exception:
+            _old = None
         _v86_html_to_pdf(html_content, request.url_root, pdf_path)
+        try:   # ملف قديم بتسمية سابقة لنفس الزيارة (اسم + تاريخ ووقت) → نحذفه حتى ما يتكرر
+            if _old and os.path.normcase(os.path.abspath(_old)) != os.path.normcase(os.path.abspath(pdf_path)) \
+                    and os.path.exists(_old) and os.path.exists(pdf_path) \
+                    and os.path.normcase(os.path.abspath(os.path.dirname(_old))) == os.path.normcase(os.path.abspath(archive_dir)):
+                os.remove(_old)
+        except Exception:
+            pass
     except Exception:
         _v74_log_exc("PDF archive generation failed for visit %s" % visit_id)
         return False
@@ -15263,20 +15278,61 @@ def pdf_archive():
     archive_dir = _get_pdf_archive_dir(db)
     # v78: القائمة = كل الزيارات المكتملة (غير المحذوفة من الأرشيف) — الـPDF يتولّد عند الفتح لو مو موجود
     db.execute("CREATE TABLE IF NOT EXISTS archive_deleted (visit_id INTEGER PRIMARY KEY, deleted_at TEXT, deleted_by TEXT)")
-    like = f"%{q}%"
-    rows = db.execute(
-        "SELECT v.id AS visit_id, v.registration_number, p.full_name, v.created_at AS visit_at, "
+    # v317: البحث صار بالبايثون (يتجاهل اختلاف أ/ا و ى/ي و ة/ه والتشكيل، وكل كلمة بالبحث لازم تنطبق على الاسم أو رقم التسجيل أو الهاتف أو
+    # تاريخ الزيارة أو اسم تحليل) — وكل زيارة تظهر معها تحاليلها وتاريخ اكتمال كل تحليل.
+    rows_all = db.execute(
+        "SELECT v.id AS visit_id, v.registration_number, p.full_name, p.phone AS phone, v.created_at AS visit_at, "
         "COALESCE(sr.updated_at, v.created_at) AS updated_at, "
         "COALESCE(NULLIF(sr.referring_doctor_name,''), d.full_name, '') AS doctor_name, "
-        "COALESCE(NULLIF(sr.referral_center_name,''), rc.name, '') AS center_name "
+        "COALESCE(NULLIF(sr.referral_center_name,''), rc.name, '') AS center_name, "
+        "(SELECT COUNT(*) FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=v.id AND ot.status NOT IN ('Completed','Verified')) AS pending "
         "FROM visits v JOIN patients p ON p.id = v.patient_id LEFT JOIN saved_reports sr ON sr.visit_id = v.id "
         "LEFT JOIN doctors d ON d.id = v.doctor_id LEFT JOIN referral_centers rc ON rc.id = v.referral_center_id "
-        "WHERE (? = '%%' OR p.full_name LIKE ? OR CAST(v.registration_number AS TEXT) LIKE ? OR p.phone LIKE ?) "
-        "AND v.id NOT IN (SELECT visit_id FROM archive_deleted) "
-        "AND EXISTS (SELECT 1 FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=v.id) "
-        "AND NOT EXISTS (SELECT 1 FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=v.id "
-        "AND ot.status NOT IN ('Completed','Verified')) "
-        "ORDER BY v.id DESC LIMIT 200", (like, like, like, like)).fetchall()
+        "WHERE v.id NOT IN (SELECT visit_id FROM archive_deleted) "
+        "AND EXISTS (SELECT 1 FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=v.id "
+        "AND ot.status IN ('Completed','Verified')) "
+        "ORDER BY v.created_at DESC, v.id DESC LIMIT 5000").fetchall()
+    _tests_by_visit = {}
+    try:
+        for t in db.execute(
+                "SELECT o.visit_id AS visit_id, td.name AS test_name, ot.status AS status, MAX(r.entered_at) AS done_at "
+                "FROM order_tests ot JOIN orders o ON o.id=ot.order_id JOIN test_definitions td ON td.id=ot.test_definition_id "
+                "LEFT JOIN results r ON r.order_test_id=ot.id GROUP BY ot.id ORDER BY ot.id").fetchall():
+            _done = t["status"] in ("Completed", "Verified")
+            _tests_by_visit.setdefault(t["visit_id"], []).append(
+                {"name": t["test_name"] or "", "done": _done, "date": (str(t["done_at"] or "")[:16].replace("T", " ") if _done else "")})
+    except Exception:
+        _tests_by_visit = {}
+
+    def _arn(x):
+        x = str(x or "")
+        x = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", x)
+        for a1, b1 in (("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ى", "ي"), ("ة", "ه"), ("ؤ", "و"), ("ئ", "ي")):
+            x = x.replace(a1, b1)
+        return re.sub(r"\s+", " ", x).strip().lower()
+
+    def _date_keys(v):
+        v = str(v or "")[:10]
+        try:
+            y, m, d = v.split("-")
+            return " ".join((v, "%s/%s/%s" % (int(d), int(m), y), "%02d/%02d/%s" % (int(d), int(m), y), "%02d-%02d-%s" % (int(d), int(m), y)))
+        except Exception:
+            return v
+
+    rows = []
+    words = [w for w in _arn(q).split(" ") if w]
+    for r in rows_all:
+        tests = _tests_by_visit.get(r["visit_id"], [])
+        if words:
+            hay = _arn(" ".join([str(r["full_name"] or ""), str(r["registration_number"] or ""), str(r["phone"] or ""), _date_keys(r["visit_at"])]
+                                + [t["name"] + " " + _date_keys(t["date"]) for t in tests]))
+            if not all(w in hay for w in words):
+                continue
+        d = dict(r)
+        d["tests"] = tests
+        rows.append(d)
+        if len(rows) >= 200:
+            break
     return render_template("pdf_archive.html", rows=rows, q=q, archive_configured=True, archive_dir=archive_dir)
 
 
@@ -15295,7 +15351,7 @@ def pdf_archive_open(visit_id):
     if not row or not row["pdf_path"] or not os.path.exists(row["pdf_path"]):
         # v72: غير مؤرشف (زيارة قديمة أو انحذف الملف) => نولّده الآن من نفس اللوحة المصممة ونحفظه
         try:
-            _maybe_archive_visit_pdf(db, visit_id)
+            _maybe_archive_visit_pdf(db, visit_id, force=True)
         except Exception:
             pass
         row = get_saved_report(db, visit_id)
@@ -21472,6 +21528,8 @@ def _v86_html_to_pdf(html_content, url_root, pdf_path):
     try:   # v211: عنوان الصفحة = اسم الملف (وإلا يظهر about:blank ببرنامج الـPDF)
         _tt = os.path.splitext(os.path.basename(pdf_path))[0]
         _tt = re.sub(r"\s*\(\d+\)$", "", _tt)
+        _tt = re.sub(r"_[a-z0-9_]{8}$", "", _tt)                         # v316: لاحقة mkstemp العشوائية
+        _tt = re.sub(r"[\s_]*[-–]?[\s_]*\d{4}-\d{2}-\d{2}.*$", "", _tt).strip(" _-") or _tt   # عنوان PDF = اسم المريض فقط (بدون التاريخ/رقم الزيارة)
         if _tt and isinstance(html_content, str):
             _te = escape(_tt)
             if re.search(r"<title>.*?</title>", html_content, re.S | re.I):
@@ -21932,7 +21990,7 @@ def _v87_archive_path(db, visit_id):
     row = get_saved_report(db, visit_id)
     if not row or not row["pdf_path"] or not os.path.exists(row["pdf_path"]):
         try:
-            _maybe_archive_visit_pdf(db, visit_id)
+            _maybe_archive_visit_pdf(db, visit_id, force=True)
             _V88_ARCHIVE_ERR.pop(visit_id, None)
         except Exception as _e:   # noqa: BLE001  v88: نحتفظ بالسبب حتى تظهره الواجهة بدل ما يفشل بصمت
             _V88_ARCHIVE_ERR[visit_id] = "%s: %s" % (type(_e).__name__, _e)
@@ -28040,7 +28098,7 @@ _V313_CSS = ('<style id="lis-arw-css">'
     '.lisarw .la-t:first-child:after{top:50%}.lisarw .la-t:last-child:after{bottom:50%}'
     '.lisarw .la-ts.la-one .la-t:after{display:none}'
     '.lisarw .la-h{position:absolute;left:calc(13px*var(--z));top:50%;transform:translateY(-50%);width:calc(12px*var(--z));height:calc(12px*var(--z))}'
-    '.lisarw .la-x{display:block}'
+    '.lisarw .la-x{display:block;overflow-wrap:anywhere;word-break:break-word}'
     '</style>')
 
 

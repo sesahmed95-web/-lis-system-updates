@@ -16,6 +16,19 @@ from pathlib import Path
 
 _playwright_lock = threading.Lock()
 
+# v316: صفحات التقارير تفرّغ document.title عند beforeprint (لإخفاء العنوان بالطباعة العادية) — Playwright يطلق الحدث فيصير عنوان الـPDF «about:blank».
+# نمنع تفريغ العنوان أثناء توليد الـPDF حتى يظهر اسم المريض ببرنامج الـPDF.
+_KEEP_TITLE_JS = """(() => { try { const d = Object.getOwnPropertyDescriptor(Document.prototype, 'title');
+  Object.defineProperty(document, 'title', { configurable: true, get() { return d.get.call(document); },
+    set(v) { if (v !== '' && v != null) d.set.call(document, v); } }); } catch (e) {} })()"""
+
+
+def _keep_title(page):
+    try:
+        page.evaluate(_KEEP_TITLE_JS)
+    except Exception:
+        pass
+
 
 def _inject_base(html_content: str, base_url: str) -> str:
     if "<head>" in html_content and "<base " not in html_content:
@@ -94,6 +107,7 @@ def _render(browser, html2, output_path):
     try:
         page = ctx.new_page()
         page.set_content(html2, wait_until="load")
+        _keep_title(page)
         page.emulate_media(media="print")
         page.pdf(path=output_path, format="A4", print_background=True,
                  margin={"top": "10mm", "bottom": "10mm", "left": "8mm", "right": "8mm"})
@@ -187,6 +201,7 @@ def html_to_pdf(html_content: str, base_url: str, output_path: str) -> None:
                 try:
                     page = browser.new_page()
                     page.set_content(html2, wait_until="load")
+                    _keep_title(page)
                     page.emulate_media(media="print")
                     page.pdf(path=output_path, format="A4", print_background=True,
                              margin={"top": "10mm", "bottom": "10mm", "left": "8mm", "right": "8mm"})

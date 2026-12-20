@@ -6184,3 +6184,4 @@
     sock.connect(sa)
 
 [2026-12-20T13:38:34] SLOW 20.1s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
+[2026-12-20T13:56:30] SLOW 3.9s GET /lis-selfcheck? (lis_selfcheck)
