@@ -64,7 +64,7 @@
   }
   function build() {
     bar = document.createElement('div'); bar.className = 'rs-np';
-    bar.style.cssText = 'position:absolute;z-index:99998;background:#0f172a;color:#fff;border-radius:8px;padding:3px 5px;display:none;white-space:nowrap;direction:ltr;box-shadow:0 2px 8px rgba(0,0,0,.35)';
+    bar.style.cssText = 'position:absolute;z-index:99998;background:#0f172a;color:#fff;border-radius:8px;padding:3px 5px;display:none;align-items:center;gap:2px;white-space:nowrap;direction:ltr;box-shadow:0 2px 8px rgba(0,0,0,.35)';
     var B = el('button', 'B', 'غامق', toggle('bold')); B.style.fontWeight = '700';
     var N = el('button', 'N', 'ناعم (Narrow)', toggle('narrow')); N.style.fontStretch = 'condensed';
     var U = el('button', 'U', 'خط تحت النتيجة', toggle('under')); U.style.textDecoration = 'underline';
@@ -74,9 +74,9 @@
     bar.append(B, N, U, CA, CF, el('button', '⇤', 'يسار', function () { setv('align', 'left'); }), el('button', '≡', 'وسط', function () { setv('align', 'center'); }), el('button', '⇥', 'يمين', function () { setv('align', 'right'); }),
       el('button', '؟', 'علامة استفهام', function () { var e = entry(); if (e.mark === '?') delete e.mark; else e.mark = '?'; save(e); }),
       el('button', '!', 'علامة تعجب', function () { var e = entry(); if (e.mark === '!') delete e.mark; else e.mark = '!'; save(e); }));
-    var sz = document.createElement('input'); sz.type = 'number'; sz.min = 8; sz.max = 40; sz.title = 'حجم الخط'; sz.style.cssText = 'width:64px;margin:0 2px'; sz.onchange = function () { setv('size', sz.value ? +sz.value : ''); }; sz.id = 'rfSize';
-    var ff = document.createElement('select'); ff.title = 'نوع الخط'; ff.id = 'rfFam'; FONTS.forEach(function (f) { ff.add(new Option(f || 'الخط', f)); }); ff.onchange = function () { setv('family', ff.value); };
-    var co = document.createElement('input'); co.type = 'color'; co.title = 'لون الخط'; co.id = 'rfCol'; co.style.cssText = 'width:28px;height:22px;padding:0;vertical-align:middle'; co.onchange = function () { setv('color', co.value); };
+    var sz = document.createElement('input'); sz.type = 'number'; sz.min = 8; sz.max = 40; sz.title = 'حجم الخط'; sz.style.cssText = 'margin:0 2px;box-sizing:border-box'; [['width','64px'],['min-width','64px'],['max-width','64px'],['height','26px'],['min-height','26px'],['padding','0 4px']].forEach(function (q) { sz.style.setProperty(q[0], q[1], 'important'); }); sz.onchange = function () { setv('size', sz.value ? +sz.value : ''); }; sz.id = 'rfSize';
+    var ff = document.createElement('select'); ff.title = 'نوع الخط'; ff.id = 'rfFam'; [['width','120px'],['min-width','120px'],['max-width','120px'],['height','26px'],['min-height','26px']].forEach(function (q) { ff.style.setProperty(q[0], q[1], 'important'); }); FONTS.forEach(function (f) { ff.add(new Option(f || 'الخط', f)); }); ff.onchange = function () { setv('family', ff.value); };
+    var co = document.createElement('input'); co.type = 'color'; co.title = 'لون الخط'; co.id = 'rfCol'; co.style.cssText = 'padding:0;vertical-align:middle'; [['width','28px'],['min-width','28px'],['max-width','28px'],['height','22px'],['min-height','22px']].forEach(function (q) { co.style.setProperty(q[0], q[1], 'important'); }); co.onchange = function () { setv('color', co.value); };
     bar.append(sz, ff, co, el('button', '✖', 'إلغاء تنسيق هذا الحقل (لهذا المريض)', function () { save({}); preview(cur, {}); }));
     bar.append(el('button', '⭐', 'احفظ هذا التنسيق افتراضيًا لكل المرضى لهذا الحقل في هذا التقرير فقط (حتى تغيّره)', function () { var e = entry(); delete e._none; setDef(e); }),
       el('button', '☆', 'ألغِ التنسيق الافتراضي لهذا الحقل في هذا التقرير', function () { setDef({}); }));
@@ -90,8 +90,8 @@
        حتى ما يغطي الأزرار. الحقول الباقية يبقى الشريط عائماً فوقها مثل قبل. */
     var td = inp.closest('td'), tools = td && td.querySelector('.math-toolbar, .conclusion-toolbar');
     if (tools) {
-      bar.style.position = 'static'; bar.style.display = 'block'; bar.style.margin = '0 0 4px'; bar.style.width = 'fit-content'; bar.style.maxWidth = '100%';
-      bar.style.whiteSpace = 'normal'; bar.style.zIndex = '1';
+      bar.style.position = 'static'; bar.style.display = 'flex'; bar.style.margin = '0 0 4px'; bar.style.width = 'fit-content'; bar.style.maxWidth = '100%';
+      bar.style.whiteSpace = 'normal'; bar.style.flexWrap = 'wrap'; bar.style.zIndex = '1';
       if (bar.nextSibling !== inp || bar.parentNode !== inp.parentNode) inp.parentNode.insertBefore(bar, inp);
       return;
     }
@@ -99,13 +99,13 @@
     var host = inp.offsetParent;
     if (host && host !== document.body && host !== document.documentElement) {
       if (bar.parentNode !== host) host.appendChild(bar);
-      bar.style.position = 'absolute'; bar.style.margin = '0'; bar.style.width = ''; bar.style.maxWidth = ''; bar.style.whiteSpace = 'nowrap'; bar.style.zIndex = '99998'; bar.style.display = 'block';
+      bar.style.position = 'absolute'; bar.style.margin = '0'; bar.style.width = ''; bar.style.maxWidth = ''; bar.style.whiteSpace = 'nowrap'; bar.style.flexWrap = 'nowrap'; bar.style.zIndex = '99998'; bar.style.display = 'flex';
       bar.style.left = inp.offsetLeft + 'px'; bar.style.top = (inp.offsetTop - bar.offsetHeight - 3) + 'px';
       return;
     }
     if (bar.parentNode !== document.body) document.body.append(bar);
-    bar.style.position = 'absolute'; bar.style.margin = '0'; bar.style.width = ''; bar.style.maxWidth = ''; bar.style.whiteSpace = 'nowrap'; bar.style.zIndex = '99998';
-    var r = inp.getBoundingClientRect(); bar.style.display = 'block';
+    bar.style.position = 'absolute'; bar.style.margin = '0'; bar.style.width = ''; bar.style.maxWidth = ''; bar.style.whiteSpace = 'nowrap'; bar.style.flexWrap = 'nowrap'; bar.style.zIndex = '99998';
+    var r = inp.getBoundingClientRect(); bar.style.display = 'flex';
     bar.style.top = (window.scrollY + r.top - bar.offsetHeight - 3) + 'px'; bar.style.left = (window.scrollX + r.left) + 'px';
   }
   document.addEventListener('DOMContentLoaded', function () {
