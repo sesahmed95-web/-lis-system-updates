@@ -10,6 +10,7 @@
       <select name="center_id" onchange="this.form.submit()"><option value="">— اختر —</option>
       {% for l in labs %}<option value="{{ l['id'] }}" {{ 'selected' if l['id'] == center_id else '' }}>{{ l['name'] }}</option>{% endfor %}</select></div>
     <a class="btn secondary" href="{{ url_for('referral_labs_list') }}">إدارة المختبرات</a>
+    <a class="btn secondary" href="{{ url_for('v322_price_import', kind='center', lab_id=center_id or '') }}">📥 استيراد قائمة أسعار (Word/PDF)</a>
   </form>
 
   {% if center_id %}

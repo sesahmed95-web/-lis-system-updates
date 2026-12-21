@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="{{ 'rtl' if lang == 'ar' else 'ltr' }}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ brand_name }}</title>
+<link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='icon/lab-icon.ico') }}">
+<link rel="shortcut icon" type="image/x-icon" href="{{ url_for('static', filename='icon/lab-icon.ico') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<style>
+  /* ألوان الواجهة العامة (المطلوب: تغيير ألوان الخلفية بكل صفحات
+     البرنامج -- الشريط الجانبي، صفحة زيارة جديدة، وبقية الصفحات -- من
+     صفحة الإعدادات). هذا يعرّف متغيرين على مستوى الصفحة كلها؛ أي عنصر
+     بملف static/css/style.css أو بأي قالب يستخدم أصلاً var(--primary)
+     أو var(--page-bg) يتغيّر تلقائيًا. لون hex مكتوب مباشرة (ثابت) داخل
+     قالب معيّن بدل ما يستخدم أحد هذين المتغيرين ما يتأثر -- يحتاج
+     تحويله لمتغير لحاله أول (راجعني بالملف المحدد لو تحتاج هذا). */
+  :root {
+    --primary: {{ theme_primary_color|default('#205072') }};
+    --page-bg: {{ theme_page_bg_color|default('#F3F6F8') }};
+  }
+</style>
+<style>
+  /* القوائم المنسدلة بالشريط الجانبي (Front Desk, Workbench, Billing
+     Center, Master Definitions, Management) -- كل عنوان قائمة رئيسية
+     صار قابل للطي/الفتح بضغطة، مع سهم صغير يتقلّب حسب الحالة. مكان
+     السهم والقائمة نفسها يتبع اتجاه الصفحة تلقائيًا (يمين لو عربي بحكم
+     dir="rtl" على <html>، يسار لو انكليزي) بدون أي CSS إضافي مطلوب هنا
+     لأن dir موروث أصلاً من صفحة الـbody بالكامل. */
+  .nav-group-toggle { display:flex; align-items:center; justify-content:space-between;
+    cursor:pointer; user-select:none; }
+  .nav-group-arrow { display:inline-block; transition: transform .15s ease; font-size:11px; opacity:.7; }
+  .nav-group.collapsed .nav-group-arrow { transform: rotate(-90deg); }
+  .nav-group.collapsed .nav-group-links { display:none; }
+</style>
+<style>
+  /* إخفاء/إظهار القائمة الجانبية (زر ☰ بالشريط العلوي) -- الحالة تُحفظ بالمتصفح */
+  html.sidebar-hidden .sidebar { display: none !important; }
+  /* .app-shell عندك flex و .main فيها flex:1 (راجع style.css) فتتمدد تلقائيًا لما تختفي القائمة */
+  @media print { .sidebar-toggle-btn { display: none !important; } }
+</style>
+<script>
+  try { if (localStorage.getItem("lis-sidebar-hidden") === "1") document.documentElement.classList.add("sidebar-hidden"); } catch (e) {}
+  function toggleSidebar() {
+    var on = document.documentElement.classList.toggle("sidebar-hidden");
+    try { localStorage.setItem("lis-sidebar-hidden", on ? "1" : "0"); } catch (e) {}
+  }
+</script>
+<script>
+  // "⬅️ رجوع" بشريط العنوان العلوي (كل الصفحات ما عدا الرئيسية): يرجع
+  // لنفس الصفحة/القسم اللي جاي منه المستخدم (history.back())، وإذا ما
+  // كان فيه تاريخ تصفح حقيقي بنفس الموقع (مثلاً فتح الرابط مباشرة بتبويب
+  // جديد، أو جاي من موقع خارجي) يرجعه للرئيسية بدل ما يطلع بصفحة فاضية
+  // أو يطلع برّا الموقع بالغلط.
+  var DASHBOARD_URL = "{{ url_for('dashboard') }}";
+  function smartGoBack() {
+    var sameSiteReferrer = document.referrer && document.referrer.indexOf(window.location.origin) === 0;
+    if (sameSiteReferrer && window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.href = DASHBOARD_URL;
+    }
+  }
+</script>
+<script>
+  // حتى لو نسى المستخدم يطفّي خيار "Headers and footers" بنافذة الطباعة،
+  // خلي عنوان التبويب (اللي يطلعه المتصفح بمنتصف رأس الطباعة) فاضي وقت
+  // الطباعة تحديداً، عشان ما يطلع اسم المختبر/الطبيب هناك بالإضافة لغيره
+  // من عناصر التصميم. يرجع العنوان لطبيعته بعد الطباعة مباشرة.
+  (function () {
+    var savedTitle = null;
+    window.addEventListener("beforeprint", function () {
+      savedTitle = document.title;
+      document.title = "";
+    });
+    window.addEventListener("afterprint", function () {
+      if (savedTitle !== null) document.title = savedTitle;
+    });
+  })();
+</script>
+<style>
+  /* ===== مظهر 3D (اختياري) — يعمل فقط عند html.ui3d؛ لا يمس الطباعة ===== */
+  html.ui3d body { background: radial-gradient(1200px 600px at 20% -10%, #ffffff 0%, var(--page-bg) 60%) fixed; }
+  html.ui3d .card, html.ui3d .rb-box {
+    border: 1px solid rgba(15,23,42,.08) !important; border-radius: 14px !important;
+    background: linear-gradient(180deg, #fff 0%, #F8FAFC 100%) !important;
+    box-shadow: 0 1px 0 #fff inset, 0 2px 4px rgba(15,23,42,.06), 0 10px 22px -8px rgba(15,23,42,.22), 0 24px 40px -22px rgba(15,23,42,.25) !important;
+    transition: transform .18s ease, box-shadow .18s ease;
+  }
+  html.ui3d .card:hover { transform: translateY(-2px); box-shadow: 0 1px 0 #fff inset, 0 4px 8px rgba(15,23,42,.08), 0 18px 30px -10px rgba(15,23,42,.28), 0 30px 50px -24px rgba(15,23,42,.3) !important; }
+  html.ui3d .btn {
+    border-radius: 10px !important; border: 1px solid rgba(0,0,0,.18) !important;
+    background-image: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,0) 55%) !important;
+    box-shadow: 0 3px 0 rgba(0,0,0,.28), 0 6px 10px -2px rgba(15,23,42,.25) !important;
+    transition: transform .08s ease, box-shadow .08s ease; position: relative; top: 0;
+  }
+  html.ui3d .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 0 rgba(0,0,0,.28), 0 9px 14px -2px rgba(15,23,42,.28) !important; }
+  html.ui3d .btn:active { transform: translateY(3px); box-shadow: 0 0 0 rgba(0,0,0,.28), 0 2px 4px rgba(15,23,42,.25) !important; }
+  html.ui3d .btn.secondary { background-color: #fff !important; background-image: linear-gradient(180deg, #fff, #EEF2F7) !important; }
+  html.ui3d input[type=text], html.ui3d input[type=number], html.ui3d input[type=search], html.ui3d input[type=password],
+  html.ui3d input[type=date], html.ui3d input[type=time], html.ui3d select, html.ui3d textarea {
+    border-radius: 9px !important; border: 1px solid #CBD5E1 !important; background: #FBFCFE !important;
+    box-shadow: inset 0 2px 4px rgba(15,23,42,.10), 0 1px 0 #fff !important;
+  }
+  html.ui3d input:focus, html.ui3d select:focus, html.ui3d textarea:focus {
+    outline: none !important; border-color: var(--primary) !important;
+    box-shadow: inset 0 2px 4px rgba(15,23,42,.10), 0 0 0 3px rgba(38,82,156,.18) !important; }
+  html.ui3d .sidebar { box-shadow: 8px 0 24px -8px rgba(15,23,42,.45), inset -1px 0 0 rgba(255,255,255,.12) !important; }
+  html.ui3d .nav-link { border-radius: 9px; transition: transform .12s ease, background .12s ease, box-shadow .12s ease; }
+  html.ui3d .nav-link:hover { transform: translateX(-3px); box-shadow: 0 6px 12px -4px rgba(0,0,0,.35); }
+  html.ui3d .nav-link.active { box-shadow: inset 0 2px 4px rgba(0,0,0,.28), 0 1px 0 rgba(255,255,255,.18); }
+  html.ui3d table { border-collapse: separate; border-spacing: 0; }
+  html.ui3d table thead th { background: linear-gradient(180deg, #F1F5F9, #E2E8F0) !important; box-shadow: 0 2px 3px -1px rgba(15,23,42,.18); }
+  html.ui3d table tbody tr { transition: transform .1s ease, box-shadow .1s ease; }
+  html.ui3d table tbody tr:hover { box-shadow: 0 6px 14px -6px rgba(15,23,42,.3); position: relative; z-index: 1; background: #fff; }
+  html.ui3d .badge { box-shadow: 0 2px 0 rgba(0,0,0,.18), 0 3px 6px -2px rgba(15,23,42,.25); }
+  @media print { html.ui3d .card, html.ui3d .btn, html.ui3d input, html.ui3d select, html.ui3d textarea { box-shadow: none !important; background-image: none !important; } html.ui3d body { background: #fff !important; } }
+
+</style>
+<script>
+  (function () {
+    if ({{ 'true' if ui_3d else 'false' }}) document.documentElement.classList.add('ui3d');
+  })();
+</script>
+</head>
+<body>
+<script>
+  if (localStorage.getItem("lis-theme") === "dark") document.documentElement.classList.add("dark");
+</script>
+{% if license_banner %}
+<div style="background:#fbbf24; color:#111827; text-align:center; padding:6px; font-weight:600;">
+  ⏳ {{ license_banner }}
+</div>
+{% endif %}
+{% if is_designer %}
+<a href="{{ url_for('designer_panel') }}" title="لوحة المصمم"
+   style="position:fixed; bottom:18px; {{ 'left:18px;' if lang=='ar' else 'right:18px;' }} z-index:9999;
+          width:48px; height:48px; border-radius:50%; background:#111827; color:#fbbf24;
+          display:flex; align-items:center; justify-content:center; font-size:22px;
+          box-shadow:0 4px 14px rgba(0,0,0,.35); text-decoration:none;">
+  🛠️
+</a>
+{% endif %}
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      {% if logo_url %}<img src="{{ logo_url }}" alt="logo" class="brand-logo">{% else %}🧪{% endif %}
+      <span>{{ brand_name }}</span>
+    </div>
+    <nav>
+      {# صلاحية روابط الحسابات: تتبع نفس منطق الباك-إند (roles_required = واجهة مختبر/الاثنين معًا،
+         وجلسة المصمم تتخطى الفحص). كانت تعتمد على current_role فقط، فلما يكون الدور "designer"
+         (أو فاضي) كل روابط الحسابات تختفي رغم إن الصفحات نفسها مسموحة. #}
+      {% set is_designer = session.get('designer_id') %}
+      {% set can_reports = is_designer or session.get('interface') in ('lab', 'both') or current_role in ['admin', 'accountant', 'supervisor'] and session.get('interface') is none %}
+      <div class="nav-group">
+        <a class="nav-link {{ 'active' if request.path == '/' else '' }}" href="{{ url_for('dashboard') }}">📊 {{ t('dashboard') }}</a>
+      </div>
+      {# المطلوب 3: Front Desk تظهر لو الواجهة استقبال أو "الاثنين معًا"
+         (أو ما اختار المستخدم واجهة بعد -- حسابات قديمة قبل هذي الميزة
+         تبقى تشتغل بدون أي تغيير). #}
+      {% if session.get('interface') in (None, 'reception', 'both') %}
+      <div class="nav-group">
+        <div class="nav-group-title nav-group-toggle" data-group="front_desk" onclick="lisToggleNavGroup(this)">
+          <span>{{ t('front_desk') }}</span><span class="nav-group-arrow">▾</span>
+        </div>
+        <div class="nav-group-links">
+        <a class="nav-link {{ 'active' if request.path == url_for('new_visit') else '' }}" href="{{ url_for('new_visit') }}">➕ {{ t('new_visit') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('visits_list') else '' }}" href="{{ url_for('visits_list') }}">📋 {{ t('visits') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('recent_visits_page') else '' }}" href="{{ url_for('recent_visits_page') }}">🕒 {{ 'آخر الزيارات' if lang=='ar' else 'Recent Visits' }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('patients_list') else '' }}" href="{{ url_for('patients_list') }}">🧑‍🤝‍🧑 {{ t('patients') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('quick_entry') else '' }}" href="{{ url_for('quick_entry') }}">⚡ {{ 'الإدخال السريع' if lang=='ar' else 'Quick Entry' }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('results_list') else '' }}" href="{{ url_for('results_list') }}">📝 {{ 'إدخال النتائج' if lang=='ar' else 'Enter Results' }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('completed_results') else '' }}" href="{{ url_for('completed_results') }}">✅ {{ 'النتائج المكتملة' if lang=='ar' else 'Completed Results' }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('pdf_archive') else '' }}" href="{{ url_for('pdf_archive') }}">🗄️ أرشيف PDF</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('followups_list') else '' }}" href="{{ url_for('followups_list') }}">📞 {{ t('patients_followup') }}</a>
+        {% if can_reports or current_role in ['supervisor', 'admin'] %}
+        <a class="nav-link {{ 'active' if request.path == url_for('whatsapp_queue') else '' }}" href="{{ url_for('whatsapp_queue') }}">📱 طابور واتساب</a>
+        {% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% if session.get('interface') in (None, 'lab', 'both') %}
+      <div class="nav-group">
+        <div class="nav-group-title nav-group-toggle" data-group="workbench" onclick="lisToggleNavGroup(this)">
+          <span>{{ t('workbench') }}</span><span class="nav-group-arrow">▾</span>
+        </div>
+        <div class="nav-group-links">
+        <a class="nav-link {{ 'active' if request.path == url_for('orders_list') else '' }}" href="{{ url_for('orders_list') }}">🧬 {{ t('orders') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('samples_collection') else '' }}" href="{{ url_for('samples_collection') }}">🩸 {{ t('samples_collection') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('samples_accession') else '' }}" href="{{ url_for('samples_accession') }}">📥 {{ t('samples_accession') }}</a>
+        {% if session.get('interface') == 'lab' %}
+        <a class="nav-link {{ 'active' if request.path == url_for('quick_entry') else '' }}" href="{{ url_for('quick_entry') }}">⚡ {{ 'الإدخال السريع' if lang=='ar' else 'Quick Entry' }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('completed_results') else '' }}" href="{{ url_for('completed_results') }}">✅ {{ 'النتائج المكتملة' if lang=='ar' else 'Completed Results' }}</a>
+        {% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% if session.get('interface') in (None, 'reception', 'both') or can_reports %}
+      <div class="nav-group">
+        <div class="nav-group-title nav-group-toggle" data-group="billing_center" onclick="lisToggleNavGroup(this)">
+          <span>{{ t('billing_center') }}</span><span class="nav-group-arrow">▾</span>
+        </div>
+        <div class="nav-group-links">
+        <a class="nav-link {{ 'active' if request.path == url_for('registers') else '' }}" href="{{ url_for('registers') }}">💳 {{ t('registers') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('invoices_list') else '' }}" href="{{ url_for('invoices_list') }}">🧮 {{ t('invoices') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('daily_report') else '' }}" href="{{ url_for('daily_report') }}">🗓️ {{ t('daily_report') }}</a>
+        {% if can_reports %}
+        <a class="nav-link {{ 'active' if request.path == url_for('monthly_report') else '' }}" href="{{ url_for('monthly_report') }}">📅 {{ t('monthly_report') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('quarter_report') else '' }}" href="{{ url_for('quarter_report') }}">📈 التقرير الربع سنوي</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('half_year_report') else '' }}" href="{{ url_for('half_year_report') }}">📆 {{ t('half_year_report') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('annual_report') else '' }}" href="{{ url_for('annual_report') }}">📊 {{ t('annual_report') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('accounts_hub') else '' }}" href="{{ url_for('accounts_hub') }}">🗂️ كل الحسابات</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('accounts_search') else '' }}" href="{{ url_for('accounts_search') }}">🔍 بحث وتصدير الحسابات</a>
+        {% endif %}
+        {% if can_reports %}
+        <a class="nav-link {{ 'active' if request.path == url_for('rates') else '' }}" href="{{ url_for('rates') }}">💲 {{ t('rates') }}</a>
+        {% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {# المطلوب: Master Definitions وManagement تابعتين فعليًا لواجهة
+         "مختبر" أو "الاثنين معًا" بعد تحديث roles_required (بدل أي تمييز
+         فني/مسؤول قديم) — كانتا لسا معتمدتين هنا على current_role القديم،
+         وهذا كان سبب ظهورهم بالغلط لواجهة "استقبال" (لأن حساب الظل لكل
+         واجهة دوره الداخلي 'admin')، رغم إن الباك-إند يمنعها فعليًا لو
+         ضُغط عليها. صار الشرط هنا نفسه شرط قسم Workbench بالضبط. #}
+      {% if session.get('interface') in (None, 'lab', 'both') %}
+      <div class="nav-group">
+        <div class="nav-group-title nav-group-toggle" data-group="master_definitions" onclick="lisToggleNavGroup(this)">
+          <span>{{ t('master_definitions') }}</span><span class="nav-group-arrow">▾</span>
+        </div>
+        <div class="nav-group-links">
+        <a class="nav-link {{ 'active' if request.path == url_for('reference_ranges') else '' }}" href="{{ url_for('reference_ranges') }}">📐 {{ t('reference_ranges') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('packages_list') else '' }}" href="{{ url_for('packages_list') }}">📦 {{ t('packages') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('mapcodes_list') else '' }}" href="{{ url_for('mapcodes_list') }}">🔗 {{ t('mapcodes') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('quick_add_items') else '' }}" href="{{ url_for('quick_add_items') }}">⚡ {{ t('quick_add_items') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('suggestions_list') else '' }}" href="{{ url_for('suggestions_list') }}">💬 {{ t('suggestions') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('test_catalog') else '' }}" href="{{ url_for('test_catalog') }}">🧾 {{ t('test_catalog') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('parameter_order') else '' }}" href="{{ url_for('parameter_order') }}">🔢 ترتيب الباراميترات</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('unit_converter') else '' }}" href="{{ url_for('unit_converter') }}">📏 تعديل الوحدات</a>
+        </div>
+      </div>
+      {% endif %}
+      {% if session.get('interface') in (None, 'lab', 'both') %}
+      <div class="nav-group">
+        <div class="nav-group-title nav-group-toggle" data-group="management" onclick="lisToggleNavGroup(this)">
+          <span>{{ t('management') }}</span><span class="nav-group-arrow">▾</span>
+        </div>
+        <div class="nav-group-links">
+        <a class="nav-link {{ 'active' if request.path == url_for('doctors_list') else '' }}" href="{{ url_for('doctors_list') }}">🩺 {{ t('doctors') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('examining_doctor_rates_list') else '' }}" href="{{ url_for('examining_doctor_rates_list') }}">💰 أجور دكتور المختبر الفاحص</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('referral_labs_list') else '' }}" href="{{ url_for('referral_labs_list') }}">🧪 المختبرات المُرسِلة</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('partner_labs_page') else '' }}" href="{{ url_for('partner_labs_page') }}">📤 التحاليل المرسلة لمختبرات أخرى</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('v322_partner_accounts') else '' }}" href="{{ url_for('v322_partner_accounts') }}">💳 حسابات المختبرات المُرسَل إليها</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('v322_price_import') else '' }}" href="{{ url_for('v322_price_import') }}">📥 استيراد قائمة أسعار (Word/PDF)</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('v323_lab_statements') else '' }}" href="{{ url_for('v323_lab_statements') }}">🖨️ طباعة كشوفات المختبرات</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('report_designer') else '' }}" href="{{ url_for('report_designer') }}">🖨️ مصمم التقارير</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('stamps_manage') else '' }}" href="{{ url_for('stamps_manage') }}">🖋️ الأختام والتواقيع</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('ui_style_page') else '' }}" href="{{ url_for('ui_style_page') }}">🧊 مظهر الواجهة (3D)</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('app_settings') else '' }}" href="{{ url_for('app_settings') }}">⚙️ {{ t('settings') }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('dashboard_look') else '' }}" href="{{ url_for('dashboard_look') }}">🎨 مظهر الشاشة الرئيسية</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('report_integrity') else '' }}" href="{{ url_for('report_integrity') }}">🩺 {{ 'فحص سلامة التقارير' if lang=='ar' else 'Report integrity' }}</a>
+        <a class="nav-link {{ 'active' if request.path == url_for('backup_center') else '' }}" href="{{ url_for('backup_center') }}">💾 {{ 'نسخ احتياطي' if lang=='ar' else 'Backup' }}</a>
+        </div>
+      </div>
+      {% endif %}
+    </nav>
+    <div class="sidebar-footer">
+      {{ current_user }}<br>
+      <span style="opacity:.8">{{ current_role }}</span>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="title">
+        <button class="pill-btn sidebar-toggle-btn" type="button" onclick="toggleSidebar()"
+                title="إخفاء / إظهار القائمة الجانبية" style="margin-inline-end:8px;">☰</button>
+        {% if request.path != '/' %}
+        <button class="pill-btn" type="button" onclick="smartGoBack()" title="رجوع لنفس الصفحة/القسم السابق"
+                style="margin-inline-end:8px;">⬅️ رجوع</button>
+        <a class="pill-btn" href="{{ url_for('dashboard') }}" title="الرئيسية"
+           style="margin-inline-end:8px;">🏠 الرئيسية</a>
+        {% endif %}
+        {% block page_title %}{{ t('dashboard') }}{% endblock %}
+      </div>
+      <div class="topbar-search" style="position:relative; flex:1; max-width:340px; margin:0 14px;">
+        <input type="text" id="lisQuickSearchInput" autocomplete="off"
+               placeholder="🔎 بحث سريع عن أي نتيجة (اسم/رقم تسجيل/باركود)"
+               style="width:100%; padding:6px 10px; border-radius:8px; border:1px solid rgba(0,0,0,.15);">
+        <div id="lisQuickSearchResults" style="display:none; position:absolute; top:100%; inset-inline-start:0;
+             width:340px; max-width:90vw; background:#fff; color:#222; border-radius:8px; margin-top:4px;
+             box-shadow:0 10px 30px rgba(0,0,0,.25); max-height:360px; overflow-y:auto; z-index:9998;"></div>
+      </div>
+      <div class="controls">
+        <button class="pill-btn {{ 'active' if lang=='en' }}" onclick="location.href='{{ url_for('set_lang', lang='en') }}'">EN</button>
+        <button class="pill-btn {{ 'active' if lang=='ar' }}" onclick="location.href='{{ url_for('set_lang', lang='ar') }}'">AR</button>
+        <button class="pill-btn" onclick="toggleTheme()">🌓</button>
+        <span class="user-chip">{{ current_user }}</span>
+        <a class="pill-btn" href="{{ url_for('interface_choose') }}" title="تبديل الواجهة (استقبال/مختبر/الاثنين معًا)">🔀</a>
+        <a class="pill-btn" href="{{ url_for('logout') }}">{{ t('logout') }}</a>
+      </div>
+    </div>
+    <div class="content">
+      {% with messages = get_flashed_messages() %}
+        {% if messages %}
+          {% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}
+        {% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+<script>
+  // ------------------------------------------------------------------
+  // طي/فتح القوائم الرئيسية بالشريط الجانبي — حالة كل قائمة (مطوية أو
+  // لا) تُحفظ بـlocalStorage فتبقى كما تركها المستخدم بين الصفحات. أول
+  // مرة (ما فيه حالة محفوظة بعد) تُفتح تلقائيًا القائمة اللي فيها
+  // الصفحة الحالية (class="active")، والباقي تُطوى افتراضيًا.
+  // ------------------------------------------------------------------
+  function lisToggleNavGroup(titleEl) {
+    var group = titleEl.closest('.nav-group');
+    if (!group) return;
+    group.classList.toggle('collapsed');
+    var key = 'lis-nav-collapsed-' + titleEl.dataset.group;
+    localStorage.setItem(key, group.classList.contains('collapsed') ? '1' : '0');
+  }
+  document.querySelectorAll('.nav-group').forEach(function (group) {
+    var toggle = group.querySelector('.nav-group-toggle');
+    if (!toggle) return; // مجموعة "لوحة التحكم" المفردة بدون عنوان قابل للطي
+    var key = 'lis-nav-collapsed-' + toggle.dataset.group;
+    var saved = localStorage.getItem(key);
+    if (saved === null) {
+      var hasActive = group.querySelector('.nav-link.active') !== null;
+      group.classList.toggle('collapsed', !hasActive);
+    } else {
+      group.classList.toggle('collapsed', saved === '1');
+    }
+  });
+</script>
+<script>
+  // ------------------------------------------------------------------
+  // أسماء الشريط الجانبي القابلة للتعديل (Management → الإعدادات → 🧭 أسماء الشريط الجانبي).
+  // تُحفظ بالإعدادات: groups بمفتاح data-group، links بمسار الرابط. بدون تعديل تبقى الأسماء الأصلية كما هي.
+  // ------------------------------------------------------------------
+  (function () {
+    var L = {{ nav_labels_json|safe }};
+    window.lisApplyNavLabels = function (map) {
+      document.querySelectorAll('.sidebar .nav-group-toggle').forEach(function (t) {
+        var s = t.querySelector('span'); if (!s) return;
+        if (!s.dataset.default) s.dataset.default = s.textContent.trim();
+        var og = map.groups && map.groups[t.dataset.group];
+        if (og) { s.textContent = og; s.dataset.ov = '1'; } else if (s.dataset.ov) { s.textContent = s.dataset.default; delete s.dataset.ov; }
+      });
+      document.querySelectorAll('.sidebar a.nav-link').forEach(function (a) {
+        if (!a.dataset.default) a.dataset.default = a.textContent.replace(/\s+/g, ' ').trim();
+        var p = a.getAttribute('href') || '';
+        var ol = map.links && map.links[p];
+        if (ol) { a.textContent = ol; a.dataset.ov = '1'; } else if (a.dataset.ov) { a.textContent = a.dataset.default; delete a.dataset.ov; }
+      });
+    };
+    window.lisApplyNavLabels(L);
+  })();
+</script>
+<script>
+  // ------------------------------------------------------------------
+  // مربع البحث السريع العلوي (بشريط كل صفحة، كل الشاشات الثلاث) --
+  // المطلوب: الوصول السريع لأي نتيجة (اسم مريض/رقم تسجيل/باركود) من أي
+  // مكان بالبرنامج بدون المرور بصفحة Orders أو النتائج أول. يبحث عبر
+  // /api/results/quick-search (يحدّد الرابط المناسب لكل نتيجة حسب واجهة
+  // المستخدم الحالية من طرف السيرفر نفسه).
+  // ------------------------------------------------------------------
+  (function () {
+    var input = document.getElementById('lisQuickSearchInput');
+    var box = document.getElementById('lisQuickSearchResults');
+    if (!input || !box) return;
+    var debounceTimer = null;
+    var activeIdx = -1;
+    // v65: ستايل التحديد بالكيبورد
+    var st = document.createElement('style');
+    st.textContent = '.lq-nav.lq-on{background:#E0F2FE !important;outline:2px solid #38BDF8;outline-offset:-2px}' +
+      '.lq-arrow{display:inline-block;width:22px;text-align:center;color:#205072;font-weight:700;transition:transform .15s}' +
+      '.lq-open>.lq-head .lq-arrow{transform:rotate(90deg)}.lq-subs{display:none;background:#F8FAFC}.lq-open>.lq-subs{display:block}';
+    document.head.appendChild(st);
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+    function statusColor(s) { return s === 'Verified' ? '#1d7a3e' : (s === 'Completed' ? '#2b6cb0' : '#888'); }
+    function fmtDate(s) { return (s || '').replace('T', ' ').slice(0, 16); }
+    // سطر واحد لكل اسم. لو نفس الاسم لأكثر من زيارة/مريض: سهم صغير يفتح (العمر · التاريخ) للتفريق.
+    function renderResults(items) {
+      activeIdx = -1;
+      if (!items.length) {
+        box.innerHTML = '<div style="padding:10px 12px; color:#777;">لا توجد نتائج مطابقة</div>';
+        box.style.display = 'block';
+        return;
+      }
+      var order = [], groups = {};
+      items.forEach(function (it) {
+        if (!groups[it.patient_name]) { groups[it.patient_name] = []; order.push(it.patient_name); }
+        groups[it.patient_name].push(it);
+      });
+      box.innerHTML = order.map(function (name) {
+        var g = groups[name], it = g[0];
+        if (g.length === 1) {
+          return '<a class="lq-nav" href="' + esc(it.link) + '" style="display:block; padding:8px 12px; text-decoration:none; color:#222; border-bottom:1px solid #eee;">' +
+            '<div style="font-weight:700;">' + esc(name) + ' <span class="mono" style="font-weight:400; color:#777;">#' + esc(it.registration_number) + '</span>' +
+            ' <span style="font-weight:400; font-size:12px; color:' + statusColor(it.status) + ';">' + esc(it.status) + '</span></div></a>';
+        }
+        return '<div class="lq-group" style="border-bottom:1px solid #eee;">' +
+          '<div class="lq-nav lq-head" tabindex="-1" style="padding:8px 12px; cursor:pointer; color:#222;">' +
+          '<span class="lq-arrow">▸</span><b>' + esc(name) + '</b> <span style="color:#777; font-size:12px;">(' + g.length + ' زيارات — اضغط السهم للتفريق)</span></div>' +
+          '<div class="lq-subs">' + g.map(function (x) {
+            return '<a class="lq-nav" href="' + esc(x.link) + '" style="display:block; padding:6px 12px 6px 12px; padding-inline-start:36px; text-decoration:none; color:#333; border-top:1px dashed #E2E8F0; font-size:13px;">' +
+              esc(x.age != null ? x.age + ' سنة' : '') + ' · ' + esc(fmtDate(x.created_at)) + ' · <span class="mono">#' + esc(x.registration_number) + '</span>' +
+              ' <span style="color:' + statusColor(x.status) + ';">' + esc(x.status) + '</span></a>';
+          }).join('') + '</div></div>';
+      }).join('');
+      box.style.display = 'block';
+    }
+    function navItems() {
+      // العناصر المرئية القابلة للتحديد: الأسماء، وأسهم المجموعات، وزيارات المجموعات المفتوحة
+      return Array.prototype.filter.call(box.querySelectorAll('.lq-nav'), function (el) {
+        var sub = el.closest('.lq-subs');
+        return !sub || sub.parentNode.classList.contains('lq-open');
+      });
+    }
+    function setActive(i) {
+      var list = navItems();
+      list.forEach(function (el) { el.classList.remove('lq-on'); });
+      if (!list.length) { activeIdx = -1; return; }
+      activeIdx = (i + list.length) % list.length;
+      list[activeIdx].classList.add('lq-on');
+      list[activeIdx].scrollIntoView({block: 'nearest'});
+    }
+    function activate(el) {
+      if (!el) return;
+      if (el.classList.contains('lq-head')) { el.parentNode.classList.toggle('lq-open'); return; }
+      if (el.href) window.location.href = el.href;
+    }
+    // نقر (يسار أو يمين) على اسم = فتح الزيارة؛ على اسم مكرر = فتح/إغلاق تفاصيله
+    box.addEventListener('click', function (e) {
+      var head = e.target.closest('.lq-head');
+      if (head) { e.preventDefault(); head.parentNode.classList.toggle('lq-open'); }
+    });
+    box.addEventListener('contextmenu', function (e) {
+      var el = e.target.closest('.lq-nav');
+      if (!el) return;
+      e.preventDefault();
+      activate(el);
+    });
+    input.addEventListener('keydown', function (e) {
+      if (box.style.display === 'none' || !box.querySelector('.lq-nav')) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActive(activeIdx + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(activeIdx - 1); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        var cur = navItems()[activeIdx];
+        if (cur && cur.classList.contains('lq-head')) { e.preventDefault(); cur.parentNode.classList.toggle('lq-open'); }
+      }
+      else if (e.key === 'Enter') {
+        var list = navItems();
+        e.preventDefault();
+        activate(activeIdx >= 0 ? list[activeIdx] : list[0]);
+      }
+      else if (e.key === 'Escape') { box.style.display = 'none'; }
+    });
+    input.addEventListener('input', function () {
+      var q = input.value.trim();
+      clearTimeout(debounceTimer);
+      if (q.length < 2) {
+        box.style.display = 'none';
+        return;
+      }
+      debounceTimer = setTimeout(function () {
+        fetch('/api/results/quick-search?q=' + encodeURIComponent(q))
+          .then(function (r) { return r.json(); })
+          .then(function (data) { renderResults(data.items || []); })
+          .catch(function () {});
+      }, 250);
+    });
+    document.addEventListener('click', function (e) {
+      if (!box.contains(e.target) && e.target !== input) box.style.display = 'none';
+    });
+    input.addEventListener('focus', function () {
+      if (box.innerHTML.trim()) box.style.display = 'block';
+    });
+  })();
+</script>
+{% if session.get('interface') in (None, 'reception', 'both') %}
+<div id="lisResultToast" onclick="lisDismissResultToast()"
+     style="display:none; position:fixed; top:16px; left:50%; transform:translateX(-50%); z-index:10000;
+            background:#1d7a3e; color:#fff; padding:14px 22px; border-radius:10px;
+            box-shadow:0 10px 30px rgba(0,0,0,.3); font-weight:700; cursor:pointer; max-width:90vw; text-align:center;">
+</div>
+<script>
+  // ------------------------------------------------------------------
+  // إشعار + رنة جرس بسيطة لشاشة الاستقبال (شغّال بكل صفحاتها، لأن هذا
+  // السكربت بملف base.html المشترك) عند وصول نتيجة مكتملة جديدة
+  // مُرسَلة من شاشة المختبر (📤 بصفحة Orders) -- فحص دوري كل 8 ثواني عبر
+  // /front-desk/notifications/check. الرنة تُولَّد بـWeb Audio مباشرة
+  // (بدون ملف صوت خارجي)، وبعد عرضها نعلّم هذي العناصر "مقروءة"
+  // (mark-seen) حتى ما تتكرر الرنة لنفس النتيجة بالفحص التالي -- تبقى
+  // النتيجة نفسها ظاهرة بصفحة النتائج لحد ما تُطبع فعليًا.
+  // ------------------------------------------------------------------
+  (function () {
+    var NOTIF_URL = "{{ url_for('front_desk_notifications_check') }}";
+    var SEEN_URL = "{{ url_for('front_desk_notifications_mark_seen') }}";
+    function playBell() {
+      try {
+        var ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [880, 1320].forEach(function (freq, i) {
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          var t0 = ctx.currentTime + i * 0.18;
+          gain.gain.setValueAtTime(0.0001, t0);
+          gain.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(t0); osc.stop(t0 + 0.4);
+        });
+      } catch (e) { /* المتصفح ما يدعم الصوت -- الإشعار المرئي يبقى يشتغل لحاله */ }
+    }
+    function checkNotifications() {
+      fetch(NOTIF_URL).then(function (r) { return r.json(); }).then(function (data) {
+        if (data.count > 0) {
+          var toast = document.getElementById('lisResultToast');
+          var names = data.items.slice(0, 3).map(function (it) {
+            return it.patient_name + ' — ' + it.test_name;
+          }).join('، ');
+          toast.textContent = '🔔 نتيجة مكتملة وصلت للطباعة (' + data.count + '): ' + names +
+            (data.count > 3 ? ' ...' : '') + '  — اضغط للإخفاء';
+          toast.style.display = 'block';
+          playBell();
+          fetch(SEEN_URL, { method: 'POST' });
+        }
+      }).catch(function () {});
+    }
+    window.lisDismissResultToast = function () {
+      document.getElementById('lisResultToast').style.display = 'none';
+    };
+    checkNotifications();
+    setInterval(checkNotifications, 8000);
+  })();
+</script>
+{% endif %}
+<script>
+  // تاريخ حقول <input type="date"> بكل صفحات البرنامج: المتصفح (Chrome/Edge)
+  // يعرض شهر/يوم الأسبوع بلغة إعدادات نظام التشغيل الإقليمية إذا ما حدّدنا
+  // نحن لغة العنصر صراحة -- وهذا سبب ظهورها أحيانًا بلغة غير متوقعة (مثلاً
+  // لو الويندوز مضبوط بلغة إقليمية كردية) حتى لو واجهة البرنامج نفسها
+  // عربي/إنكليزي. إضافة lang هنا تجبر عرض التاريخ بنفس لغة الواجهة الحالية
+  // بغض النظر عن إعدادات نظام التشغيل.
+  (function () {
+    var pageLang = document.documentElement.getAttribute('lang') || 'ar';
+    document.querySelectorAll('input[type="date"], input[type="datetime-local"], input[type="time"]')
+      .forEach(function (el) { el.setAttribute('lang', pageLang); });
+  })();
+</script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+<a href="{{ url_for('designer_login') }}" title="⚙"
+   style="position:fixed; bottom:10px; inset-inline-end:10px; opacity:.25; font-size:18px;
+          text-decoration:none; z-index:999; color: var(--text, #333);">⚙</a>
+</body>
+</html>

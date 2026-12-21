@@ -1,0 +1,421 @@
+"""الحسابات اليومية والشهرية وكشوفات الأطباء والمختبرات + حفظ PDF تلقائي.
+التركيب في app.py (قبل app.run):  from accounts_daily import register_accounts; register_accounts(app)"""
+import os, re, json, time, shutil, hashlib, tempfile, threading, subprocess
+from datetime import date
+from pathlib import Path
+from urllib.parse import urlencode
+from flask import current_app, Blueprint, request, session, redirect, send_file, render_template_string
+import database as d
+from calendar import monthrange
+
+bp = Blueprint("accounts_daily", __name__)
+LOCK = threading.RLock()
+DAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+KINDS = {"ref": "الطبيب المرسل / المختبر المرسِل لنا", "exam": "الطبيب الفاحص", "lab": "مختبر أرسلنا له"}
+
+def db_open():
+    db = d.get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS acc_expense(id INTEGER PRIMARY KEY, day TEXT, amount REAL, note TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS acc_leave(month TEXT, doctor TEXT, amount REAL, PRIMARY KEY(month,doctor))")
+    db.execute("CREATE TABLE IF NOT EXISTS acc_paid(month TEXT, kind TEXT, name TEXT, amount REAL, paid_on TEXT, PRIMARY KEY(month,kind,name))")
+    db.execute("CREATE TABLE IF NOT EXISTS acc_edit(k TEXT PRIMARY KEY, val TEXT)")
+    if "kind" not in [r[1] for r in db.execute("PRAGMA table_info(acc_expense)")]:
+        db.execute("ALTER TABLE acc_expense ADD COLUMN kind TEXT DEFAULT ''")
+    return db
+
+NICE = {"RETIC": "Retic", "BFRETIC": "BF, Retic", "FLUIDEXAM": "Fluid", "BMBIOPSY": "BM Biopsy", "LIPID": "Lipid",
+        "VITD3": "Vit D", "HBSAG": "HBsAg", "WBCDIFF": "WBC diff", "HBPREP": "HbH prep", "SICKLE": "Sickling", "A1C": "HbA1c"}
+
+def short_names(db):
+    """{الاسم الكامل: المختصر} — المختصر اليدوي (short_name) أولاً ثم رمز التحليل."""
+    return {r["name"]: (r["short_name"] or "").strip() or NICE.get((r["code"] or "").upper(), r["code"] or r["name"])
+            for r in db.execute("SELECT name, code, short_name FROM test_definitions")}
+
+def short_lab(n):
+    """مختبر الكرامه -> م.الكرامه"""
+    return re.sub(r"^\s*(المختبر|مختبر)\s+", "م.", n or "")
+
+def span(p):
+    """يوم / شهر / من_إلى -> (أول يوم، آخر يوم)"""
+    if "_" in p: return tuple(sorted(p.split("_")))
+    return (p, p) if len(p) == 10 else (p + "-01", p + "-31")
+
+def load(db, p):
+    """p = يوم YYYY-MM-DD أو شهر YYYY-MM. اليوم من 12 ليلاً إلى 12 ليلاً."""
+    visits, sn = [], short_names(db)
+    ov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
+    for v in db.execute("""SELECT v.*, substr(v.created_at,1,10) AS day, p.full_name, p.gender, p.age, p.age_unit,
+            dr.full_name AS doc, rc.name AS center,
+            (SELECT COALESCE(SUM(paid_amount),0) FROM invoices WHERE visit_id=v.id) AS paid
+            FROM visits v JOIN patients p ON p.id=v.patient_id
+            LEFT JOIN doctors dr ON dr.id=v.doctor_id LEFT JOIN referral_centers rc ON rc.id=v.referral_center_id
+            WHERE substr(v.created_at,1,10) BETWEEN ? AND ? ORDER BY v.created_at""", span(p)).fetchall():
+        v = dict(v)
+        tests = db.execute("""SELECT td.name, ot.forwarded_lab_name AS lab, ot.forwarded_cost AS cost, ot.hidden_from_log AS hid
+            FROM order_tests ot JOIN orders o ON o.id=ot.order_id JOIN test_definitions td ON td.id=ot.test_definition_id
+            WHERE o.visit_id=?""", (v["id"],)).fetchall()
+        v["tests"] = ", ".join(sn.get(t["name"], t["name"]) for t in tests if not t["hid"])
+        v["sent"] = [(short_lab(t["lab"]), sn.get(t["name"], t["name"]), t["cost"] or 0) for t in tests if t["lab"]]
+        v["fees"] = [(a, sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
+        # visits.expenses تشمل كلفة المرسَل، فنطرحها حتى لا تنحسب مرتين
+        v["exp"] = max((v["expenses"] or 0) - sum(s[2] for s in v["sent"]), 0)
+        v["ref"] = short_lab(v["center"] or v["doc"])
+        v["n"] = sum(1 for t in tests if not t["hid"])
+        v["age_t"] = f'{v["age"] if v["age"] is not None else ""} ' + {"Months": "شهر", "Days": "يوم"}.get(v["age_unit"], "سنة")
+        v["sex"] = (v["gender"] or "")[:1].upper()
+        k = f'{v["id"]}|'
+        o = lambda key, x: ov.get(k + key, x)
+        v["full_name"], v["age_t"], v["ref"] = o("name", v["full_name"]), o("age", v["age_t"]), o("ref", v["ref"])
+        v["notes"], v["paid"], v["exp"] = o("notes", v["notes"]), float(o("paid", v["paid"])), float(o("exp", v["exp"]))
+        if k + "tests" in ov:
+            v["tests"] = ov[k + "tests"]
+            v["n"] = len([x for x in re.split("[,،]", v["tests"]) if x.strip()])
+        v["sent"] = [(l, n, float(o(f"sent|{l}|{n}", c))) for l, n, c in v["sent"]]
+        v["fees"] = [(a, n, float(o(f"fee|{a}|{n}", x))) for a, n, x in v["fees"]]
+        elig = {r["id"] for r in d.get_examining_tests(db)}
+        v["nofee"] = db.execute("""SELECT COUNT(*) FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=? AND COALESCE(ot.fee_waived,0)=0
+            AND ot.test_definition_id IN (%s)""" % (",".join(map(str, elig)) or "0"), (v["id"],)).fetchone()[0] > len(v["fees"])
+        visits.append(v)
+    general = [dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE day BETWEEN ? AND ? ORDER BY day", span(p))]
+    return visits, general
+
+def totals(visits, general):
+    t = dict(paid=sum(v["paid"] for v in visits), vexp=sum(v["exp"] for v in visits),
+             gexp=sum(g["amount"] for g in general), sent=sum(s[2] for v in visits for s in v["sent"]),
+             fees=sum(f[2] for v in visits for f in v["fees"]))
+    t["n"] = sum(v["n"] for v in visits)
+    t["ex"] = {}
+    for v in visits:
+        for doc, _, fee in v["fees"]:
+            t["ex"][doc] = t["ex"].get(doc, 0) + fee
+    t["net"] = t["paid"] - t["vexp"] - t["gexp"] - t["sent"] - t["fees"]
+    return t
+
+CSS = """<meta charset="utf-8"><style>
+@page{size:A4 landscape;margin:9mm} body{font-family:Tahoma,Arial,sans-serif;font-size:11px;margin:10px;color:#111}
+h2,h3{margin:4px 0;color:#205072} table{width:100%;border-collapse:collapse;margin:4px 0 12px}
+th,td{border:1px solid #cbd5e1;padding:4px 5px;text-align:center} td.w,.e[data-k$="|paid"]{white-space:nowrap} [contenteditable=true]{background:#fef9c3;outline:1px dashed #ca8a04}
+th{background:#dbeafe;white-space:nowrap} thead{display:table-header-group} tfoot{display:table-row-group} tfoot td, tr.tot td{background:#e2e8f0;font-weight:bold} tr{break-inside:avoid} h3{break-after:avoid}
+.sum{width:45%;break-inside:avoid} .net td{background:#dcfce7;font-weight:bold}
+.bar{margin-bottom:16px} header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px} header small{color:#64748b;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0} .tiles div{background:#fff;border:1px solid #e2e8f0;border-top:3px solid #205072;border-radius:10px;padding:10px;color:#64748b} .tiles b{display:block;font-size:21px;color:#0f172a}
+nav{display:flex;flex-wrap:wrap;border-bottom:2px solid #e2e8f0} nav a{padding:9px 16px;cursor:pointer;color:#64748b;font-size:13px} nav a.on{color:#205072;font-weight:bold;border-bottom:3px solid #205072}
+section{display:none;background:#f8fafc;border:1px solid #e2e8f0;border-top:0;border-radius:0 0 10px 10px;padding:14px} section.on{display:block}
+section form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:4px 0} label{display:flex;flex-direction:column;gap:3px;color:#475569} .ck{flex-direction:row;align-items:center} section table{margin:0;background:#fff} td form{justify-content:center}
+input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;border-radius:7px} button{background:#205072;color:#fff;border-color:#205072;cursor:pointer} button.alt{background:#fff;color:#205072} button.ok{background:#15803d;border-color:#15803d}
+.al{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-bottom:10px} .paid{display:inline-block;border:2px solid #15803d;color:#15803d;border-radius:8px;padding:4px 14px;font-weight:bold}
+.ui{max-width:1200px;margin:auto} .ui header div{display:flex;gap:6px;flex-wrap:wrap}
+.ui header{background:#205072;border-radius:12px;padding:10px 16px} .ui header h2,.ui header small{color:#fff} .ui header button,.ui header select{background:#fff;color:#205072;border-color:#fff} .ui header button.ok{background:#15803d;color:#fff}
+.ui nav{gap:4px;border:0;background:#eef2f6;padding:5px;border-radius:10px} .ui nav a{border-radius:7px;border:0} .ui nav a.on{background:#fff;border:0;box-shadow:0 1px 3px #0002}
+.ui section{border:1px solid #e2e8f0;border-radius:10px;margin-top:8px} .ui #view.on{display:flex;flex-wrap:wrap;gap:16px 40px}
+.ui>h2{margin:18px 0 8px;border-bottom:2px solid #205072;padding-bottom:6px} .ui>h3{background:#eef2f6;border-right:4px solid #205072;border-radius:6px;padding:8px 12px;margin-top:18px}
+.ui>table td,.ui>table th{padding:7px} .ui>table tbody tr:nth-child(even){background:#f8fafc} .ui>table tbody tr:hover{background:#eff6ff} .ui .sum{width:360px;margin-right:0;margin-left:auto}
+.ui .warn{border:1px solid #fde68a;border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap} .ui .warn button{padding:4px 10px;font-size:12px}
+.q{display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-bottom:8px} .q a{background:#fff;border:1px solid #205072;color:#205072;border-radius:18px;padding:6px 16px;text-decoration:none}
+.warn{background:#fef3c7;padding:8px} @media print{.bar,.warn{display:none}}</style>"""
+
+PAGE = CSS + """<style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
+{% if ui %}<div class="bar">
+<header><h2>لوحة الحسابات <small>{{p.replace('_',' ← ')}}</small></h2><div>
+<select id="o" title="اتجاه الورقة"><option value="l">أفقي</option><option value="p" {{'selected' if o=='p'}}>عمودي</option></select>
+<button onclick="pdf('view=1')">معاينة</button><button onclick="pdf('')">تنزيل PDF</button><button onclick="share()">واتساب</button>
+<button class="alt" id="be" onclick="edit()">تعديل</button><button class="ok" id="bs" onclick="save()" hidden>حفظ التعديلات</button></div></header>
+<div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>
+{% if alerts %}<details class="al"><summary>⚠ {{alerts|length}} ملاحظة تحتاج مراجعة قبل الطباعة</summary>{% for x in alerts %}<div>{{x}}</div>{% endfor %}</details>{% endif %}
+<nav>{% for k,n in [('view','الحسابات'),('name','كشف باسم'),('exp','الصرفيات'),('leave','أجور الإجازة'),('pay','التسديد'),('set','الإعدادات')] %}<a data-t="{{k}}" onclick="tab('{{k}}')">{{n}}</a>{% endfor %}</nav>
+<section id="view"><div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}">{{n}}</a>{% endfor %}</div><form><label>يوم<input type="date" name="p" value="{{p if p|length==10 else today}}"></label><button>عرض</button></form>
+<form><label>شهر<input type="month" name="p" value="{{p[:7]}}"></label><button>عرض</button></form>
+<form><label>من<input type="date" name="from" required></label><label>إلى<input type="date" name="to" required></label><button>عرض الفترة</button></form></section>
+<section id="name">{% if kind and name %}<div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}">{{n}}</a>{% endfor %}</div>{% endif %}<form><input type="hidden" name="p" value="{{p[:7]}}"><label>نوع الكشف<select name="kind">{% for k,n in kinds.items() %}<option value="{{k}}" {{'selected' if k==kind}}>{{n}}</option>{% endfor %}</select></label>
+<label>الاسم<input name="name" list="names" value="{{name}}"></label><datalist id="names">{% for n in names %}<option value="{{n}}">{% endfor %}</datalist>
+<label>من (اختياري)<input type="date" name="from"></label><label>إلى<input type="date" name="to"></label>
+<label class="ck"><input type="checkbox" name="sd" value="1" {{'checked' if sd}}> عمود اليوم</label><label class="ck"><input type="checkbox" name="sa" value="1" {{'checked' if sa}}> عمود العمر</label><button>عرض الكشف</button></form></section>
+<section id="exp"><form method="post" action="/accounts/expense"><label>التاريخ<input type="date" name="day" value="{{today}}" required></label><label>النوع<input name="kind_x" list="xk" required></label><datalist id="xk">{% for x in xkinds %}<option value="{{x}}">{% endfor %}</datalist><label>المبلغ<input type="number" name="amount" required></label><label>البيان<input name="note"></label><button>إضافة صرفية</button></form></section>
+<section id="leave"><form method="post" action="/accounts/leave"><input type="hidden" name="month" value="{{p[:7]}}"><label>الطبيب الفاحص<input name="doctor" list="examiners" required></label><datalist id="examiners">{% for n in doctors %}<option value="{{n}}">{% endfor %}</datalist><label>أجور الإجازة لشهر {{p[:7]}}<input type="number" name="amount" required></label><button>حفظ وتجهيز ملف الطبيب</button></form></section>
+<section id="pay">{% if p|length!=7 %}اختار شهر من «الحسابات» حتى يطلع التسديد.{% else %}<table><tr><th>الجهة</th><th>الاسم</th><th>المستحق</th><th>المسدَّد</th><th>الباقي</th><th>التاريخ</th><th></th></tr>
+{% for x in pays %}<tr><td>{{'طبيب فاحص' if x.kind=='exam' else 'مختبر'}}</td><td>{{x.name}}</td><td>{{money(x.due)}}</td><td>{{money(x.paid)}}</td><td>{{money(x.due-x.paid)}}</td><td>{{x.on}}</td>
+<td><form method="post" action="/accounts/pay" onsubmit="return confirm('متأكد؟')"><input type="hidden" name="month" value="{{p}}"><input type="hidden" name="kind" value="{{x.kind}}"><input type="hidden" name="name" value="{{x.name}}"><input type="hidden" name="amount" value="{{x.due}}">{% if x.due>x.paid %}<button class="ok">تم التسديد</button>{% else %}<button class="alt" name="undo" value="1">تراجع</button>{% endif %}</form></td></tr>{% else %}<tr><td colspan="7">ماكو مستحقات بهذا الشهر.</td></tr>{% endfor %}</table>{% endif %}</section>
+<section id="set"><form method="post" action="/accounts/folder"><label>مجلد ملفات PDF<input name="folder" size="50" value="{{folder}}"></label><button>تغيير المجلد</button></form></section>
+</div>
+{% if changed %}<div class="warn">⚠ تغيّرت حسابات هذه الفترة بعد حفظ ملفها.
+{% for m,n in [('replace','استبدال الملف'),('copy','حفظ كنسخة جديدة'),('keep','إبقاء القديم')] %}<form method="post" action="/accounts/changed" style="display:inline"><input type="hidden" name="p" value="{{p}}"><input type="hidden" name="mode" value="{{m}}"><button>{{n}}</button></form>{% endfor %}</div>{% endif %}{% endif %}
+<h2>مختبر أمراض الدم التخصصي — {{title}}</h2>
+{% if stamp %}<div class="paid">{{stamp}}</div>{% endif %}
+{% if kind %}
+<table class="paged"><thead><tr><th>ت</th><th>التاريخ</th>{% if sd %}<th>اليوم</th>{% endif %}<th>اسم المريض</th>{% if sa %}<th>العمر</th>{% endif %}<th>التحاليل</th><th>المبلغ</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{loop.index}}</td><td class="w">{{r[0]}}</td>{% if sd %}<td>{{wd(r[0])}}</td>{% endif %}<td class="w e" data-k="{{r[5]}}|name">{{r[1]}}</td>{% if sa %}<td class="w e" data-k="{{r[5]}}|age">{{r[2]}}</td>{% endif %}<td dir="ltr" {% if kind=='ref' %}class="e" data-k="{{r[5]}}|tests"{% endif %} data-s="n" data-v="{{r[6]}}">{{r[3]}}</td><td class="e" data-k="{{r[7]}}" data-s="paid" data-v="{{r[4]}}">{{money(r[4])}}</td></tr>{% endfor %}
+</tbody><tfoot><tr><td colspan="{{3 + sd + sa}}">المجموع الكلي للقائمة</td><td data-s="n">{{rows|sum(attribute=6)}} فحص</td><td data-s="paid">{{money(total)}}</td></tr></tfoot></table><table class="sum"><tr><td>عدد المرضى</td><td>{{rows|map(attribute=5)|unique|list|length}}</td></tr>
+{% if kind=='exam' %}<tr><td>أجور التحاليل</td><td>{{money(total)}}</td></tr><tr><td>أجور الإجازة</td><td>{{money(leave)}}</td></tr>{% endif %}
+<tr class="net"><td>المجموع</td><td>{{money(total+leave)}}</td></tr></table>
+{% else %}
+{% for day,vs,gs,t in days %}<h3>{{day}} — {{wd(day)}} ({{vs|length}} مريض)</h3>
+<table class="paged"><thead><tr><th>ت</th><th>Patient Name</th><th>الجنس</th><th>العمر</th><th>المرسل</th><th>Tests</th><th>الوارد</th><th>مرسلة لمختبرات + السعر</th><th>الفاحص + أجره</th><th>الصرفيات</th><th>الملاحظات</th></tr></thead><tbody>
+{% for v in vs %}<tr><td>{{loop.index}}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td class="e" data-k="{{v.id}}|paid" data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
+<td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{n}} — {{l}} (<span class="e" data-k="{{v.id}}|sent|{{l}}|{{n}}">{{money(c)}}</span>)<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} (<span class="e" data-k="{{v.id}}|fee|{{doc}}|{{n}}">{{money(x)}}</span>)<br>{% endfor %}</td><td class="e" data-k="{{v.id}}|exp" data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
+{% for g in gs %}<div>صرفية — <b>{{g.kind}}</b> <span class="e" data-k="x|{{g.id}}|note">{{g.note}}</span>: <span class="e" data-k="x|{{g.id}}|amount">{{money(g.amount)}}</span></div>{% endfor %}
+<table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% for doc,a in t.ex.items() %}<tr><td>أجور الطبيب الفاحص {{doc}}</td><td>{{money(a)}}</td></tr>{% endfor %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
+{% else %}<p>لا توجد بيانات.</p>{% endfor %}
+{% if p|length!=10 %}<h3>ملخص نهاية الشهر</h3><table class="sum">
+<tr><td>عدد المرضى</td><td>{{count}}</td></tr><tr><td>عدد الفحوصات</td><td>{{month.n}}</td></tr><tr><td>الوارد الكلي</td><td>{{money(month.paid)}}</td></tr>
+{% for n,a in labs.items() %}<tr><td>مختبر مرسل له: {{n}}</td><td>{{money(a)}}</td></tr>{% endfor %}
+{% for n,a in examiners.items() %}<tr><td>أجور الطبيب الفاحص {{n}} (تحاليل {{money(a[0])}} + إجازة {{money(a[1])}})</td><td>{{money(a[0]+a[1])}}</td></tr>{% endfor %}
+<tr><td>مجموع الصرفيات</td><td>{{money(month.vexp+month.gexp)}}</td></tr><tr class="net"><td>الصافي النهائي</td><td>{{money(month.net-leave)}}</td></tr></table>{% endif %}
+{% endif %}</div>
+<script>
+const money=x=>Math.round(x).toLocaleString('en-US');
+{% if ui %}
+function tab(t){document.querySelectorAll('section,nav a').forEach(e=>e.classList.toggle('on',(e.id||e.dataset.t)===t));try{localStorage.accTab=t}catch(e){}}
+let st;try{st=localStorage.accTab}catch(e){}
+tab(location.hash.slice(1)||{% if kind %}"name"{% else %}st||"view"{% endif %});
+function url(x){return '/accounts/pdf?p={{p}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}&o='+document.getElementById('o').value+'&'+x}
+let editing=false;
+function pdf(x){if(editing)return alert('احفظ التعديلات أولاً');window.open(url(x))}
+function edit(){editing=true;document.getElementById('bs').hidden=false;document.getElementById('be').hidden=true;document.querySelectorAll('.e').forEach(c=>{c.contentEditable=true;c.dataset.old=c.innerText})}
+async function save(){const d={};document.querySelectorAll('[data-old]').forEach(c=>{if(c.innerText!==c.dataset.old)d[c.dataset.k]=c.innerText.trim()});
+ await fetch('/accounts/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});location.reload()}
+async function share(){if(editing)return alert('احفظ التعديلات أولاً');
+ const b=await (await fetch(url(''))).blob(),f=new File([b],'{{title}}.pdf',{type:'application/pdf'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;a.click();
+ alert('تنزّل الملف. افتح الواتساب وأرفقه بالمحادثة.');window.open('https://web.whatsapp.com')}
+{% else %}
+// تقسيم الجداول على الأوراق مع مجموع لكل ورقة
+const H={{H}};let used=0;
+for(const el of [...document.querySelector('.sheet').children]){
+ if(el.tagName==='SCRIPT')continue;
+ const h=el.offsetHeight+10;
+ if(!el.classList.contains('paged')){if(used+h>H){el.classList.add('brk');used=0}used+=h;continue}
+ const head=el.tHead,foot=el.tFoot.rows[0],rows=[...el.tBodies[0].rows],hs=rows.map(r=>r.offsetHeight);
+ const extra=head.offsetHeight+foot.offsetHeight*2+10;
+ const pv=el.previousElementSibling;
+ if(used+extra+(hs[0]||0)>H&&pv&&pv.tagName==='H3'){pv.classList.add('brk');used=pv.offsetHeight+10}
+ const pages=[[]];let u=used+extra;
+ rows.forEach((r,i)=>{if(u+hs[i]>H){if(!pages.at(-1).length)pages.pop();pages.push([]);u=extra}pages.at(-1).push(r);u+=hs[i]});
+ const fresh=used+extra+(hs[0]||0)>H;
+ pages.forEach((list,i)=>{const t=el.cloneNode(false);if(i||fresh)t.classList.add('brk');t.append(head.cloneNode(true));
+  const body=t.createTBody();list.forEach(r=>body.append(r));
+  const sub=foot.cloneNode(true);sub.className='tot';sub.cells[0].textContent='مجموع هذه الورقة';
+  sub.querySelectorAll('[data-s]').forEach(c=>{const k=c.dataset.s;let s=0;list.forEach(r=>{const x=r.querySelector('[data-s="'+k+'"]');if(x)s+=+x.dataset.v});c.textContent=money(s)+(k==='n'?' فحص':'')});
+  body.append(sub);if(i===pages.length-1&&pages.length>1){const g=foot.cloneNode(true);g.className='tot';body.append(g)}
+  el.before(t)});
+ el.remove();used=u;
+}
+{% endif %}
+</script>"""
+
+def quick_ranges():
+    """(العنوان، من_إلى) بأشهر كاملة تنتهي بالشهر الحالي."""
+    t = date.today()
+    end = t.replace(day=monthrange(t.year, t.month)[1])
+    out = []
+    for label, n in (("هذا الشهر", 1), ("3 أشهر", 3), ("6 أشهر", 6), ("سنة", 12)):
+        y, m = divmod(t.year * 12 + t.month - n, 12)
+        out.append((label, f"{date(y, m + 1, 1)}_{end}"))
+    return out
+
+def build(p, kind="", name="", ui=False):
+    """يرجّع (html, بصمة المحتوى)."""
+    db = db_open()
+    visits, general = load(db, p)
+    lo, hi = span(p)
+    leaves = {}
+    for r in db.execute("SELECT * FROM acc_leave"):
+        y, m = map(int, r["month"].split("-"))
+        if lo <= f'{r["month"]}-01' and hi >= f'{r["month"]}-{monthrange(y, m)[1]}':
+            leaves[r["doctor"]] = leaves.get(r["doctor"], 0) + r["amount"]
+    o = "p" if request.values.get("o") == "p" else "l"
+    c = dict(sd=int(request.values.get("sd") == "1"), sa=int(request.values.get("sa") == "1"), o=o, orient="portrait" if o == "p" else "landscape", W=720 if o == "p" else 1045, H=1035 if o == "p" else 700, p=p, kind=kind, name=name, ui=ui, kinds=KINDS, today=date.today().isoformat(),
+             money=lambda x: f"{x:,.0f}", wd=lambda s: DAYS[date.fromisoformat(s).weekday()])
+    if kind:
+        rows, names = [], set()
+        for v in visits:
+            if kind == "ref":
+                items = [(v["ref"], v["tests"], v["paid"], v["n"], "paid")]
+            else:
+                src = [(f[0], f[1], f[2]) for f in v["fees"]] if kind == "exam" else v["sent"]
+                items = [(who, test, amount, 1, f"{'fee' if kind == 'exam' else 'sent'}|{who}|{test}") for who, test, amount in src]
+            for who, test, amount, n, key in items:
+                names.add(who)
+                if who == name:
+                    rows.append((v["day"], v["full_name"], v["age_t"], test, amount, v["id"], n, f'{v["id"]}|{key}'))
+        c.update(rows=rows, names=sorted(filter(None, names)), total=sum(r[4] for r in rows),
+                 leave=leaves.get(name, 0) if kind == "exam" else 0, title=f"كشف {name} — " + p.replace("_", " إلى "))
+    else:
+        days = []
+        for day in sorted({v["day"] for v in visits} | {g["day"] for g in general}):
+            vs = [v for v in visits if v["day"] == day]
+            gs = [g for g in general if g["day"] == day]
+            days.append((day, vs, gs, totals(vs, gs)))
+        labs, ex = {}, {n: [0, a] for n, a in leaves.items()}
+        for v in visits:
+            for l, _, cost in v["sent"]:
+                labs[l] = labs.get(l, 0) + cost
+            for doc, _, fee in v["fees"]:
+                ex.setdefault(doc, [0, 0])[0] += fee
+        c.update(days=days, month=totals(visits, general), labs=labs, examiners=ex, count=len(visits),
+                 leave=sum(leaves.values()), names=[],
+                 title=("الحسابات اليومية " if len(p) == 10 else "الحسابات الشهرية " if len(p) == 7 else "حسابات الفترة ") + p.replace("_", " إلى "))
+    t = totals(visits, general)
+    c.update(tiles=[("الوارد", t["paid"]), ("الصرفيات", t["vexp"] + t["gexp"]), ("المختبرات المرسل لها", t["sent"]),
+                    ("أجور الفاحصين", t["fees"] + sum(leaves.values())),
+                    ("الصافي", t["net"] - sum(leaves.values()))],
+             doctors=[r[0] for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order")])
+    c["xkinds"] = sorted({"نقل", "مواد وكتات", "رواتب", "إيجار", "كهرباء", "صيانة", "أخرى"} | {r[0] for r in db.execute("SELECT kind FROM acc_expense") if r[0]})
+    alerts, spell = [], {}
+    for v in visits:
+        who = f'{v["day"]} — {v["full_name"]}: '
+        if not v["paid"]: alerts.append(who + "المبلغ صفر")
+        if any(not x[2] for x in v["sent"]): alerts.append(who + "تحليل مرسل بلا سعر")
+        if v["nofee"]: alerts.append(who + "تحليل فحص بلا طبيب فاحص أو بلا أجر")
+        if v["ref"]:
+            key = re.sub("[أإآ]", "ا", v["ref"]).replace("ة", "ه").replace("ى", "ي").replace(" ", "")
+            spell.setdefault(key, set()).add(v["ref"])
+    alerts += ["اسم مكتوب بأكثر من شكل: " + " / ".join(sorted(x)) for x in spell.values() if len(x) > 1]
+    due, pays, stamp = {}, [], ""
+    if len(p) == 7:
+        for v in visits:
+            for l, _, cost in v["sent"]: due[("lab", l)] = due.get(("lab", l), 0) + cost
+            for doc, _, fee in v["fees"]: due[("exam", doc)] = due.get(("exam", doc), 0) + fee
+        for doc, amount in leaves.items(): due[("exam", doc)] = due.get(("exam", doc), 0) + amount
+        done = {(r["kind"], r["name"]): r for r in db.execute("SELECT * FROM acc_paid WHERE month=?", (p,))}
+        for (kd, nm), amount in sorted(due.items()):
+            r = done.get((kd, nm))
+            pays.append(dict(kind=kd, name=nm, due=amount, paid=r["amount"] if r else 0, on=r["paid_on"] if r else ""))
+        r = done.get((kind, name))
+        if r:
+            rest = due.get((kind, name), 0) - r["amount"]
+            stamp = f'✓ مسدَّد بتاريخ {r["paid_on"]}' + (f' — الباقي {rest:,.0f}' if rest > 0 else "")
+        c["tiles"] = c["tiles"] + [("بعد بذمتك", sum(max(x["due"] - x["paid"], 0) for x in pays))]
+    c.update(quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
+    sig = hashlib.sha1(render_template_string(PAGE, **{**c, "ui": False, "today": ""}).encode()).hexdigest()
+    c.update(folder=str(folder(db)), changed=False)
+    if ui and not kind:
+        f = target(db, p)
+        c["changed"] = f.exists() and state(db).get(f.name, sig) != sig
+    db.commit()
+    return render_template_string(PAGE, **c), sig
+
+def folder(db):
+    return Path(d.get_setting(db, "accounts_folder", "") or Path.home() / "Documents" / "ملفات الحسابات")
+
+def target(db, p, kind="", name=""):
+    base = f"{kind}_{name}_{p}" if kind else (f"Accounts_{p}" if len(p) == 10 else f"Monthly_Accounts_{p}")
+    return folder(db) / p[:7] / (re.sub(r'[\\/:*?"<>|]', "-", base) + ".pdf")
+
+def state(db):
+    f = folder(db) / ".state.json"
+    return json.loads(f.read_text("utf-8")) if f.exists() else {}
+
+def browser():
+    paths = [os.environ.get("LIS_BROWSER"), shutil.which("msedge"), shutil.which("chrome"), shutil.which("chromium")]
+    for root in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        for tail in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+            paths.append(os.path.join(os.environ.get(root, ""), tail))
+    found = next((x for x in paths if x and os.path.isfile(x)), None)
+    if not found:
+        raise RuntimeError("لم أجد متصفح Edge أو Chrome لتوليد PDF")
+    return found
+
+def save_pdf(p, kind="", name="", copy=False):
+    with LOCK:
+        html, sig = build(p, kind, name)
+        db = db_open()
+        out = target(db, p, kind, name)
+        if copy:
+            out = out.with_name(f"{out.stem}_{time.strftime('%H%M%S')}.pdf")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            src, pdf = Path(tmp, "a.html"), Path(tmp, "a.pdf")
+            src.write_text(html, "utf-8")
+            subprocess.run([browser(), "--headless", "--disable-gpu", "--no-sandbox", "--no-pdf-header-footer",
+                            f"--user-data-dir={Path(tmp, 'u')}", f"--print-to-pdf={pdf}", src.as_uri()],
+                           check=True, timeout=120, capture_output=True)
+            shutil.move(str(pdf), out)
+        mark(db, target(db, p, kind, name).name, sig)
+        return out
+
+def mark(db, key, sig):
+    s = state(db)
+    s[key] = sig
+    (folder(db) / ".state.json").write_text(json.dumps(s, ensure_ascii=False), "utf-8")
+
+def autosave(app):
+    while True:
+        try:
+            with app.test_request_context():
+                db, today = db_open(), date.today().isoformat()
+                days = [r[0] for r in db.execute("SELECT DISTINCT substr(created_at,1,10) FROM visits WHERE created_at IS NOT NULL")]
+                for p in sorted(set(days + [x[:7] for x in days])):
+                    if p < today[:len(p)] and not target(db, p).exists():
+                        save_pdf(p)
+        except Exception as e:
+            app.logger.warning("accounts autosave: %s", e)
+        time.sleep(60)
+
+@bp.before_request
+def need_login():
+    if not session:
+        return redirect("/")
+
+def args():
+    p = request.values.get("p") or date.today().isoformat()
+    if request.values.get("from") and request.values.get("to"):
+        p = request.values["from"] + "_" + request.values["to"]
+    if not re.fullmatch(r"\d{4}-\d\d(-\d\d(_\d{4}-\d\d-\d\d)?)?", p):
+        p = date.today().isoformat()
+    kind = request.values.get("kind", "")
+    return p, kind if kind in KINDS else "", request.values.get("name", "")
+
+@bp.route("/accounts")
+def page():
+    return build(*args(), ui=True)[0]
+
+@bp.route("/accounts/pdf")
+def pdf():
+    return send_file(save_pdf(*args()), as_attachment=not request.args.get("view"))
+
+@bp.route("/accounts/<action>", methods=["POST"])
+def act(action):
+    f, db = request.form, db_open()
+    if action == "pay":
+        key = (f["month"], f["kind"], f["name"])
+        if f.get("undo"): db.execute("DELETE FROM acc_paid WHERE month=? AND kind=? AND name=?", key)
+        else: db.execute("INSERT OR REPLACE INTO acc_paid VALUES(?,?,?,?,?)", (*key, float(f["amount"]), date.today().isoformat()))
+    elif action == "edit":
+        for k, val in (request.get_json(silent=True) or {}).items():
+            parts = k.split("|")
+            num = parts[-1] in ("paid", "exp", "amount") or parts[1] in ("sent", "fee")
+            if num and val:
+                val = val.replace(",", "")
+                if not re.fullmatch(r"\d+(\.\d+)?", val): continue
+            if parts[0] == "x":
+                if val: db.execute(f"UPDATE acc_expense SET {'amount' if parts[2] == 'amount' else 'note'}=? WHERE id=?", (val, parts[1]))
+            elif val: db.execute("INSERT OR REPLACE INTO acc_edit VALUES(?,?)", (k, val))
+            else: db.execute("DELETE FROM acc_edit WHERE k=?", (k,))
+        db.commit()
+        return "ok"
+    elif action == "expense":
+        db.execute("INSERT INTO acc_expense(day,amount,note,kind) VALUES(?,?,?,?)", (f["day"], float(f["amount"]), f.get("note", ""), f.get("kind_x", "")))
+    elif action == "leave":
+        db.execute("INSERT OR REPLACE INTO acc_leave VALUES(?,?,?)", (f["month"], f["doctor"].strip(), float(f["amount"])))
+        db.commit()
+        who = f["doctor"].strip()
+        try:
+            save_pdf(f["month"], "exam", who)
+        except Exception as e:
+            current_app.logger.warning("leave pdf: %s", e)
+        return redirect("/accounts?" + urlencode(dict(p=f["month"], kind="exam", name=who)))
+    elif action == "folder":
+        d.set_setting(db, "accounts_folder", f["folder"].strip())
+    elif action == "changed":
+        p = args()[0]
+        if f["mode"] == "keep":
+            mark(db, target(db, p).name, build(p)[1])
+        else:
+            save_pdf(p, copy=f["mode"] == "copy")
+    db.commit()
+    return redirect(request.referrer or "/accounts")
+
+def register_accounts(app):
+    app.register_blueprint(bp)
+    threading.Thread(target=autosave, args=(app,), daemon=True).start()

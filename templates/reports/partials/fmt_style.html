@@ -54,11 +54,13 @@
     if (e.align) { s.setProperty('text-align', e.align, 'important'); if (getComputedStyle(el).display === 'inline') s.setProperty('display', 'inline-block', 'important'); }
     if (e.size) s.setProperty('font-size', e.size + 'px', 'important');
     if (e.color) s.setProperty('color', e.color, 'important');
+    if (e.lh) s.setProperty('line-height', String(e.lh), 'important');   /* v322: تباعد الأسطر */
     if (e.narrow) { s.setProperty('font-family', "'Arial Narrow',Arial,sans-serif", 'important'); s.setProperty('font-stretch', 'condensed', 'important'); s.setProperty('letter-spacing', '-.3px', 'important'); }
     else if (e.family) s.setProperty('font-family', FAM[e.family] || e.family, 'important');
     el.querySelectorAll('b,i,u,span,div,p,li,ul,ol,strong,em,a,font').forEach(function (c) {
       if (c.classList.contains('rf-mark')) return;
       if (e.bold) c.style.setProperty('font-weight', '700', 'important'); if (e.size) c.style.setProperty('font-size', e.size + 'px', 'important');
+      if (e.lh) c.style.setProperty('line-height', String(e.lh), 'important');
       if (e.color) c.style.setProperty('color', e.color, 'important'); if (e.under) c.style.setProperty('text-decoration', 'underline', 'important');
       if (e.narrow) { c.style.setProperty('font-family', "'Arial Narrow',Arial,sans-serif", 'important'); c.style.setProperty('font-stretch', 'condensed', 'important'); }
     });
@@ -71,8 +73,17 @@
     if (n2) return n2;
     return p && p !== document.body ? (p.querySelector('.rich-note,[data-rich],.val,.rs-v') || null) : null;
   }
+  function rowGap() {   /* v323: التباعد بين الباراميترات (كل التقارير + اللوحة المجتمعة) — مفتاح __rowgap */
+    var g = F0['__rowgap'] && F0['__rowgap'].gap; if (g == null) return;
+    var st = document.getElementById('lis-rowgap-css');
+    if (!st) { st = document.createElement('style'); st.id = 'lis-rowgap-css'; document.head.appendChild(st); }
+    var h = (g / 2) + 'px';
+    st.textContent = '#rptResults table tr > td{padding-top:' + h + ' !important;padding-bottom:' + h + ' !important}' +
+                     '#rptResults .result-row{margin-bottom:' + g + 'px !important}';
+  }
   function run() {
     var root = document.querySelectorAll('#rptResults'); if (!root.length) return;
+    rowGap();
     root.forEach(function (r) {
       r.querySelectorAll('.result-row[data-param-name]').forEach(function (row) {      // بول/براز/منوي/سوائل: صف div
         var k = clean(row.getAttribute('data-param-name')), e = F[k], v = row.querySelector('.rval'); if (e && v) paint(v, e, k);

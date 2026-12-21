@@ -19,6 +19,18 @@ def clean_entry(d):
         out["align"] = d["align"]
     if d.get("mark") in ("?", "!"):
         out["mark"] = d["mark"]
+    try:   # v323: التباعد بين الباراميترات (px) — يُخزَّن بالمفتاح الخاص __rowgap ويُطبَّق على كل صفوف التقرير
+        g = int(float(d.get("gap")))
+        if 0 <= g <= 40:
+            out["gap"] = g
+    except (TypeError, ValueError):
+        pass
+    try:   # v322: تباعد الأسطر مثل الوورد (1.0 / 1.15 / 1.5 / 2.0 / 2.5 / 3.0)
+        lh = round(float(d.get("lh")), 2)
+        if lh in (1.0, 1.15, 1.5, 2.0, 2.5, 3.0):
+            out["lh"] = lh
+    except (TypeError, ValueError):
+        pass
     try:
         sz = int(float(d.get("size")))
         if 8 <= sz <= 40:
@@ -54,6 +66,8 @@ def register(app, get_db, login_required):
             # v314b: الافتراضي لكل المرضى يُحفظ لكل (تقرير + اسم حقل) بالمفتاح  رمز_التحليل/اسم_الحقل  فلا يتأثر تقرير ثاني بنفس اسم الحقل
             codes = {only_code.lower()} if only_code else visit_codes(db, visit_id)
             out = {}
+            for r in db.execute("SELECT fkey, fmt FROM result_fmt WHERE visit_id=0 AND fkey='__rowgap'"):   # v323: افتراضي عام للتباعد بين الباراميترات
+                out["__rowgap"] = json.loads(r["fmt"])
             for r in db.execute("SELECT fkey, fmt FROM result_fmt WHERE visit_id=0"):
                 head, sep, rest = r["fkey"].partition("/")
                 if sep and head.lower() in codes:

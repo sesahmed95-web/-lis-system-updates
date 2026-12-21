@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block page_title %}🖨️ طباعة كشوفات المختبرات{% endblock %}
+{% block content %}
+{# v323: طباعة حسابات المختبرات دفعة واحدة — كل مختبر بصفحة/ملف مستقل #}
+<div class="card" dir="rtl">
+  <h3>🖨️ طباعة كشوفات حسابات المختبرات</h3>
+  <form method="get" style="margin:8px 0"><label>الشهر</label> <input type="month" name="month" value="{{ month }}" onchange="this.form.submit()"></form>
+</div>
+
+{% macro block(kind, title, hint) %}
+<div class="card" dir="rtl">
+  <h3>{{ title }}</h3><p class="muted">{{ hint }}</p>
+  <form method="post" action="{{ url_for('v323_lab_statements_print') }}">
+    <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="month" value="{{ month }}">
+    <table style="width:100%">
+      <thead><tr><th style="width:36px"><input type="checkbox" checked onclick="this.closest('table').querySelectorAll('input[name=sel]').forEach(function(c){c.checked=this.checked}.bind(this))"></th>
+        <th>المختبر</th><th>عدد التحاليل</th>{% if kind == 'center' %}<th>المبلغ</th>{% else %}<th>كلفة الشهر</th><th>المسدَّد</th><th>المتبقي</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for l in (centers if kind == 'center' else partners) %}
+        <tr><td><input type="checkbox" name="sel" value="{{ l.id if kind == 'center' else l.name }}" checked></td>
+          <td>{{ l.name }}</td><td>{{ l.count }}</td>
+          {% if kind == 'center' %}<td>{{ '{:,.0f}'.format(l.total) }}</td>
+          {% else %}<td>{{ '{:,.0f}'.format(l.cost_month) }}</td><td>{{ '{:,.0f}'.format(l.paid_month) }}</td><td>{{ '{:,.0f}'.format(l.balance) }}</td>{% endif %}</tr>
+      {% else %}<tr><td colspan="6" class="muted" style="text-align:center">لا توجد حركة بهذا الشهر.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" name="fmt" value="pdf">📄 PDF واحد (كل مختبر بصفحة مستقلة)</button>
+      <button class="btn secondary" name="fmt" value="zip">🗂 ملف PDF لكل مختبر (ZIP)</button>
+    </div>
+  </form>
+</div>
+{% endmacro %}
+{{ block('center', '📥 المختبرات التي ترسل لنا تحاليل', 'كشف كل مختبر بصفحة مستقلة (نفس تنسيق الكشف الحالي). تظهر فقط المختبرات التي لها تحاليل بهذا الشهر.') }}
+{{ block('partner', '📤 المختبرات التي نرسل لها تحاليل من مختبرنا', 'كلفة الشهر والمسدَّد والمتبقي لكل مختبر، كل مختبر بصفحة مستقلة.') }}
+{% endblock %}

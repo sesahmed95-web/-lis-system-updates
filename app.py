@@ -3200,9 +3200,9 @@ def lis_selfcheck():
     """v306: فحص ذاتي يُفتح على جهاز العميل (http://127.0.0.1:9090/lis-selfcheck): يبيّن أي ملفات/ميزات ناقصة بعد التحديث التلقائي."""
     import hashlib
     base = os.path.dirname(os.path.abspath(__file__))
-    files = ["app.py", "lis_groups.py", "lab_resfmt.py", "static/js/resfmt_apply.js", "static/js/resfmt_bar.js", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
+    files = ["app.py", "lis_groups.py", "lab_resfmt.py", "lis_v322.py", "lis_v323.py", "templates/management/lab_statements.html", "templates/management/partner_statement_print.html", "templates/master/price_import.html", "templates/management/partner_accounts.html", "static/js/resfmt_apply.js", "static/js/resfmt_bar.js", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
              "templates/front_desk/new_visit.html", "templates/front_desk/visit_results_entry.html",
-             "templates/reports/base_report.html", "templates/reports/partials/hdr_fit.html", "templates/reports/partials/title_override.html", "templates/search_results.html", "release_manifest.py", "templates/reports/electrophoresis.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
+             "templates/reports/base_report.html", "templates/reports/partials/hdr_fit.html", "templates/reports/partials/title_override.html", "templates/search_results.html", "templates/front_desk/print_invoice.html", "pdf_export.py", "release_manifest.py", "templates/reports/electrophoresis.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
              "templates/reports/bm_biopsy.html", "templates/reports/fluid_exam_v2.html", "templates/reports/special_hematology.html",
              "templates/reports/partials/fmt_style.html", "templates/reports/partials/word_mode.html", "static/js/test_groups.js", "whatsapp_bridge.py"]
     out = {}
@@ -3217,16 +3217,18 @@ def lis_selfcheck():
     markers = {"app.py": ["ensure_v309_coag_redirect", "_v309_wa_digits", "_v309_ascii_digits"],
                "whatsapp_bridge.py": ["v309"],
                "templates/front_desk/new_visit.html": ["nvMoveGrpRow", "test_groups.js مضمّن", "nv-row-name"],
-               "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292", "v308 resfmt_bar", "v312", "v313", "lisSaveRT"],
+               "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292", "v308 resfmt_bar", "v312", "v313", "lisSaveRT", "supApply", "rfLh"],
                "templates/reports/fluid_exam_v2.html": ["data-nw", "no-align"],
                "templates/reports/blood_film.html": ["rng-x"],
-               "templates/reports/partials/fmt_style.html": ["v308 resfmt_apply"],
+               "templates/reports/partials/fmt_style.html": ["v308 resfmt_apply", "v322"],
                "templates/reports/base_report.html": ["v292", "hdr_fit.html"],
                "templates/reports/partials/hdr_fit.html": ["v310 hdr_fit"],
                "templates/reports/electrophoresis.html": ["v310"],
-               "lab_resfmt.py": ["v310", "v314"],
+               "lab_resfmt.py": ["v310", "v314", "v322"],
+               "lis_v322.py": ["v322"],
                "templates/reports/partials/title_override.html": ["v312"],
-               "templates/search_results.html": ["نتائج البحث"]}
+               "templates/search_results.html": ["نتائج البحث"],
+               "templates/front_desk/print_invoice.html": ["v321", "lis-paper", "v322"]}
     mk = {}
     for f, keys in markers.items():
         try:
@@ -3238,7 +3240,8 @@ def lis_selfcheck():
     rules = {r.rule for r in app.url_map.iter_rules()}
     need = ["/api/test-groups", "/api/order-tests/<int:order_test_id>/param-edit", "/api/order-tests/<int:order_test_id>/rich",
             "/api/word-edits", "/api/report-tweaks", "/api/fluid-specimens", "/api/tests/<int:test_id>/move", "/api/report-edit/<int:order_test_id>", "/api/result-fmt/<int:visit_id>"]
-    need += ["/api/order-tests/<int:ot_id>/report-title", "/search"]
+    need += ["/api/order-tests/<int:ot_id>/report-title", "/search", "/front-desk/visits/<int:visit_id>/print/invoice.pdf", "/whatsapp/api/send-invoice/<int:visit_id>", "/api/invoice-options",
+             "/management/price-import", "/management/price-import/apply", "/management/partner-accounts", "/management/lab-statements"]
     routes = {n: (n in rules) for n in need}
     # v314: مقارنة كل ملف بالبصمة المسجّلة وقت بناء التحديث (release_manifest.py) — تكشف أي ملف ناقص أو قديم أو متضرر
     release = {"manifest": "MISSING"}
@@ -3264,14 +3267,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v315", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v323", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v315", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v323", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -7916,29 +7919,10 @@ def api_set_barcode_print_prefs():
 @app.route("/front-desk/visits/<int:visit_id>/print/invoice")
 @login_required
 def print_invoice(visit_id):
-    db = get_db()
-    visit = db.execute(
-        "SELECT v.*, p.full_name, p.age, p.gender, p.phone, "
-        "rc.name as referral_center_name "
-        "FROM visits v JOIN patients p ON p.id = v.patient_id "
-        "LEFT JOIN referral_centers rc ON rc.id = v.referral_center_id "
-        "WHERE v.id=?",
-        (visit_id,),
-    ).fetchone()
-    if not visit:
+    html = _v321_invoice_html(visit_id, request.args, pdf=False)
+    if html is None:
         return "Not found", 404
-    items = db.execute(
-        "SELECT td.name, td.name_ar, COALESCE(ot.price, td.price) as price FROM order_tests ot "
-        "JOIN test_definitions td ON td.id = ot.test_definition_id "
-        "JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=?",
-        (visit_id,),
-    ).fetchall()
-    invoice = db.execute("SELECT * FROM invoices WHERE visit_id=?", (visit_id,)).fetchone()
-    doctor = None
-    if visit["doctor_id"]:
-        doctor = db.execute("SELECT * FROM doctors WHERE id=?", (visit["doctor_id"],)).fetchone()
-    return render_template("front_desk/print_invoice.html", visit=visit, items=items,
-                            invoice=invoice, doctor=doctor)
+    return html
 
 
 # طباعة تحاليل ونتائج زيارة واحدة فقط (تُستخدم من زر "طباعة" أمام أي زيارة
@@ -26190,6 +26174,24 @@ try:  # v308: تنسيق النتائج لكل زيارة
 except Exception as _rf_e:
     print("lab_resfmt not loaded:", _rf_e)
 
+try:  # v322: استيراد قائمة أسعار (Word/PDF) + حسابات المختبرات المُرسَل إليها
+    import lis_v322
+    lis_v322.register(app, get_db=get_db, login_required=login_required, roles_required=roles_required,
+                      log_action=lambda *a, **k: log_action(*a, **k))
+except Exception as _v322_e:
+    print("lis_v322 not loaded:", _v322_e)
+
+try:  # v323: طباعة كشوفات المختبرات دفعة واحدة (مرسِلة لنا / مُرسَل إليها)
+    import lis_v323
+    lis_v323.register(app, get_db=get_db, roles_required=roles_required,
+                      to_pdf=lambda html, root, path: _v86_html_to_pdf(html, root, path),
+                      safe_name=lambda s: _safe_pdf_name_part(s),
+                      note_get=lambda *a, **k: _v311_note_get(*a, **k),          # معرَّفة لاحقاً بالملف → استدعاء متأخر
+                      get_setting=get_setting, center_data=lambda *a, **k: _referral_lab_statement_data(*a, **k),
+                      log_action=lambda *a, **k: log_action(*a, **k))
+except Exception as _v323_e:
+    print("lis_v323 not loaded:", _v323_e)
+
 
 # =====================================================================================
 # v93 — (1) زر رجوع موحّد بكل صفحة + بطاقة المريض داخل البرنامج فقط (مع زرّي الرجوع)
@@ -28209,6 +28211,229 @@ def api_v312_report_title(ot_id):
     except Exception:
         pass
     return jsonify({"ok": True, "title": title})
+
+
+# ---------------- v321: فاتورة A5 بخيارات + PDF مستقل + إرسال واتساب (مع النتائج المكتملة اختياريًا) ----------------
+_V321_INV_DEFAULTS = {
+    "paper": "A5", "size": "normal", "logo": "1", "address": "1", "phone": "1", "email": "0",
+    "regno": "1", "age": "1", "patphone": "1", "doctor": "1", "sender": "1", "num": "1",
+    "name_ar": "0", "discount": "1", "paid": "1", "remaining": "1", "status": "1",
+    "cur": "د.ع", "lab_name": "", "note": "",
+    # v322: تنسيق الفاتورة (خط/لون/عناوين/نصوص/شكل الجدول)
+    "font": "Segoe UI", "color": "#205072", "title": "فاتورة", "foot": "نتمنى لكم الشفاء العاجل", "hdr_align": "center",
+    "tbl": "lines", "rows": "normal", "lab_fs": "100", "lbl_total": "مجموع أسعار التحاليل", "lbl_disc": "التخفيض", "lbl_net": "الصافي",
+    "lbl_paid": "المدفوع", "lbl_rem": "المتبقي", "sign": "0",
+}
+_V322_INV_TEXT = ("cur", "lab_name", "note", "title", "foot", "lbl_total", "lbl_disc", "lbl_net", "lbl_paid", "lbl_rem", "color", "font", "lab_fs")
+_V322_FONTS = ("Segoe UI", "Tahoma", "Arial", "Times New Roman", "Calibri", "Verdana", "Georgia")
+_V321_INV_CHECKS = ("logo", "address", "phone", "email", "regno", "age", "patphone", "doctor", "sender", "num",
+                    "name_ar", "discount", "paid", "remaining", "status", "sign")
+
+
+def _v321_inv_options(db, args=None):
+    """الخيارات المحفوظة (إعدادات البرنامج inv_opt_*) ثم أي قيمة جاية بالرابط تغلب عليها (للمعاينة الفورية)."""
+    o = {}
+    for k, dv in _V321_INV_DEFAULTS.items():
+        v = get_setting(db, "inv_opt_" + k, None)
+        o[k] = dv if v is None else str(v)
+    if args is not None:
+        for k in _V321_INV_DEFAULTS:
+            if k in args:
+                o[k] = (args.get(k) or "").strip() if k in _V322_INV_TEXT else args.get(k)
+    if o.get("lbl_total") == "مجموع التحاليل":      # v323: الاسم القديم → «مجموع أسعار التحاليل»
+        o["lbl_total"] = "مجموع أسعار التحاليل"
+    if o["paper"] not in ("A4", "A5", "A6"):
+        o["paper"] = "A5"
+    if o["size"] not in ("normal", "compact", "large"):
+        o["size"] = "normal"
+    for k in _V321_INV_CHECKS:
+        o[k] = "1" if str(o[k]) == "1" else "0"
+    o["note"] = o["note"][:300]
+    o["cur"] = (o["cur"] or "")[:12]
+    # v322: قيم التنسيق (تُنظَّف لأنها تدخل بالـCSS)
+    if o["font"] not in _V322_FONTS:
+        o["font"] = "Segoe UI"
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(o["color"] or "")):
+        o["color"] = "#205072"
+    if o["hdr_align"] not in ("center", "right"):
+        o["hdr_align"] = "center"
+    if o["tbl"] not in ("lines", "striped", "grid"):
+        o["tbl"] = "lines"
+    if o["rows"] not in ("compact", "normal", "relaxed"):
+        o["rows"] = "normal"
+    try:
+        o["lab_fs"] = str(max(70, min(200, int(float(o["lab_fs"])))))
+    except (TypeError, ValueError):
+        o["lab_fs"] = "100"
+    for _k, _n in (("title", 40), ("foot", 160), ("lbl_total", 30), ("lbl_disc", 30), ("lbl_net", 30), ("lbl_paid", 30), ("lbl_rem", 30)):
+        o[_k] = (o[_k] or "")[:_n]
+    return o
+
+
+def _v321_invoice_ctx(db, visit_id, o):
+    visit = db.execute(
+        "SELECT v.*, p.full_name, p.age, p.age_unit, p.gender, p.phone, "
+        "rc.name as referral_center_name "
+        "FROM visits v JOIN patients p ON p.id = v.patient_id "
+        "LEFT JOIN referral_centers rc ON rc.id = v.referral_center_id WHERE v.id=?", (visit_id,)).fetchone()
+    if not visit:
+        return None
+    rows = db.execute(
+        "SELECT ot.id, td.name, td.name_ar, ot.fee_waived, COALESCE(ot.price, td.price) as price "
+        "FROM order_tests ot JOIN test_definitions td ON td.id = ot.test_definition_id "
+        "JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=? ORDER BY ot.id", (visit_id,)).fetchall()
+    items = []
+    gross = 0.0
+    for r in rows:
+        waived = bool(r["fee_waived"])
+        price = 0.0 if waived else float(r["price"] or 0)
+        gross += price
+        nm = r["name"] or ""
+        if o["name_ar"] == "1" and (r["name_ar"] or "").strip() and (r["name_ar"] or "").strip() != nm:
+            nm = "%s — %s" % (nm, r["name_ar"].strip())
+        items.append({"name": nm, "price": price, "waived": waived})
+    invoice = db.execute("SELECT * FROM invoices WHERE visit_id=?", (visit_id,)).fetchone()
+    home_fee = float(visit["home_visit_fee"] or 0) if "home_visit_fee" in visit.keys() else 0.0
+    extra = float(invoice["extra_charges"] or 0) if invoice and "extra_charges" in invoice.keys() else 0.0
+    discount = float(invoice["discount_amount"] or 0) if invoice else 0.0
+    paid = float(invoice["paid_amount"] or 0) if invoice else 0.0
+    net = max(gross + home_fee + extra - discount, 0.0)
+    remaining = max(net - paid, 0.0)
+    doctor = None
+    if visit["doctor_id"]:
+        doctor = db.execute("SELECT * FROM doctors WHERE id=?", (visit["doctor_id"],)).fetchone()
+    lab_name = (o["lab_name"] or "").strip() or get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")
+    logo_path = get_setting(db, "logo_path", "")
+    g = (visit["gender"] or "").strip()
+    g_ar = {"male": "ذكر", "m": "ذكر", "female": "أنثى", "f": "أنثى"}.get(g.lower(), g)
+    unit = (visit["age_unit"] if "age_unit" in visit.keys() else "") or ""
+    unit_ar = {"year": "سنة", "years": "سنة", "y": "سنة", "month": "شهر", "months": "شهر", "m": "شهر",
+               "day": "يوم", "days": "يوم", "d": "يوم"}.get(str(unit).lower(), "سنة" if not unit else unit)
+    age_txt = ("%s %s" % (visit["age"], unit_ar)) if visit["age"] not in (None, "") else ""
+    created = str(visit["created_at"] or "")[:16].replace("T", " ")
+    return {
+        "visit": visit, "items": items, "invoice": invoice, "doctor": doctor,
+        "gross": gross, "home_fee": home_fee, "extra": extra, "discount": discount,
+        "net": net, "paid": paid, "remaining": remaining,
+        "lab_name": lab_name, "lab_address": (get_setting(db, "lab_address", "") or "").strip(),
+        "lab_phone": (get_setting(db, "lab_phone", "") or "").strip(),
+        "lab_email": (get_setting(db, "lab_email", "") or "").strip(),
+        "logo_url": url_for("static", filename=logo_path) if logo_path else None,
+        "gender_ar": g_ar, "age_txt": age_txt, "created": created,
+        "from_lab": (visit["referral_center_name"] if visit["referral_center_name"] not in (None, "", "Walk-in") else ""),
+    }
+
+
+def _v321_money(x):
+    try:
+        return "{:,.0f}".format(float(x or 0))
+    except Exception:
+        return "0"
+
+
+app.jinja_env.filters["v321_money"] = _v321_money
+
+
+def _v321_invoice_html(visit_id, args=None, pdf=False):
+    db = get_db()
+    o = _v321_inv_options(db, args)
+    ctx = _v321_invoice_ctx(db, visit_id, o)
+    if ctx is None:
+        return None
+    return render_template("front_desk/print_invoice.html", o=o, pdf=pdf, **ctx)
+
+
+@app.route("/api/invoice-options", methods=["POST"])
+@login_required
+def v321_invoice_options_save():
+    """يحفظ خيارات الفاتورة كافتراضي لكل الفواتير (الطباعة، PDF، الواتساب)."""
+    db = get_db()
+    body = request.get_json(silent=True) or request.form
+    cur = _v321_inv_options(db, None)
+    for k in _V321_INV_DEFAULTS:
+        if k in body:
+            cur[k] = body.get(k)
+    cur = _v321_inv_options(db, cur)
+    for k, v in cur.items():
+        set_setting(db, "inv_opt_" + k, v)
+    db.commit()
+    log_action("InvoiceOptions", "settings", 0, "saved")
+    return jsonify({"ok": True, "options": cur})
+
+
+@app.route("/front-desk/visits/<int:visit_id>/print/invoice.pdf")
+@login_required
+def v321_invoice_pdf(visit_id):
+    import pdf_export
+    db = get_db()
+    html = _v321_invoice_html(visit_id, request.args, pdf=True)
+    if html is None:
+        return "Not found", 404
+    v = db.execute("SELECT p.full_name, v.registration_number FROM visits v JOIN patients p ON p.id=v.patient_id WHERE v.id=?", (visit_id,)).fetchone()
+    nm = "%s - فاتورة" % _safe_pdf_name_part(v["full_name"])
+    pdf_path = pdf_export.make_temp_pdf_path(nm)
+    try:
+        _v86_html_to_pdf(html, request.url_root, pdf_path)
+    except Exception as exc:
+        return "تعذّر توليد PDF: %s" % exc, 500
+    return send_file(pdf_path, as_attachment=(request.args.get("dl") == "1"),
+                     download_name="%s.pdf" % nm, mimetype="application/pdf")
+
+
+def _v321_send_invoice(visit_id, with_results, args=None):
+    """الفاتورة تنرسل كملف PDF مستقل؛ ومع with_results تنضاف كل التحاليل المكتملة كملفات PDF مستقلة أيضاً."""
+    db = get_db()
+    visit = db.execute("SELECT v.*, p.id as patient_id, p.full_name, p.phone FROM visits v "
+                       "JOIN patients p ON p.id = v.patient_id WHERE v.id=?", (visit_id,)).fetchone()
+    if not visit:
+        return False, "الزيارة غير موجودة."
+    if not visit["phone"]:
+        return False, "لا يوجد رقم هاتف مسجّل لهذا المريض — أضِفه من ملف المريض أولًا."
+    bad = _v311_wa_phone_problem(visit["phone"], get_setting(db, "whatsapp_country_code", "964"))
+    if bad:
+        return False, bad
+    html = _v321_invoice_html(visit_id, args, pdf=True)
+    if html is None:
+        return False, "الزيارة غير موجودة."
+    if not with_results:
+        ok, msg = _whatsapp_generate_and_queue_multi(db, visit, visit["patient_id"], visit["full_name"], visit["phone"],
+                                                     [("فاتورة", html, None)])
+        log_action("WhatsAppSend", "visit", visit_id, "invoice " + ("opened" if ok else "failed: %s" % msg))
+        return (True, "📎 جهّزنا ملف الفاتورة PDF وفتحنا واتساب + المجلد — اسحب الملف للمحادثة.") if ok else (False, msg)
+    order_tests = db.execute(
+        "SELECT ot.id, td.code as test_code, td.name as test_name FROM order_tests ot "
+        "JOIN orders o ON o.id = ot.order_id JOIN test_definitions td ON td.id = ot.test_definition_id "
+        "WHERE o.visit_id=? AND ot.status IN ('Completed', 'Verified') ORDER BY ot.id", (visit_id,)).fetchall()
+    if any((_o["test_code"] or "") == "CBC" for _o in order_tests):
+        order_tests = [_o for _o in order_tests if not _v80_is_esr(_o["test_code"], _o["test_name"])]
+    seen, items = set(), [("فاتورة", html, None)]
+    all_codes = {_o["test_code"] for _o in order_tests}
+    n_res = 0
+    for ot in order_tests:
+        code = ot["test_code"]
+        if any(_s in seen for _s in _v289e_siblings(code, all_codes)):
+            continue
+        seen.add(code)
+        rh = print_report(ot["id"])
+        if isinstance(rh, str):
+            items.append((ot["test_name"], rh, ot["id"]))
+            n_res += 1
+    ok, msg = _whatsapp_generate_and_queue_multi(db, visit, visit["patient_id"], visit["full_name"], visit["phone"], items)
+    log_action("WhatsAppSend", "visit", visit_id, "invoice+results(%d) %s" % (n_res, "opened" if ok else "failed: %s" % msg))
+    if ok and n_res == 0:
+        msg = "جهّزنا الفاتورة فقط (ما توجد نتائج مكتملة بعد) وفتحنا واتساب + المجلد."
+    return ok, msg
+
+
+@app.route("/whatsapp/api/send-invoice/<int:visit_id>", methods=["POST"])
+@login_required
+def v321_whatsapp_send_invoice(visit_id):
+    ok, msg = _v321_send_invoice(visit_id, request.values.get("results") == "1", request.values)
+    return jsonify({"ok": ok, "message": msg})
+
+
+from accounts_daily import register_accounts
+register_accounts(app)
 
 if __name__ == "__main__":
     _startup_mark("انتهى تحميل كل الوحدات، بدء init_db")

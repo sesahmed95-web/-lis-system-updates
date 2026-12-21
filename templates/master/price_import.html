@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block page_title %}📥 استيراد قائمة أسعار مختبر{% endblock %}
+{% block content %}
+{# v322: استيراد أسعار من Word / PDF / Excel / نص — معاينة ثم تطبيق #}
+<div class="card" dir="rtl">
+  <h3>📥 استيراد قائمة أسعار مختبر (Word / PDF / Excel / نص)</h3>
+  <p class="muted">ارفع ملف المختبر (جدول أسماء التحاليل وأسعارها) أو الصق النص. البرنامج يطابق الأسماء مع كتالوجك ويعرض <b>معاينة</b> تعدّل فيها أي اسم أو سعر قبل الحفظ.
+  لا يُحفظ شيء حتى تضغط «تطبيق».</p>
+  {% if error %}<div class="flash" style="background:#FEE2E2;border:1px solid #FCA5A5;padding:8px 12px;border-radius:8px;margin:8px 0">{{ error }}</div>{% endif %}
+
+  <form method="post" enctype="multipart/form-data" id="piForm" style="display:grid;gap:10px;max-width:760px">
+    <input type="hidden" name="act" value="parse">
+    <div>
+      <label><input type="radio" name="kind" value="center" {{ 'checked' if kind != 'partner' }}> 🧪 مختبر <b>يرسل لنا</b> تحاليل (سعره هو سعر التحليل عليه)</label><br>
+      <label><input type="radio" name="kind" value="partner" {{ 'checked' if kind == 'partner' }}> 📤 مختبر <b>نرسل له</b> تحاليل (كلفة التحليل علينا)</label>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <div><label>المختبر</label><br>
+        <select name="lab_id" id="piLab" style="min-width:230px"><option value="">— اختر —</option></select></div>
+      <div><label>أو اسم مختبر جديد</label><br><input type="text" name="new_name" value="{{ new_name }}" placeholder="مثال: مختبر الشفاء"></div>
+    </div>
+    <div><label>ملف القائمة (.docx / .pdf / .xlsx / .txt / .csv)</label><br><input type="file" name="file" accept=".docx,.pdf,.xlsx,.xlsm,.txt,.csv"></div>
+    <div><label>أو الصق النص هنا (سطر لكل تحليل: الاسم ثم السعر)</label><br>
+      <textarea name="pasted" rows="5" style="width:100%" placeholder="CBC 5000&#10;Retic Count 4000&#10;Serum Ferritin 12,000"></textarea></div>
+    <div><button class="btn" type="submit">🔍 قراءة ومعاينة</button>
+      <a class="btn secondary" href="{{ url_for('lab_prices') }}">أسعار المختبرات المُرسِلة</a>
+      <a class="btn secondary" href="{{ url_for('partner_labs_page') }}">التحاليل المرسلة لمختبرات أخرى</a></div>
+  </form>
+
+  {% if rows %}
+  <hr>
+  <h4>المعاينة — {{ rows|length }} سطر</h4>
+  <p class="muted">🟢 مطابقة مضبوطة &nbsp; 🟡 مطابقة تقريبية (راجعها) &nbsp; 🔴 بدون مطابقة (اختر التحليل أو أزل التفعيل).</p>
+  <form method="post" action="{{ url_for('v322_price_import_apply') }}">
+    <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="lab_id" value="{{ lab_id }}"><input type="hidden" name="new_name" value="{{ new_name }}">
+    <div style="margin:6px 0"><label><input type="radio" name="mode" value="merge" checked> دمج (يحدّث المذكور فقط ويبقي الباقي)</label>
+      &nbsp; <label><input type="radio" name="mode" value="replace"> استبدال القائمة بالكامل</label></div>
+    <table style="width:100%">
+      <thead><tr><th>تفعيل</th><th></th><th>الاسم بالملف</th><th>السعر</th><th>التحليل بكتالوجك</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><input type="checkbox" name="use_{{ loop.index }}" value="1" {{ 'checked' if r.tid }}></td>
+        <td>{{ '🟢' if r.how == 'exact' else ('🟡' if r.how == 'fuzzy' else '🔴') }}</td>
+        <td dir="ltr" style="text-align:left">{{ r.name }}</td>
+        <td><input type="number" step="any" min="0" name="price_{{ loop.index }}" value="{{ r.price|int if r.price == r.price|int else r.price }}" style="width:110px"></td>
+        <td><select name="tid_{{ loop.index }}" class="piTest" data-sel="{{ r.tid }}" style="min-width:240px"><option value="0">— بدون —</option></select></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <button class="btn" type="submit" style="margin-top:10px">✅ تطبيق على المختبر</button>
+  </form>
+  {% endif %}
+</div>
+<script>
+(function () {
+  var CENTERS = {{ centers|map(attribute='id')|list|tojson }}, CNAMES = {{ centers|map(attribute='name')|list|tojson }};
+  var PARTNERS = {{ partners|map(attribute='id')|list|tojson }}, PNAMES = {{ partners|map(attribute='name')|list|tojson }};
+  var KIND = {{ kind|tojson }}, LAB = {{ lab_id|tojson }};
+  var sel = document.getElementById('piLab');
+  function fill() {
+    var k = document.querySelector('input[name=kind]:checked').value, ids = k === 'partner' ? PARTNERS : CENTERS, nm = k === 'partner' ? PNAMES : CNAMES;
+    sel.innerHTML = '<option value="">— اختر —</option>';
+    ids.forEach(function (id, i) { var o = new Option(nm[i], id); if (String(id) === String(LAB) && k === KIND) o.selected = true; sel.add(o); });
+  }
+  document.querySelectorAll('input[name=kind]').forEach(function (r) { r.addEventListener('change', fill); }); fill();
+  var TESTS = {{ tests_json|safe }};
+  document.querySelectorAll('select.piTest').forEach(function (s) {
+    var want = s.getAttribute('data-sel');
+    TESTS.forEach(function (t) { var o = new Option(t.code + ' — ' + t.name, t.id); if (String(t.id) === want) o.selected = true; s.add(o); });
+  });
+})();
+</script>
+{% endblock %}

@@ -252,6 +252,9 @@
         <a class="nav-link {{ 'active' if request.path == url_for('examining_doctor_rates_list') else '' }}" href="{{ url_for('examining_doctor_rates_list') }}">💰 أجور دكتور المختبر الفاحص</a>
         <a class="nav-link {{ 'active' if request.path == url_for('referral_labs_list') else '' }}" href="{{ url_for('referral_labs_list') }}">🧪 المختبرات المُرسِلة</a>
         <a class="nav-link {{ 'active' if request.path == url_for('partner_labs_page') else '' }}" href="{{ url_for('partner_labs_page') }}">📤 التحاليل المرسلة لمختبرات أخرى</a>
+        <a class="nav-link {{ 'active' if request.path == '/management/partner-accounts' else '' }}" href="/management/partner-accounts">💳 حسابات المختبرات المُرسَل إليها</a>
+        <a class="nav-link {{ 'active' if request.path == '/management/price-import' else '' }}" href="/management/price-import">📥 استيراد قائمة أسعار (Word/PDF)</a>
+        <a class="nav-link {{ 'active' if request.path == '/management/lab-statements' else '' }}" href="/management/lab-statements">🖨️ طباعة كشوفات المختبرات</a>
         <a class="nav-link {{ 'active' if request.path == url_for('report_designer') else '' }}" href="{{ url_for('report_designer') }}">🖨️ مصمم التقارير</a>
         <a class="nav-link {{ 'active' if request.path == url_for('stamps_manage') else '' }}" href="{{ url_for('stamps_manage') }}">🖋️ الأختام والتواقيع</a>
         <a class="nav-link {{ 'active' if request.path == url_for('ui_style_page') else '' }}" href="{{ url_for('ui_style_page') }}">🧊 مظهر الواجهة (3D)</a>
