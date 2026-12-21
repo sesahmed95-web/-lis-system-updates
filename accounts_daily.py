@@ -421,46 +421,45 @@ def register_accounts(app):
     threading.Thread(target=autosave, args=(app,), daemon=True).start()
 
 
-# صفحة واحدة تجمع كل الحسابات بتبويبات (روابطها تنقرأ من القائمة الجانبية نفسها)
-HUB = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>مركز الحسابات</title>
-<style>html,body{height:100%;margin:0;font-family:Segoe UI,Tahoma,sans-serif}body{display:flex;flex-direction:column}
-nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#1f5074}
-nav a,nav button{border:0;border-radius:8px;padding:9px 14px;background:#fff;color:#1f5074;font:bold 14px Segoe UI,Tahoma;cursor:pointer;text-decoration:none}
-nav button.on{background:#7fd3ff}iframe{flex:1;border:0;width:100%}</style>
-<nav id="t"><a href="/">🏠 الرئيسية</a></nav><iframe id="f"></iframe>
-<script>
-const names=[["Registers"],["Invoices"],["Daily Report","التقرير اليومي"],["Monthly Report","التقرير الشهري"],
-["التقرير الربع سنوي","Quarterly Report"],["Semi-Annual Report","التقرير النصف سنوي"],["Annual Report","التقرير السنوي"],
-["كل الحسابات","All Accounts"],["بحث وتصدير الحسابات"],["Rates","الأسعار"]];
-const f=document.getElementById("f"),t=document.getElementById("t");
-function tab(label,url){const b=document.createElement("button");b.textContent=label;
-b.onclick=()=>{t.querySelectorAll("button").forEach(x=>x.classList.remove("on"));b.classList.add("on");f.src=url};t.appendChild(b);return b}
-f.onload=()=>{try{const d=f.contentDocument,c=d.createElement("style");
-c.textContent="aside,.sidebar,#sidebar,#acc-link{display:none!important}main,.main,.main-content,.content{margin-left:0!important;margin-right:0!important}";
-d.head.appendChild(c)}catch(e){}};
-tab("📊 لوحة الحسابات","/accounts").click();
-fetch("/").then(r=>r.text()).then(h=>{const links=[...new DOMParser().parseFromString(h,"text/html").querySelectorAll("a[href]")];
-for(const n of names){const a=links.find(a=>n.some(x=>a.textContent.replace(/^[^A-Za-z\u0621-\u064A]+/,"").trim()===x));
-if(a)tab(a.textContent.trim(),a.getAttribute("href"))}});
-</script></html>"""
-
-
-@bp.route("/accounts/all")
-def accounts_all():
-    return HUB
+# "مركز الحسابات": بند بالقائمة الجانبية + تبويبات داخل صفحات البرنامج نفسها
+CENTER_JS = r"""<style>#acc-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px 24px;direction:rtl}
+#acc-tabs a{padding:9px 16px;border-radius:10px;border:1px solid #cfdbe6;background:#fff;color:#1f5074;font-weight:bold;text-decoration:none}
+#acc-tabs a.on{background:#1f5074;color:#fff}#acc-dash{display:block;width:100%;height:80vh;border:0}
+@media print{#acc-tabs{display:none!important}}</style>
+<script>(function(){
+const names=[["Daily Report","التقرير اليومي"],["Monthly Report","التقرير الشهري"],["التقرير الربع سنوي","Quarterly Report"],
+["Semi-Annual Report","التقرير النصف سنوي"],["Annual Report","التقرير السنوي"],["كل الحسابات","All Accounts"],["بحث وتصدير الحسابات"],["Rates","الأسعار"]];
+const clean=a=>a.textContent.replace(/^[^A-Za-z\u0621-\u064A]+/,"").trim();
+const all=[...document.querySelectorAll("a[href]")];
+const links=names.map(n=>all.find(a=>n.includes(clean(a)))).filter(Boolean);
+if(!links.length||window.top!==window)return;
+const first=links[0],dash=first.getAttribute("href").split("#")[0]+"#acc-dash";
+const item=first.cloneNode(true);item.removeAttribute("id");item.classList.remove("active");
+item.href=dash;item.textContent="🧮 مركز الحسابات";first.before(item);
+const isDash=location.hash==="#acc-dash"&&first.pathname===location.pathname;
+const current=links.find(a=>a.pathname===location.pathname);
+if(!current)return;
+const bar=document.createElement("div");bar.id="acc-tabs";
+[["لوحة الحسابات",dash,isDash]].concat(links.map(a=>[clean(a),a.getAttribute("href"),!isDash&&a===current])).forEach(([t,h,on])=>{
+const x=document.createElement("a");x.textContent=t;x.href=h;if(on)x.className="on";bar.appendChild(x)});
+let side=first;while(side.parentElement!==document.body&&side.parentElement.offsetWidth<innerWidth*0.4)side=side.parentElement;
+const out=[...document.querySelectorAll("a,button")].find(e=>e.textContent.trim()==="Logout");
+let head=out;while(head&&head.parentElement!==document.body&&!head.parentElement.contains(side))
+{if(head.parentElement.offsetHeight>160)break;head=head.parentElement}
+if(head)head.after(bar);else(document.querySelector("main")||document.body).prepend(bar);
+if(isDash){let n=bar.nextElementSibling;while(n){if(!["SCRIPT","STYLE"].includes(n.tagName))n.style.display="none";n=n.nextElementSibling}
+const f=document.createElement("iframe");f.id="acc-dash";f.src="/accounts";bar.after(f)}
+addEventListener("hashchange",()=>location.reload());
+})();</script>"""
 
 
 @bp.after_app_request
-def add_accounts_button(resp):
+def add_accounts_center(resp):
     resp.headers["X-Frame-Options"] = "SAMEORIGIN"
     if (request.method == "GET" and resp.status_code == 200 and resp.mimetype == "text/html"
             and not resp.direct_passthrough and not request.path.startswith("/accounts")):
         html = resp.get_data(as_text=True)
-        if ("Daily Report" in html or "التقرير اليومي" in html) and "</body>" in html:
-            btn = ('<style>@media print{#acc-link{display:none!important}}</style>'
-                   '<a id="acc-link" href="/accounts/all" style="position:fixed;bottom:20px;left:50%;'
-                   'transform:translateX(-50%);z-index:99999;background:#1f5074;color:#fff;padding:12px 22px;'
-                   'border-radius:24px;font-weight:bold;text-decoration:none">📊 كل الحسابات بصفحة واحدة</a>')
-            i = html.rfind("</body>")
-            resp.set_data(html[:i] + btn + html[i:])
+        i = html.rfind("</body>")
+        if i >= 0 and ("Daily Report" in html or "التقرير اليومي" in html):
+            resp.set_data(html[:i] + CENTER_JS + html[i:])
     return resp
