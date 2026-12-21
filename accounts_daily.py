@@ -419,3 +419,48 @@ def act(action):
 def register_accounts(app):
     app.register_blueprint(bp)
     threading.Thread(target=autosave, args=(app,), daemon=True).start()
+
+
+# صفحة واحدة تجمع كل الحسابات بتبويبات (روابطها تنقرأ من القائمة الجانبية نفسها)
+HUB = """<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>مركز الحسابات</title>
+<style>html,body{height:100%;margin:0;font-family:Segoe UI,Tahoma,sans-serif}body{display:flex;flex-direction:column}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#1f5074}
+nav a,nav button{border:0;border-radius:8px;padding:9px 14px;background:#fff;color:#1f5074;font:bold 14px Segoe UI,Tahoma;cursor:pointer;text-decoration:none}
+nav button.on{background:#7fd3ff}iframe{flex:1;border:0;width:100%}</style>
+<nav id="t"><a href="/">🏠 الرئيسية</a></nav><iframe id="f"></iframe>
+<script>
+const names=[["Registers"],["Invoices"],["Daily Report","التقرير اليومي"],["Monthly Report","التقرير الشهري"],
+["التقرير الربع سنوي","Quarterly Report"],["Semi-Annual Report","التقرير النصف سنوي"],["Annual Report","التقرير السنوي"],
+["كل الحسابات","All Accounts"],["بحث وتصدير الحسابات"],["Rates","الأسعار"]];
+const f=document.getElementById("f"),t=document.getElementById("t");
+function tab(label,url){const b=document.createElement("button");b.textContent=label;
+b.onclick=()=>{t.querySelectorAll("button").forEach(x=>x.classList.remove("on"));b.classList.add("on");f.src=url};t.appendChild(b);return b}
+f.onload=()=>{try{const d=f.contentDocument,c=d.createElement("style");
+c.textContent="aside,.sidebar,#sidebar,#acc-link{display:none!important}main,.main,.main-content,.content{margin-left:0!important;margin-right:0!important}";
+d.head.appendChild(c)}catch(e){}};
+tab("📊 لوحة الحسابات","/accounts").click();
+fetch("/").then(r=>r.text()).then(h=>{const links=[...new DOMParser().parseFromString(h,"text/html").querySelectorAll("a[href]")];
+for(const n of names){const a=links.find(a=>n.some(x=>a.textContent.replace(/^[^A-Za-z\u0621-\u064A]+/,"").trim()===x));
+if(a)tab(a.textContent.trim(),a.getAttribute("href"))}});
+</script></html>"""
+
+
+@bp.route("/accounts/all")
+def accounts_all():
+    return HUB
+
+
+@bp.after_app_request
+def add_accounts_button(resp):
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    if (request.method == "GET" and resp.status_code == 200 and resp.mimetype == "text/html"
+            and not resp.direct_passthrough and not request.path.startswith("/accounts")):
+        html = resp.get_data(as_text=True)
+        if ("Daily Report" in html or "التقرير اليومي" in html) and "</body>" in html:
+            btn = ('<style>@media print{#acc-link{display:none!important}}</style>'
+                   '<a id="acc-link" href="/accounts/all" style="position:fixed;bottom:20px;left:50%;'
+                   'transform:translateX(-50%);z-index:99999;background:#1f5074;color:#fff;padding:12px 22px;'
+                   'border-radius:24px;font-weight:bold;text-decoration:none">📊 كل الحسابات بصفحة واحدة</a>')
+            i = html.rfind("</body>")
+            resp.set_data(html[:i] + btn + html[i:])
+    return resp
