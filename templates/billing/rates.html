@@ -49,7 +49,7 @@
     <table><thead><tr><th>التحليل</th><th>المختصر</th><th>القسم</th><th>السعر</th><th></th></tr></thead><tbody>
     {% for test in tests %}<tr{% if not test['price'] %} data-zero="1" style="background:#fef3c7"{% endif %}>
       <td><input name="name_{{ test['id'] }}" value="{{ test['name'] }}" dir="auto" style="width:100%"></td>
-      <td class="tcode" dir="ltr">{{ test['code'] }}</td>
+      <td dir="ltr">{% if test['code'] in locked_codes() %}<span class="tcode" title="يستعمله البرنامج داخلياً">{{ test['code'] }} 🔒</span>{% else %}<input class="tcode" name="code_{{ test['id'] }}" value="{{ test['code'] }}" style="width:170px">{% endif %}</td>
       <td><input name="dep_{{ test['id'] }}" value="{{ test['department'] or '' }}" style="width:150px"></td>
       <td><input type="number" min="0" step="any" name="price_{{ test['id'] }}" value="{{ test['price'] or '' }}" dir="ltr" style="width:110px"></td>
       <td><button class="btn small danger" type="submit" formnovalidate formaction="{{ url_for('delete_rate_test', test_id=test['id']) }}"
@@ -109,7 +109,7 @@
   function filter() {
     var q = rq.value.trim().toLowerCase();
     document.querySelectorAll('#catForm tbody tr').forEach(function (tr) {
-      var hit = (tr.querySelector('input').value + ' ' + tr.querySelector('.tcode').textContent).toLowerCase().indexOf(q) >= 0 && (!rz.checked || tr.dataset.zero);
+      var hit = (tr.querySelector('input').value + ' ' + (tr.querySelector('.tcode').value || tr.querySelector('.tcode').textContent)).toLowerCase().indexOf(q) >= 0 && (!rz.checked || tr.dataset.zero);
       tr.style.display = hit ? '' : 'none';
     });
   }

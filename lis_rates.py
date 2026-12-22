@@ -67,6 +67,12 @@ def data():
             LEFT JOIN lab_test_names n ON n.kind=? AND n.lab_id=p.{lc} AND n.test_id=t.id
             WHERE p.{lc}=? ORDER BY t.name""", (kind, lab))]
     tests = [dict(r) for r in db.execute("SELECT id, name FROM test_definitions WHERE COALESCE(is_active,1)=1 ORDER BY name")]
+    if kind == "center" and lab:  # التحاليل الأساسية تظهر دائماً حتى قبل ما ينحط سعرها
+        ensure_defaults(db)
+        shown = {r["id"] for r in rows}
+        rows += [dict(id=r[0], name=r[1], price=None, alias=None) for r in db.execute(
+            "SELECT t.id, t.name FROM default_tests d JOIN test_definitions t ON t.id=d.test_id "
+            "WHERE COALESCE(t.is_active,1)=1 ORDER BY d.rowid") if r[0] not in shown]
     return dict(kind=kind, labs=labs, lab=lab, rows=rows, tests=tests, cmp=compare(db, kind))
 
 
@@ -106,7 +112,100 @@ def names_import(db, items):
     return added
 
 
+_locked = None
+
+
+def locked_codes():
+    """مختصرات مكتوبة داخل كود البرنامج (CBC و GUE...)؛ تغييرها يخرب شاشاتها أو يكررها."""
+    global _locked
+    if _locked is None:
+        import glob, os, re
+        here = os.path.dirname(os.path.abspath(__file__))
+        files = glob.glob(os.path.join(here, "*.py")) + glob.glob(os.path.join(here, "templates", "**", "*.html"), recursive=True)
+        _locked = set()
+        for p in files:
+            with open(p, encoding="utf-8", errors="ignore") as fh:
+                _locked.update(re.findall(r"""['"]([A-Z0-9_\-]{2,20})['"]""", fh.read()))
+    return _locked
+
+
+# التحاليل الأساسية للمختبرات المُرسِلة: المختصر ; الاسم ; كيف نعرفه إذا موجود باسم ثاني
+DEFAULTS = r"""
+CBC;Complete Blood Count;complete blood (count|picture)
+BF;Blood Film;^blood film$
+RETIC;Retic Count;^retic(ulocyte)?s?( count)?$
+COAG;Coagulation Tests;^coagulation (tests?|profile)$
+BMA;BMA;bone marrow aspirat
+BMBIOPSY;BM Biopsy;bone marrow biopsy|^bmb$
+HBELECTRO;Hb Electrophoresis;(hb|h(a)?emoglobin) electrophoresis
+HBPREP;Hb Preparation;(hb h|hbh|hb) prep
+FLUIDEXAM;Fluid examination;^fluid (exam|analysis)
+DDIMER;D-Dimer;\bd[ .-]*dimer
+DCT;Direct Coombs Test;\bdirect (coombs|antiglobulin)
+ICT;Indirect Coombs Test;\bindirect (coombs|antiglobulin)
+RHAB;Rh Antibody Titer;rh.*antibod.*tit
+COLDAB;Cold Antibody Titer;cold (antibod|agglutin)
+SICKLE;Sickling Test;sickl
+DUWEAK;Du (Weak D) Test;weak d\b|\bdu\b
+MALARIA;Malaria Film (Thick and Thin);malaria.*(film|smear|thick)|(film|smear).*malaria
+"""
+
+
+def ensure_defaults(db):
+    """مرة واحدة: يضيف الناقص من التحاليل الأساسية بدون سعر. بعدها العميل حر يعدّل أو يحذف."""
+    import re
+    db.execute("CREATE TABLE IF NOT EXISTS default_tests(test_id INTEGER PRIMARY KEY)")
+    if db.execute("SELECT 1 FROM default_tests").fetchone():
+        return
+    have = db.execute("SELECT id, code, name FROM test_definitions ORDER BY COALESCE(is_active,1) DESC, id").fetchall()
+    for line in DEFAULTS.strip().splitlines():
+        code, name, pattern = line.split(";")
+        found = next((r[0] for r in have if str(r[1]).upper() == code), None) or \
+            next((r[0] for r in have if re.search(pattern, str(r[2]).strip(), re.I)), None)
+        if not found:
+            found = db.execute("INSERT INTO test_definitions(code, name, department, price) VALUES(?,?,?,0)",
+                               (code, name, "Hematology")).lastrowid
+            db.execute("INSERT INTO test_parameters(test_definition_id, name, result_type) VALUES(?,?,'Text')",
+                       (found, "Result"))
+        db.execute("INSERT OR IGNORE INTO default_tests VALUES(?)", (found,))
+    db.commit()
+
+
 def register(app, roles_required):
+    ready = []
+
+    @app.before_request
+    def default_tests_once():
+        if not ready:
+            try:
+                ensure_defaults(get_db())
+                ready.append(1)
+            except Exception as e:
+                get_db().rollback()
+                print("default tests:", e)
+
+    @app.route("/billing/lab-add", methods=["POST"])
+    @roles_required("admin", "accountant")
+    def lab_add():
+        db, kind = get_db(), request.form.get("kind")
+        name = request.form.get("name", "").strip()
+        if kind not in KINDS or not name:
+            flash("اكتب اسم المختبر.")
+            return redirect(url_for("rates", tab="labs"))
+        table = KINDS[kind][0]
+        row = db.execute(f"SELECT id FROM {table} WHERE lower(name)=lower(?)", (name,)).fetchone()
+        if row:
+            lab = row[0]
+            flash("المختبر موجود أصلاً.")
+        else:
+            lab = db.execute(f"INSERT INTO {table}(name) VALUES(?)", (name,)).lastrowid
+            db.commit()
+            flash(f"انضاف {name}.")
+        return redirect(url_for("rates", tab="labs", kind=kind, lab=lab))
+
+    @app.context_processor
+    def locked_ctx():
+        return dict(locked_codes=locked_codes)
     @app.route("/billing/test-names-export")
     @roles_required("admin", "accountant")
     def test_names_export():
@@ -215,17 +314,23 @@ def register(app, roles_required):
     def catalog_save():
         db, f = get_db(), request.form
         saved, bad = 0, []
-        for t in db.execute("SELECT id, name, department, price FROM test_definitions").fetchall():
+        for t in db.execute("SELECT id, code, name, department, price FROM test_definitions").fetchall():
             i = str(t["id"])
             if "name_" + i not in f:
                 continue
             name, dep = f["name_" + i].strip() or t["name"], f.get("dep_" + i, "").strip()
             price = _num(f.get("price_" + i))
             price = 0.0 if price is None else price
-            if (name, dep, price) == (t["name"], t["department"] or "", float(t["price"] or 0)):
+            code = f.get("code_" + i, "").strip() or t["code"]
+            if code != t["code"]:
+                taken = db.execute("SELECT 1 FROM test_definitions WHERE lower(code)=lower(?) AND id<>?", (code, t["id"])).fetchone()
+                if taken or t["code"] in locked_codes() or code.upper() in locked_codes():
+                    bad.append(f"{code} (المختصر مستعمل أو مقفل)")
+                    code = t["code"]
+            if (code, name, dep, price) == (t["code"], t["name"], t["department"] or "", float(t["price"] or 0)):
                 continue
             try:
-                db.execute("UPDATE test_definitions SET name=?, department=?, price=? WHERE id=?", (name, dep, price, t["id"]))
+                db.execute("UPDATE test_definitions SET code=?, name=?, department=?, price=? WHERE id=?", (code, name, dep, price, t["id"]))
                 saved += 1
             except Exception:
                 bad.append(name)
