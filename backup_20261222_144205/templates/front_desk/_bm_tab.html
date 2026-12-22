@@ -1,0 +1,48 @@
+{% set bm = bm_data() %}
+<div class="card" id="bmCard" dir="rtl">
+  <h3>🦴 فلم الدم ونخاع العظم</h3>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+    <button type="button" class="btn small" data-bm="BF">فلم الدم</button>
+    <button type="button" class="btn small" data-bm="BMA">اسبريت</button>
+    <button type="button" class="btn small" data-bm="BMBIOPSY">بايوبسي</button>
+    <label>مكان السحب <select name="bm_where" id="bm_where"><option value="">مختبرنا</option><option value="other">مسحوب بمختبر آخر</option></select></label>
+    <label>الطبيب الساحب <select name="bm_drawer" id="bm_drawer"><option value="">— اختر —</option>
+      {% for d in bm.drawers %}<option {{ "selected" if loop.first }}>{{ d.name }}</option>{% endfor %}</select></label>
+    <span id="bm_info" style="font-weight:bold"></span>
+  </div>
+</div>
+<script>
+(function () {
+  const R = {{ bm.rates|tojson }}, IDS = {{ bm.ids|tojson }}, DR = {{ bm.drawers|tojson }};
+  const $ = function (i) { return document.getElementById(i); };
+  const box = function (code) { const id = Object.keys(IDS).find(function (k) { return IDS[k] === code; }); return id ? $('test_' + id) : null; };
+  const on = function (code) { const c = box(code); return !!(c && c.checked); };
+  // يرجّع undefined = يبقى سعر البرنامج
+  window.bmPrice = function (id, referred, labPrice) {
+    const code = IDS[id]; if (!code) return undefined;
+    const both = on('BMA') && on('BMBIOPSY');
+    const col = code === 'BF' ? 'bf' : code === 'BMA' ? (both ? 'ab' : 'a') : (both ? 'ab' : null);
+    if (!col) return undefined;
+    const other = col !== 'bf' && $('bm_where').value === 'other';
+    if (referred && !other && labPrice !== undefined) return undefined;
+    const v = R[(other ? 'po' : referred ? 'pl' : 'pd') + '_' + col];
+    if (v === undefined) return undefined;
+    return code === 'BMBIOPSY' ? 0 : v;
+  };
+  function info() {
+    const bmx = on('BMA') || on('BMBIOPSY'), other = $('bm_where').value === 'other';
+    $('bm_drawer').disabled = other;
+    const d = DR.find(function (x) { return x.name === $('bm_drawer').value; });
+    const fee = d && (on('BMBIOPSY') ? d.fee_ab : d.fee_a);
+    $('bm_info').textContent = !bmx ? '' : other ? 'بدون أجر سحب' : !d ? '⚠ اختر الطبيب الساحب' : 'أجر السحب (صرفية): ' + (fee || 0).toLocaleString('en-US');
+    document.querySelectorAll('[data-bm]').forEach(function (b) { b.style.outline = on(b.dataset.bm) ? '3px solid #15803d' : ''; });
+  }
+  document.querySelectorAll('[data-bm]').forEach(function (b) {
+    b.onclick = function () { const c = box(b.dataset.bm); if (c) c.click(); else alert('هذا التحليل غير موجود بقائمة التحاليل'); };
+  });
+  ['bm_where', 'bm_drawer'].forEach(function (i) { $(i).onchange = function () { if (window.bmRefresh) window.bmRefresh(); info(); }; });
+  document.addEventListener('change', function () { setTimeout(info, 0); });
+  setTimeout(info, 0);
+  document.addEventListener('input', function (e) { if (e.target.id === 'referral_lab_name' && window.bmRefresh) window.bmRefresh(); });
+})();
+</script>

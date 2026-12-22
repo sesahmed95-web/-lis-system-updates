@@ -1,0 +1,20 @@
+{% set bm = bm_data() %}
+<div class="card" dir="rtl">
+  <h3>أسعار وأجور فلم الدم ونخاع العظم</h3>
+  <p class="muted">الحقل الفارغ يبقى على السعر/الأجر الحالي بالبرنامج. <a href="{{ url_for('bm_drawers_page') }}">حساب أطباء السحب (يومي / شهري)</a></p>
+  <form method="POST" action="{{ url_for('bm_rates_save') }}">
+    <table><thead><tr><th>الحقل</th>{% for c, n in bm.cols %}<th>{{ n }}</th>{% endfor %}</tr></thead><tbody>
+    {% for r, label in bm.rows %}<tr><td>{{ label }}</td>{% for c, n in bm.cols %}<td>
+      {% if r == 'po' and c == 'bf' %}—{% else %}<input type="number" min="0" name="{{ r }}_{{ c }}" style="width:120px" dir="ltr"
+        value="{{ bm.rates[r ~ '_' ~ c]|int if (r ~ '_' ~ c) in bm.rates else '' }}">{% endif %}</td>{% endfor %}</tr>{% endfor %}
+    </tbody></table>
+    <h4>أطباء سحب النخاع وأجورهم</h4>
+    <table><thead><tr><th>اسم الطبيب</th><th>أجر الاسبريت</th><th>أجر الاسبريت + البايوبسي</th></tr></thead><tbody>
+    {% for d in bm.drawers + [{'name': '', 'fee_a': none, 'fee_ab': none}] %}<tr>
+      <td><input name="dname" value="{{ d.name }}" {{ 'readonly' if d.name else '' }} placeholder="طبيب جديد"></td>
+      <td><input type="number" min="0" name="dfa" dir="ltr" value="{{ d.fee_a|int if d.fee_a is not none else '' }}"></td>
+      <td><input type="number" min="0" name="dfab" dir="ltr" value="{{ d.fee_ab|int if d.fee_ab is not none else '' }}"></td></tr>{% endfor %}
+    </tbody></table>
+    <button class="btn" type="submit">حفظ</button>
+  </form>
+</div>

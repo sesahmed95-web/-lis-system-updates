@@ -237,7 +237,7 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 {% if ui or p|length==10 %}{% for day,vs,gs,t in days if vs or gs %}<h3>{{day}} — {{wd(day)}} ({{vs|length}} مريض)</h3>
 <table class="paged"><thead><tr><th>ت</th><th>Patient Name</th><th>الجنس</th><th>العمر</th><th>المرسل</th><th>Tests</th><th>الوارد</th><th>مرسلة لمختبرات + السعر</th><th>الفاحص + أجره</th><th>الصرفيات</th><th>الملاحظات</th></tr></thead><tbody>
 {% for v in vs %}<tr><td>{{loop.index}}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td class="e" data-k="{{v.id}}|paid" data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
-<td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{n}} — {{l}} (<span class="e" data-k="{{v.id}}|sent|{{l}}|{{n}}">{{money(c)}}</span>)<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} (<span class="e" data-k="{{v.id}}|fee|{{doc}}|{{n}}">{{money(x)}}</span>)<br>{% endfor %}</td><td class="e" data-k="{{v.id}}|exp" data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
+<td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{al(l,n)}} — {{l}} (<span class="e" data-k="{{v.id}}|sent|{{l}}|{{n}}">{{money(c)}}</span>)<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} (<span class="e" data-k="{{v.id}}|fee|{{doc}}|{{n}}">{{money(x)}}</span>)<br>{% endfor %}</td><td class="e" data-k="{{v.id}}|exp" data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
 {% for g in gs %}<div>صرفية — <b>{{g.kind}}</b> <span class="e" data-k="x|{{g.id}}|note">{{g.note}}</span>: <span class="e" data-k="x|{{g.id}}|amount">{{money(g.amount)}}</span></div>{% endfor %}
 <table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% for doc,a in t.ex.items() %}<tr><td>أجور الطبيب الفاحص {{doc}}</td><td>{{money(a)}}</td></tr>{% endfor %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
 {% else %}<p>لا توجد بيانات.</p>{% endfor %}{% endif %}
@@ -379,6 +379,12 @@ def build(p, kind="", name="", ui=False):
     o = "p" if request.values.get("o") == "p" else "l"
     c = dict(il=int(il), sd=int(request.values.get("sd") == "1"), sa=int(request.values.get("sa") == "1"), o=o, orient="portrait" if o == "p" else "landscape", W=720 if o == "p" else 1045, H=1035 if o == "p" else 700, p=p, kind=kind, name=name, ui=ui, kinds=KINDS, today=date.today().isoformat(),
              money=lambda x: f"{x:,.0f}", wd=lambda s: DAYS[date.fromisoformat(s).weekday()])
+    try:
+        import lis_rates
+        alias = lis_rates.sent_names(db, short_lab, short_names(db))
+    except Exception:
+        alias = {}
+    c["al"] = lambda lab, test: alias.get((lab, test), test)
     if kind:
         rows, names = [], set()
         for v in visits:
@@ -390,7 +396,7 @@ def build(p, kind="", name="", ui=False):
             for who, test, amount, n, key in items:
                 names.add(who)
                 if norm(who) == norm(name):
-                    rows.append((v["day"], v["full_name"], v["age_t"], test, amount, v["id"], n, f'{v["id"]}|{key}'))
+                    rows.append((v["day"], v["full_name"], v["age_t"], alias.get((who, test), test) if kind == "lab" else test, amount, v["id"], n, f'{v["id"]}|{key}'))
         tc = {}
         if kind == "ref":
             mine = {r[5] for r in rows}

@@ -1,7 +1,7 @@
 {% set bm = bm_data() %}
 <div class="card" dir="rtl">
   <h3>أسعار وأجور فلم الدم ونخاع العظم</h3>
-  <p class="muted">الحقل الفارغ يبقى على السعر/الأجر الحالي بالبرنامج. <a href="{{ url_for('bm_drawers_page') }}">حساب أطباء السحب (يومي / شهري)</a></p>
+  <p class="muted">الحقل الفارغ يبقى على السعر/الأجر الحالي بالبرنامج. <a class="btn small" href="{{ url_for('bm_drawers_page') }}">حساب أطباء السحب (يومي / شهري)</a></p>
   <form method="POST" action="{{ url_for('bm_rates_save') }}">
     <table><thead><tr><th>الحقل</th>{% for c, n in bm.cols %}<th>{{ n }}</th>{% endfor %}</tr></thead><tbody>
     {% for r, label in bm.rows %}<tr><td>{{ label }}</td>{% for c, n in bm.cols %}<td>

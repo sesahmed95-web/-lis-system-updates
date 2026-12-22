@@ -42,7 +42,7 @@
       <tr>
         <td><input type="checkbox" name="use_{{ loop.index }}" value="1" {{ 'checked' if r.tid }}></td>
         <td>{{ '🟢' if r.how == 'exact' else ('🟡' if r.how == 'fuzzy' else '🔴') }}</td>
-        <td dir="ltr" style="text-align:left">{{ r.name }}</td>
+        <td dir="ltr" style="text-align:left">{{ r.name }}<input type="hidden" name="name_{{ loop.index }}" value="{{ r.name }}"></td>
         <td><input type="number" step="any" min="0" name="price_{{ loop.index }}" value="{{ r.price|int if r.price == r.price|int else r.price }}" style="width:110px"></td>
         <td><select name="tid_{{ loop.index }}" class="piTest" data-sel="{{ r.tid }}" style="min-width:240px"><option value="0">— بدون —</option></select></td>
       </tr>

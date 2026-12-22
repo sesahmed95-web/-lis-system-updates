@@ -6536,7 +6536,7 @@ def visit_edit(visit_id):
         # إذا انتغيّر الطبيب المُحيل، نعيد تسعير كل التحاليل الموجودة أصلاً
         # بالزيارة حسب جدول أسعار الطبيب الجديد (أو السعر الافتراضي إذا ماكو
         # طبيب / ماكو سعر خاص إله).
-        if doctor_changed or center_changed:
+        if (doctor_changed or center_changed) and lis_rates.reprice_on_change():
             existing = db.execute(
                 "SELECT id, test_definition_id, selected_param_ids FROM order_tests WHERE order_id=?", (order["id"],)
             ).fetchall()
@@ -6564,6 +6564,8 @@ def visit_edit(visit_id):
                            ((new_price if new_price is not None else 0), referring_doctor_id,
                             1 if new_price is None else 0, row["id"]))
 
+        elif doctor_changed:
+            db.execute("UPDATE order_tests SET doctor_id=? WHERE order_id=?", (referring_doctor_id, order["id"]))
         extra_charges = float(request.form.get("extra_charges") or 0)
         discount_amount = float(request.form.get("discount_amount") or 0)
         new_total = db.execute(
@@ -20769,7 +20771,9 @@ def api_pc_info(visit_id):
     exam = (p.get("examining_doctor") or "").strip()
     db.execute("UPDATE visits SET doctor_id=?, referral_center_id=?, fasting=?, notes=?, examining_doctor=?, attending_doctor=? WHERE id=?",
                (doc_id, center_id, p.get("fasting") or "Undefined", p.get("notes") or "", exam, exam, visit_id))
-    if (doc_id or None) != (v["doctor_id"] or None) or (center_id or None) != (v["referral_center_id"] or None):
+    if (doc_id or None) != (v["doctor_id"] or None):
+        db.execute("UPDATE order_tests SET doctor_id=? WHERE order_id IN (SELECT id FROM orders WHERE visit_id=?)", (doc_id, visit_id))
+    if lis_rates.reprice_on_change() and ((doc_id or None) != (v["doctor_id"] or None) or (center_id or None) != (v["referral_center_id"] or None)):
         for row in db.execute("SELECT ot.id, ot.test_definition_id FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=?", (visit_id,)).fetchall():
             pr = get_test_price(db, row["test_definition_id"], doc_id, center_id)
             db.execute("UPDATE order_tests SET price=?, doctor_id=?, price_missing=? WHERE id=?",
@@ -26208,6 +26212,8 @@ except Exception as _v323_e:
 
 import lis_bm  # أسعار الفلم والنخاع وأجور السحب
 lis_bm.register(app, roles_required)
+import lis_rates  # قوائم أسعار المختبرات وأسماء التحاليل عندهم
+lis_rates.register(app, roles_required)
 
 try:  # v324: الحسابات (لوحة يومية/شهرية/كشوفات PDF + حفظ تلقائي) + تبويبات موحّدة
     from accounts_daily import register_accounts
