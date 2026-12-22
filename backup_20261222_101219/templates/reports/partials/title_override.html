@@ -1,0 +1,24 @@
+{# v312: عنوان تقرير مخصص لهذا التحليل (من لوحة إدخال النتائج). يُطبَّق بعد أي معالجة أقلام ✏️. #}
+{% set _v312t = (v312_ot_title(ot['id']) if (v312_ot_title is defined and ot is defined and ot and ot['id'] is defined) else '') %}
+{% if _v312t %}<script>
+(function () {
+  var T = {{ _v312t|tojson }};
+  function put() {
+    try {
+      var el = document.querySelector('.report-title[data-editable="report_title"]') || document.querySelector('[data-editable="report_title"]');
+      if (!el) {
+        var h = document.querySelector('.report-heading, .report-title');
+        if (!h) return;
+        var inner = h.querySelector('[data-editable="report_title"]');
+        el = inner || h;
+        if (!inner && h.children.length && h.querySelector('.title-edit-btn')) return;
+      }
+      if (el.textContent.trim() !== T) el.textContent = T;
+    } catch (e) {}
+  }
+  put();
+  document.addEventListener('DOMContentLoaded', put);
+  window.addEventListener('load', function () { put(); setTimeout(put, 300); });
+  window.addEventListener('beforeprint', put);
+})();
+</script>{% endif %}

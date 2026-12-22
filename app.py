@@ -3200,7 +3200,7 @@ def lis_selfcheck():
     """v306: فحص ذاتي يُفتح على جهاز العميل (http://127.0.0.1:9090/lis-selfcheck): يبيّن أي ملفات/ميزات ناقصة بعد التحديث التلقائي."""
     import hashlib
     base = os.path.dirname(os.path.abspath(__file__))
-    files = ["app.py", "lis_groups.py", "lab_resfmt.py", "lis_v322.py", "lis_v323.py", "templates/management/lab_statements.html", "templates/management/partner_statement_print.html", "templates/master/price_import.html", "templates/management/partner_accounts.html", "static/js/resfmt_apply.js", "static/js/resfmt_bar.js", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
+    files = ["app.py", "lis_groups.py", "lab_resfmt.py", "lis_v322.py", "lis_v323.py", "accounts_daily.py", "templates/management/lab_statements.html", "templates/management/partner_statement_print.html", "templates/master/price_import.html", "templates/management/partner_accounts.html", "static/js/resfmt_apply.js", "static/js/resfmt_bar.js", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
              "templates/front_desk/new_visit.html", "templates/front_desk/visit_results_entry.html",
              "templates/reports/base_report.html", "templates/reports/partials/hdr_fit.html", "templates/reports/partials/title_override.html", "templates/search_results.html", "templates/front_desk/print_invoice.html", "pdf_export.py", "release_manifest.py", "templates/reports/electrophoresis.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
              "templates/reports/bm_biopsy.html", "templates/reports/fluid_exam_v2.html", "templates/reports/special_hematology.html",
@@ -3267,14 +3267,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v323", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v325", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v323", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v325", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -14665,6 +14665,16 @@ def _maybe_auto_whatsapp_send(db, visit_id):
     return True
 
 
+def _v325_month_dir(root, day_str):
+    """مجلد الشهر (YYYY-MM) داخل مجلد الأرشيف؛ يُنشأ عند الحاجة. لو تعذّر الإنشاء نرجع للجذر."""
+    try:
+        d = os.path.join(root, str(day_str)[:7])
+        os.makedirs(d, exist_ok=True)
+        return d
+    except OSError:
+        return root
+
+
 def _get_pdf_archive_dir(db):
     """مجلد أرشفة الـPDF الدائم كما ظبطه المدير من Management → Settings
     (settings.pdf_archive_dir). يرجّع None إذا لسا فاضي (غير مُعد بعد) —
@@ -14869,6 +14879,8 @@ def _maybe_archive_visit_pdf(db, visit_id, force=False):
         stamp_part = dt.strftime("%Y-%m-%d")
         _reg = _re2.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(visit["registration_number"] or "")).strip() or ("v%s" % visit_id)
         filename = f"{safe_name} - {stamp_part} - {_reg}.pdf"
+        _root_archive = archive_dir
+        archive_dir = _v325_month_dir(archive_dir, stamp_part)     # v325: مجلد منفصل لكل شهر داخل مجلد الأرشيف
         pdf_path = os.path.join(archive_dir, filename)
         _other = db.execute("SELECT visit_id FROM saved_reports WHERE pdf_path=? AND visit_id<>?", (pdf_path, visit_id)).fetchone()
         if _other:  # نفس الاسم والتاريخ والرقم لزيارة ثانية (نادر): نضيف رقم الزيارة الداخلي
@@ -14882,8 +14894,8 @@ def _maybe_archive_visit_pdf(db, visit_id, force=False):
         try:   # ملف قديم بتسمية سابقة لنفس الزيارة (اسم + تاريخ ووقت) → نحذفه حتى ما يتكرر
             if _old and os.path.normcase(os.path.abspath(_old)) != os.path.normcase(os.path.abspath(pdf_path)) \
                     and os.path.exists(_old) and os.path.exists(pdf_path) \
-                    and os.path.normcase(os.path.abspath(os.path.dirname(_old))) == os.path.normcase(os.path.abspath(archive_dir)):
-                os.remove(_old)
+                    and os.path.normcase(os.path.abspath(_old)).startswith(os.path.normcase(os.path.abspath(_root_archive))):
+                os.remove(_old)   # v325: يشمل الملف القديم المسطّح بجذر الأرشيف → ينتقل لمجلد شهره
         except Exception:
             pass
     except Exception:
@@ -14935,7 +14947,7 @@ def _archive_single_test_pdf(db, order_test_id):
         except (TypeError, ValueError):
             date_part = datetime.now().strftime("%Y-%m-%d")
         filename = f"{row['registration_number']}_{_clean(row['full_name'])}_{_clean(row['test_code'] or row['test_name'])}_{date_part}.pdf"
-        pdf_path = os.path.join(archive_dir, filename)
+        pdf_path = os.path.join(_v325_month_dir(archive_dir, date_part), filename)
         _v86_html_to_pdf(html_content, request.url_root, pdf_path)
         return pdf_path
     except Exception:
@@ -26192,6 +26204,12 @@ try:  # v323: طباعة كشوفات المختبرات دفعة واحدة (م
 except Exception as _v323_e:
     print("lis_v323 not loaded:", _v323_e)
 
+try:  # v324: الحسابات (لوحة يومية/شهرية/كشوفات PDF + حفظ تلقائي) + تبويبات موحّدة
+    from accounts_daily import register_accounts
+    register_accounts(app)
+except Exception as _v324_e:
+    print("accounts_daily not loaded:", _v324_e)
+
 
 # =====================================================================================
 # v93 — (1) زر رجوع موحّد بكل صفحة + بطاقة المريض داخل البرنامج فقط (مع زرّي الرجوع)
@@ -28380,6 +28398,36 @@ def v321_invoice_pdf(visit_id):
                      download_name="%s.pdf" % nm, mimetype="application/pdf")
 
 
+def _v325_save_manual(db, visit, inv_html, with_results, visit_id):
+    """بدون واتساب: يحفظ الفاتورة (+ النتائج المكتملة) كملفات PDF بمجلد شهر الزيارة ويفتح المجلد ليرسلها المستخدم يدوياً."""
+    import re as _r
+    root = _get_pdf_archive_dir(db)
+    if not root:
+        return False, "حدّد مجلد حفظ الـPDF من الإدارة ← الإعدادات أولًا."
+    day = str(visit["created_at"] or datetime.now().isoformat())[:10]
+    folder = _v325_month_dir(root, day)
+    nm = _r.sub(r'[\\/:*?"<>|\r\n\t]+', " ", visit["full_name"] or "patient").strip() or "patient"
+    items = [("فاتورة", inv_html, None)]
+    if with_results:
+        for ot in db.execute("SELECT ot.id, td.code AS c, td.name AS n FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+                             "JOIN test_definitions td ON td.id=ot.test_definition_id WHERE o.visit_id=? AND ot.status IN ('Completed','Verified') ORDER BY ot.id", (visit_id,)):
+            rh = print_report(ot["id"])
+            if isinstance(rh, str):
+                items.append((ot["n"], rh, ot["id"]))
+    paths = []
+    for label, h, _ot in items:
+        lab = _r.sub(r'[\\/:*?"<>|\r\n\t]+', " ", label).strip() or "file"
+        p = os.path.join(folder, f"{nm} - {lab} - {day}.pdf")
+        _v86_html_to_pdf(h, request.url_root, p)
+        paths.append(p)
+    try:
+        if os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(paths[0])])
+    except Exception:
+        pass
+    return True, "💾 انحفظت %d ملف PDF بمجلد الشهر: %s — أُرسلها يدوياً." % (len(paths), folder)
+
+
 def _v321_send_invoice(visit_id, with_results, args=None):
     """الفاتورة تنرسل كملف PDF مستقل؛ ومع with_results تنضاف كل التحاليل المكتملة كملفات PDF مستقلة أيضاً."""
     db = get_db()
@@ -28387,14 +28435,18 @@ def _v321_send_invoice(visit_id, with_results, args=None):
                        "JOIN patients p ON p.id = v.patient_id WHERE v.id=?", (visit_id,)).fetchone()
     if not visit:
         return False, "الزيارة غير موجودة."
-    if not visit["phone"]:
-        return False, "لا يوجد رقم هاتف مسجّل لهذا المريض — أضِفه من ملف المريض أولًا."
-    bad = _v311_wa_phone_problem(visit["phone"], get_setting(db, "whatsapp_country_code", "964"))
-    if bad:
-        return False, bad
+    manual = bool(args is not None and args.get("manual") == "1")
+    if not manual:
+        if not visit["phone"]:
+            return False, "لا يوجد رقم هاتف مسجّل لهذا المريض — أضِفه من ملف المريض، أو استخدم «حفظ PDF وفتح المجلد»."
+        bad = _v311_wa_phone_problem(visit["phone"], get_setting(db, "whatsapp_country_code", "964"))
+        if bad:
+            return False, bad
     html = _v321_invoice_html(visit_id, args, pdf=True)
     if html is None:
         return False, "الزيارة غير موجودة."
+    if manual:
+        return _v325_save_manual(db, visit, html, with_results, visit_id)
     if not with_results:
         ok, msg = _whatsapp_generate_and_queue_multi(db, visit, visit["patient_id"], visit["full_name"], visit["phone"],
                                                      [("فاتورة", html, None)])
@@ -28431,9 +28483,6 @@ def v321_whatsapp_send_invoice(visit_id):
     ok, msg = _v321_send_invoice(visit_id, request.values.get("results") == "1", request.values)
     return jsonify({"ok": ok, "message": msg})
 
-
-from accounts_daily import register_accounts
-register_accounts(app)
 
 if __name__ == "__main__":
     _startup_mark("انتهى تحميل كل الوحدات، بدء init_db")

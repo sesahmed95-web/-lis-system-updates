@@ -1,0 +1,649 @@
+"""الحسابات اليومية والشهرية وكشوفات الأطباء والمختبرات + حفظ PDF تلقائي.
+التركيب في app.py (قبل app.run):  from accounts_daily import register_accounts; register_accounts(app)"""
+import os, re, json, time, shutil, hashlib, tempfile, threading, subprocess
+from datetime import date
+from pathlib import Path
+from urllib.parse import urlencode
+from flask import current_app, Blueprint, request, session, redirect, send_file, render_template_string
+import database as d
+from calendar import monthrange
+
+bp = Blueprint("accounts_daily", __name__)
+LOCK = threading.RLock()
+DAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+KINDS = {"ref": "الطبيب المرسل / المختبر المرسِل لنا", "exam": "الطبيب الفاحص", "lab": "مختبر أرسلنا له"}
+
+def db_open():
+    db = d.get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS acc_expense(id INTEGER PRIMARY KEY, day TEXT, amount REAL, note TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS acc_leave(month TEXT, doctor TEXT, amount REAL, PRIMARY KEY(month,doctor))")
+    db.execute("CREATE TABLE IF NOT EXISTS acc_paid(month TEXT, kind TEXT, name TEXT, amount REAL, paid_on TEXT, PRIMARY KEY(month,kind,name))")
+    db.execute("CREATE TABLE IF NOT EXISTS acc_holiday(day TEXT PRIMARY KEY)")
+    db.execute("CREATE TABLE IF NOT EXISTS acc_edit(k TEXT PRIMARY KEY, val TEXT)")
+    if "kind" not in [r[1] for r in db.execute("PRAGMA table_info(acc_expense)")]:
+        db.execute("ALTER TABLE acc_expense ADD COLUMN kind TEXT DEFAULT ''")
+    return db
+
+NICE = {"RETIC": "Retic", "BFRETIC": "BF, Retic", "FLUIDEXAM": "Fluid", "BMBIOPSY": "BM Biopsy", "LIPID": "Lipid",
+        "VITD3": "Vit D", "HBSAG": "HBsAg", "WBCDIFF": "WBC diff", "HBPREP": "HbH prep", "SICKLE": "Sickling", "A1C": "HbA1c"}
+
+def short_names(db):
+    """{الاسم الكامل: المختصر} — المختصر اليدوي (short_name) أولاً ثم رمز التحليل."""
+    return {r["name"]: (r["short_name"] or "").strip() or NICE.get((r["code"] or "").upper(), r["code"] or r["name"])
+            for r in db.execute("SELECT name, code, short_name FROM test_definitions")}
+
+def short_lab(n):
+    """مختبر الكرامه -> م.الكرامه"""
+    return re.sub(r"^\s*(المختبر|مختبر)\s+", "م.", n or "")
+
+def span(p):
+    """يوم / شهر / من_إلى -> (أول يوم، آخر يوم)"""
+    if "_" in p: return tuple(sorted(p.split("_")))
+    return (p, p) if len(p) == 10 else (p + "-01", p + "-31")
+
+def load(db, p):
+    """p = يوم YYYY-MM-DD أو شهر YYYY-MM. اليوم من 12 ليلاً إلى 12 ليلاً."""
+    visits, sn = [], short_names(db)
+    ot_c = {r[1] for r in db.execute("PRAGMA table_info(order_tests)")}
+    td_c = {r[1] for r in db.execute("PRAGMA table_info(test_definitions)")}
+    pc = next((f"ot.{c}" for c in ("price", "final_price", "unit_price", "net_price", "amount") if c in ot_c), None) or \
+         next((f"td.{c}" for c in ("price", "default_price") if c in td_c), None) or "1"
+    ov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
+    for v in db.execute("""SELECT v.*, substr(v.created_at,1,10) AS day, p.full_name, p.gender, p.age, p.age_unit,
+            dr.full_name AS doc, rc.name AS center,
+            (SELECT COALESCE(SUM(paid_amount),0) FROM invoices WHERE visit_id=v.id) AS paid
+            FROM visits v JOIN patients p ON p.id=v.patient_id
+            LEFT JOIN doctors dr ON dr.id=v.doctor_id LEFT JOIN referral_centers rc ON rc.id=v.referral_center_id
+            WHERE substr(v.created_at,1,10) BETWEEN ? AND ? ORDER BY v.created_at""", span(p)).fetchall():
+        v = dict(v)
+        tests = db.execute("""SELECT td.name, ot.forwarded_lab_name AS lab, ot.forwarded_cost AS cost, ot.hidden_from_log AS hid, COALESCE(%s,0) AS pr
+            FROM order_tests ot JOIN orders o ON o.id=ot.order_id JOIN test_definitions td ON td.id=ot.test_definition_id
+            WHERE o.visit_id=?""" % pc, (v["id"],)).fetchall()
+        v["tl"] = [(sn.get(t["name"], t["name"]), float(t["pr"] or 0)) for t in tests if not t["hid"]]
+        v["tests"] = ", ".join(sn.get(t["name"], t["name"]) for t in tests if not t["hid"])
+        v["sent"] = [(short_lab(t["lab"]), sn.get(t["name"], t["name"]), t["cost"] or 0) for t in tests if t["lab"]]
+        v["fees"] = [(a, sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
+        # visits.expenses تشمل كلفة المرسَل، فنطرحها حتى لا تنحسب مرتين
+        v["exp"] = max((v["expenses"] or 0) - sum(s[2] for s in v["sent"]), 0)
+        v["ref"] = short_lab(v["center"] or v["doc"])
+        v["n"] = sum(1 for t in tests if not t["hid"])
+        v["age_t"] = f'{v["age"] if v["age"] is not None else ""} ' + {"Months": "شهر", "Days": "يوم"}.get(v["age_unit"], "سنة")
+        v["sex"] = (v["gender"] or "")[:1].upper()
+        k = f'{v["id"]}|'
+        o = lambda key, x: ov.get(k + key, x)
+        v["full_name"], v["age_t"], v["ref"] = o("name", v["full_name"]), o("age", v["age_t"]), o("ref", v["ref"])
+        v["notes"], v["paid"], v["exp"] = o("notes", v["notes"]), float(o("paid", v["paid"])), float(o("exp", v["exp"]))
+        if k + "tests" in ov:
+            v["tests"] = ov[k + "tests"]
+            v["tl"] = [(x.strip(), 1.0) for x in re.split("[,،]", v["tests"]) if x.strip()]
+            v["n"] = len(v["tl"])
+        v["sent"] = [(l, n, float(o(f"sent|{l}|{n}", c))) for l, n, c in v["sent"]]
+        v["fees"] = [(a, n, float(o(f"fee|{a}|{n}", x))) for a, n, x in v["fees"]]
+        elig = {r["id"] for r in d.get_examining_tests(db)}
+        v["nofee"] = db.execute("""SELECT COUNT(*) FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=? AND COALESCE(ot.fee_waived,0)=0
+            AND ot.test_definition_id IN (%s)""" % (",".join(map(str, elig)) or "0"), (v["id"],)).fetchone()[0] > len(v["fees"])
+        visits.append(v)
+    general = [dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE day BETWEEN ? AND ? ORDER BY day", span(p))]
+    return visits, general
+
+def test_table(visits):
+    """عدد كل تحليل ومبلغه. الوارد لكل زيارة يتوزع على تحاليلها بنسبة أسعارها، فالمجموع = الوارد الكلي بالضبط."""
+    cnt, amt = {}, {}
+    for v in visits:
+        tl = v["tl"] or [("أخرى (بدون تحليل)", 1.0)]
+        w = sum(x[1] for x in tl) or float(len(tl))
+        for n, pr in tl:
+            cnt[n] = cnt.get(n, 0) + (1 if v["tl"] else 0)
+            amt[n] = amt.get(n, 0.0) + v["paid"] * ((pr if sum(x[1] for x in tl) else 1.0) / w)
+    total = round(sum(v["paid"] for v in visits))
+    base = {n: int(a // 1) for n, a in amt.items()}
+    left = total - sum(base.values())
+    for n in sorted(amt, key=lambda n: amt[n] - base[n], reverse=True)[:max(left, 0)]:
+        base[n] += 1
+    rows = sorted(((n, cnt[n], base[n]) for n in amt), key=lambda r: (-r[1], -r[2]))
+    return rows, total
+
+def totals(visits, general):
+    t = dict(paid=sum(v["paid"] for v in visits), vexp=sum(v["exp"] for v in visits),
+             gexp=sum(g["amount"] for g in general), sent=sum(s[2] for v in visits for s in v["sent"]),
+             fees=sum(f[2] for v in visits for f in v["fees"]))
+    t["n"] = sum(v["n"] for v in visits)
+    t["ex"] = {}
+    for v in visits:
+        for doc, _, fee in v["fees"]:
+            t["ex"][doc] = t["ex"].get(doc, 0) + fee
+    t["net"] = t["paid"] - t["vexp"] - t["gexp"] - t["sent"] - t["fees"]
+    return t
+
+CSS = """<meta charset="utf-8"><style>
+@page{size:A4 landscape;margin:9mm} body{font-family:Tahoma,Arial,sans-serif;font-size:11px;margin:10px;color:#111}
+h2,h3{margin:4px 0;color:#205072} table{width:100%;border-collapse:collapse;margin:4px 0 12px}
+th,td{border:1px solid #cbd5e1;padding:4px 5px;text-align:center} td.w,.e[data-k$="|paid"]{white-space:nowrap} [contenteditable=true]{background:#fef9c3;outline:1px dashed #ca8a04}
+th{background:#dbeafe;white-space:nowrap} thead{display:table-header-group} tfoot{display:table-row-group} tfoot td, tr.tot td{background:#e2e8f0;font-weight:bold} tr{break-inside:avoid} h3{break-after:avoid}
+.sum{width:45%;break-inside:avoid} .net td{background:#dcfce7;font-weight:bold} .flow td.off{background:#f1f5f9;color:#64748b} .flow .sm{border-top:1px solid #94a3b8;margin-top:3px;padding-top:2px} .flow td.final{background:#dcfce7} .flow{font-size:10.5px} .flow.wrap th,.flow.wrap td{white-space:normal} .tt{width:75%;margin-right:0} .flow th,.flow td{padding:1px 3px;white-space:nowrap;line-height:1.25} .flow{margin-top:6px}
+.bar{margin-bottom:16px} header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px} header small{color:#64748b;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0} .tiles div{background:#fff;border:1px solid #e2e8f0;border-top:3px solid #205072;border-radius:10px;padding:10px;color:#64748b} .tiles b{display:block;font-size:21px;color:#0f172a}
+nav{display:flex;flex-wrap:wrap;border-bottom:2px solid #e2e8f0} nav a{padding:9px 16px;cursor:pointer;color:#64748b;font-size:13px} nav a.on{color:#205072;font-weight:bold;border-bottom:3px solid #205072}
+section{display:none;background:#f8fafc;border:1px solid #e2e8f0;border-top:0;border-radius:0 0 10px 10px;padding:14px} section.on{display:block}
+section form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:4px 0} label{display:flex;flex-direction:column;gap:3px;color:#475569} .ck{flex-direction:row;align-items:center} section table{margin:0;background:#fff} td form{justify-content:center}
+input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;border-radius:7px} button{background:#205072;color:#fff;border-color:#205072;cursor:pointer} button.alt{background:#fff;color:#205072} button.ok{background:#15803d;border-color:#15803d}
+.al{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-bottom:10px} .paid{display:inline-block;border:2px solid #15803d;color:#15803d;border-radius:8px;padding:4px 14px;font-weight:bold}
+.ui{max-width:1200px;margin:auto} .ui header div{display:flex;gap:6px;flex-wrap:wrap}
+.ui header{background:#205072;border-radius:12px;padding:10px 16px} .ui header h2,.ui header small{color:#fff} .ui header button,.ui header select{background:#fff;color:#205072;border-color:#fff} .ui header button.ok{background:#15803d;color:#fff}
+.ui nav{gap:4px;border:0;background:#eef2f6;padding:5px;border-radius:10px} .ui nav a{border-radius:7px;border:0} .ui nav a.on{background:#fff;border:0;box-shadow:0 1px 3px #0002}
+.ui section{border:1px solid #e2e8f0;border-radius:10px;margin-top:8px} .ui #view.on{display:flex;flex-wrap:wrap;gap:16px 40px}
+.ui>h2{margin:18px 0 8px;border-bottom:2px solid #205072;padding-bottom:6px} .ui>h3{background:#eef2f6;border-right:4px solid #205072;border-radius:6px;padding:8px 12px;margin-top:18px}
+.ui>table td,.ui>table th{padding:7px} .ui>table tbody tr:nth-child(even){background:#f8fafc} .ui>table tbody tr:hover{background:#eff6ff} .ui .sum{width:360px;margin-right:0;margin-left:auto}
+.ui .warn{border:1px solid #fde68a;border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap} .ui .warn button{padding:4px 10px;font-size:12px}
+.q{display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-bottom:8px} .q a{background:#fff;border:1px solid #205072;color:#205072;border-radius:18px;padding:6px 16px;text-decoration:none}
+.warn{background:#fef3c7;padding:8px} @media print{.bar,.warn{display:none}}</style>"""
+
+PAGE = CSS + """<style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
+{% if ui %}<div class="bar">
+<header><h2>لوحة الحسابات <small>{{p.replace('_',' ← ')}}</small></h2><div>
+<button onclick="location.href='/reports/accounts'">→ الحسابات</button>
+<select id="o" title="اتجاه الورقة"><option value="l">أفقي</option><option value="p" {{'selected' if o=='p'}}>عمودي</option></select>
+<label class="ck" title="خاص بملخص الشهر"><input type="checkbox" id="il" {{'checked' if il}} onchange="try{localStorage.accIl=this.checked?1:0}catch(e){};location.search=location.search.replace(/[&?]il=[0-9]/,'')+'&il='+(this.checked?1:0)"> مع أجور الإجازة</label>
+<button onclick="pdf('view=1')">معاينة</button><button onclick="pdf('')">تنزيل PDF</button><button onclick="share()">واتساب</button>
+<button class="alt" id="be" onclick="edit()">تعديل</button><button class="ok" id="bs" onclick="save()" hidden>حفظ التعديلات</button></div></header>
+<div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>
+{% if alerts %}<details class="al"><summary>⚠ {{alerts|length}} ملاحظة تحتاج مراجعة قبل الطباعة</summary>{% for x in alerts %}<div>{{x}}</div>{% endfor %}</details>{% endif %}
+<nav>{% for k,n in [('view','الحسابات'),('name','كشف باسم'),('exp','الصرفيات'),('leave','أجور الإجازة'),('pay','التسديد'),('off','أيام العطل'),('set','الإعدادات')] %}<a data-t="{{k}}" onclick="tab('{{k}}')">{{n}}</a>{% endfor %}</nav>
+<section id="view"><div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}">{{n}}</a>{% endfor %}</div><form><label>يوم<input type="date" name="p" value="{{p if p|length==10 else today}}"></label><button>عرض</button></form>
+<form><label>شهر<input type="month" name="p" value="{{p[:7]}}"></label><button>عرض</button></form>
+<form><label>من<input type="date" name="from" required></label><label>إلى<input type="date" name="to" required></label><button>عرض الفترة</button></form></section>
+<section id="name">{% if kind and name %}<div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}">{{n}}</a>{% endfor %}</div>{% endif %}<form><label>الشهر<input type="month" name="p" value="{{p[:7]}}" required></label><label>نوع الكشف<select name="kind"><option value="">تلقائي</option>{% for k,n in kinds.items() %}<option value="{{k}}" {{'selected' if k==kind}}>{{n}}</option>{% endfor %}</select></label>
+<label>الاسم<input name="name" list="names" value="{{name}}" required></label><datalist id="names">{% for n in names %}<option value="{{n}}">{% endfor %}</datalist>
+<label>من (اختياري)<input type="date" name="from"></label><label>إلى<input type="date" name="to"></label>
+<label class="ck"><input type="checkbox" name="sd" value="1" {{'checked' if sd}}> عمود اليوم</label><label class="ck"><input type="checkbox" name="sa" value="1" {{'checked' if sa}}> عمود العمر</label><button>عرض الكشف</button></form></section>
+<section id="exp"><form method="post" action="/accounts/expense"><label>التاريخ<input type="date" name="day" value="{{today}}" required></label><label>النوع<input name="kind_x" list="xk" required></label><datalist id="xk">{% for x in xkinds %}<option value="{{x}}">{% endfor %}</datalist><label>المبلغ<input type="number" name="amount" required></label><label>البيان<input name="note"></label><button>إضافة صرفية</button></form></section>
+<section id="leave"><form method="post" action="/accounts/leave"><input type="hidden" name="month" value="{{p[:7]}}"><label>الطبيب الفاحص<input name="doctor" list="examiners" required></label><datalist id="examiners">{% for n in doctors %}<option value="{{n}}">{% endfor %}</datalist><label>أجور الإجازة لشهر {{p[:7]}}<input type="number" name="amount" required></label><button>حفظ وتجهيز ملف الطبيب</button></form></section>
+<section id="pay">{% if p|length!=7 %}اختار شهر من «الحسابات» حتى يطلع التسديد.{% else %}<table><tr><th>الجهة</th><th>الاسم</th><th>المستحق</th><th>المسدَّد</th><th>الباقي</th><th>التاريخ</th><th></th></tr>
+{% for x in pays %}<tr><td>{{'طبيب فاحص' if x.kind=='exam' else 'مختبر'}}</td><td>{{x.name}}</td><td>{{money(x.due)}}</td><td>{{money(x.paid)}}</td><td>{{money(x.due-x.paid)}}</td><td>{{x.on}}</td>
+<td><form method="post" action="/accounts/pay" onsubmit="return confirm('متأكد؟')"><input type="hidden" name="month" value="{{p}}"><input type="hidden" name="kind" value="{{x.kind}}"><input type="hidden" name="name" value="{{x.name}}"><input type="hidden" name="amount" value="{{x.due}}">{% if x.due>x.paid %}<button class="ok">تم التسديد</button>{% else %}<button class="alt" name="undo" value="1">تراجع</button>{% endif %}</form></td></tr>{% else %}<tr><td colspan="7">ماكو مستحقات بهذا الشهر.</td></tr>{% endfor %}</table>{% endif %}</section>
+<section id="off"><form method="post" action="/accounts/holiday"><label>تاريخ يوم العطلة<input type="date" name="day" value="{{today}}" required></label><button>تأشير كعطلة</button></form>
+{% for x in off %}<form method="post" action="/accounts/holiday"><span dir="ltr">{{x}}</span><input type="hidden" name="day" value="{{x}}"><button class="alt" name="undo" value="1">إلغاء</button></form>{% endfor %}</section>
+<section id="set"><form method="post" action="/accounts/folder"><label>مجلد ملفات PDF<input name="folder" size="50" value="{{folder}}"></label><button>تغيير المجلد</button></form></section>
+</div>
+{% if changed %}<div class="warn">⚠ تغيّرت حسابات هذه الفترة بعد حفظ ملفها.
+{% for m,n in [('replace','استبدال الملف'),('copy','حفظ كنسخة جديدة'),('keep','إبقاء القديم')] %}<form method="post" action="/accounts/changed" style="display:inline"><input type="hidden" name="p" value="{{p}}"><input type="hidden" name="mode" value="{{m}}"><button>{{n}}</button></form>{% endfor %}</div>{% endif %}{% endif %}
+<h2>مختبر أمراض الدم التخصصي — {{title}}</h2>
+{% if stamp %}<div class="paid">{{stamp}}</div>{% endif %}
+{% if kind %}
+<table class="paged"><thead><tr><th>ت</th><th>التاريخ</th>{% if sd %}<th>اليوم</th>{% endif %}<th>اسم المريض</th>{% if sa %}<th>العمر</th>{% endif %}<th>التحاليل</th><th>المبلغ</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{loop.index}}</td><td class="w">{{r[0]}}</td>{% if sd %}<td>{{wd(r[0])}}</td>{% endif %}<td class="w e" data-k="{{r[5]}}|name">{{r[1]}}</td>{% if sa %}<td class="w e" data-k="{{r[5]}}|age">{{r[2]}}</td>{% endif %}<td dir="ltr" {% if kind=='ref' %}class="e" data-k="{{r[5]}}|tests"{% endif %} data-s="n" data-v="{{r[6]}}">{{r[3]}}</td><td class="e" data-k="{{r[7]}}" data-s="paid" data-v="{{r[4]}}">{{money(r[4])}}</td></tr>{% endfor %}
+</tbody><tfoot><tr><td colspan="{{3 + sd + sa}}">المجموع الكلي للقائمة</td><td data-s="n">{{rows|sum(attribute=6)}} فحص</td><td data-s="paid">{{money(total)}}</td></tr></tfoot></table><table class="sum"><tr><td>عدد المرضى</td><td>{{rows|map(attribute=5)|unique|list|length}}</td></tr>
+{% if kind=='exam' %}<tr><td>أجور التحاليل</td><td>{{money(total)}}</td></tr><tr><td>أجور الإجازة</td><td>{{money(leave)}}</td></tr>{% endif %}
+<tr class="net"><td>المجموع</td><td>{{money(total+leave)}}</td></tr></table>
+{% else %}
+{% if ui or p|length==10 %}{% for day,vs,gs,t in days if vs or gs %}<h3>{{day}} — {{wd(day)}} ({{vs|length}} مريض)</h3>
+<table class="paged"><thead><tr><th>ت</th><th>Patient Name</th><th>الجنس</th><th>العمر</th><th>المرسل</th><th>Tests</th><th>الوارد</th><th>مرسلة لمختبرات + السعر</th><th>الفاحص + أجره</th><th>الصرفيات</th><th>الملاحظات</th></tr></thead><tbody>
+{% for v in vs %}<tr><td>{{loop.index}}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td class="e" data-k="{{v.id}}|paid" data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
+<td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{n}} — {{l}} (<span class="e" data-k="{{v.id}}|sent|{{l}}|{{n}}">{{money(c)}}</span>)<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} (<span class="e" data-k="{{v.id}}|fee|{{doc}}|{{n}}">{{money(x)}}</span>)<br>{% endfor %}</td><td class="e" data-k="{{v.id}}|exp" data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
+{% for g in gs %}<div>صرفية — <b>{{g.kind}}</b> <span class="e" data-k="x|{{g.id}}|note">{{g.note}}</span>: <span class="e" data-k="x|{{g.id}}|amount">{{money(g.amount)}}</span></div>{% endfor %}
+<table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% for doc,a in t.ex.items() %}<tr><td>أجور الطبيب الفاحص {{doc}}</td><td>{{money(a)}}</td></tr>{% endfor %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
+{% else %}<p>لا توجد بيانات.</p>{% endfor %}{% endif %}
+{% if p|length!=10 %}<h3>ملخص نهاية الشهر</h3>
+<div>أيام العمل: {{days|selectattr(1)|list|length}} — المرضى: {{count}} — الفحوصات: {{month.n}}</div>
+<table class="flow"><thead><tr><th>التاريخ</th><th>اليوم</th><th>المجموع الكلي</th><th>الصرفيات</th><th>المختبرات المرسل لها</th><th>المختبرات المرسلة لنا</th><th>أجور الطبيب الفاحص</th><th>الصافي</th></tr></thead><tbody>
+{% for day,vs,gs,t in days %}<tr><td class="w" dir="ltr">{{day}}</td><td>{{wd(day)}}</td>{% if vs or gs %}<td>{{money(t.paid)}}</td><td>{{money(t.vexp+t.gexp)}}</td><td>{% for n,a in t.labs.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td>{% for n,a in t.cen.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td>{% for n,a in t.ex.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td><b>{{money(t.net)}}</b></td>{% else %}<td colspan="6" class="off">المختبر في عطلة</td>{% endif %}</tr>
+{% else %}<tr><td colspan="8">لا توجد بيانات.</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="2">المجموع الكلي</td><td>{{money(month.paid)}}</td><td>{{money(month.vexp+month.gexp)}}</td>
+<td>{% for n,a in labs.items() %}<div>{{n}}: {{money(a)}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.sent)}}</div></td>
+<td>{% for n,a in cen.items() %}<div>{{n}}: {{money(a)}}</div>{% endfor %}<div class="sm">المجموع: {{money(cen.values()|sum)}}</div></td>
+<td>{% for n,a in examiners.items() %}<div>{{n}}: {{money(a[0]+a[1])}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.fees+leave)}}</div></td>
+<td class="final">{{money(month.net-leave)}}</td></tr></tfoot></table>
+<script>(function(){var t=document.querySelector('.flow');if(!t)return;var s=10.5,w=t.parentElement.clientWidth;while(t.offsetWidth>w+1&&s>7.5){s-=.5;t.style.fontSize=s+'px'}if(t.offsetWidth>w+1)t.classList.add('wrap')})()</script>
+<div style="break-inside:avoid"><h3>عدد التحاليل ومبالغها لهذا الشهر</h3>
+<table class="flow tt"><thead><tr><th style="width:36px">ت</th><th>اسم التحليل</th><th style="width:70px">العدد</th><th style="width:110px">المبلغ الكلي</th></tr></thead><tbody>
+{% for n,k,a in trows %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% else %}<tr><td colspan="4">لا توجد تحاليل.</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="2">المجموع</td><td>{{trows|sum(attribute=1)}}</td><td class="final">{{money(trows|sum(attribute=2))}}</td></tr></tfoot></table>
+<div class="sm" style="font-size:9px;color:#64748b">مبلغ كل تحليل = حصته من وارد زيارته (بنسبة سعره)، لذلك مجموع هذا الجدول يطابق المجموع الكلي للوارد.</div></div>{% endif %}
+{% endif %}</div>
+<script>
+const money=x=>Math.round(x).toLocaleString('en-US');
+{% if ui %}
+function tab(t){document.querySelectorAll('section,nav a').forEach(e=>e.classList.toggle('on',(e.id||e.dataset.t)===t));try{localStorage.accTab=t}catch(e){}}
+let st;try{st=localStorage.accTab}catch(e){}
+tab(location.hash.slice(1)||{% if kind %}"name"{% else %}st||"view"{% endif %});
+function url(x){return '/accounts/pdf?p={{p}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}&il='+(document.getElementById('il').checked?1:0)+'&o='+document.getElementById('o').value+'&'+x}
+let editing=false;
+function pdf(x){if(editing)return alert('احفظ التعديلات أولاً');window.open(url(x))}
+function edit(){editing=true;document.getElementById('bs').hidden=false;document.getElementById('be').hidden=true;document.querySelectorAll('.e').forEach(c=>{c.contentEditable=true;c.dataset.old=c.innerText})}
+async function save(){const d={};document.querySelectorAll('[data-old]').forEach(c=>{if(c.innerText!==c.dataset.old)d[c.dataset.k]=c.innerText.trim()});
+ await fetch('/accounts/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});location.reload()}
+async function share(){if(editing)return alert('احفظ التعديلات أولاً');
+ const b=await (await fetch(url(''))).blob(),f=new File([b],'{{title}}.pdf',{type:'application/pdf'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;a.click();
+ alert('تنزّل الملف. افتح الواتساب وأرفقه بالمحادثة.');window.open('https://web.whatsapp.com')}
+{% else %}
+// تقسيم الجداول على الأوراق مع مجموع لكل ورقة
+const H={{H}};let used=0;
+for(const el of [...document.querySelector('.sheet').children]){
+ if(el.tagName==='SCRIPT'||el.classList.contains('flow'))continue;
+ const h=el.offsetHeight+10;
+ if(!el.classList.contains('paged')){if(used+h>H){const v=el.previousElementSibling,k=v&&v.tagName==='H3'?v:el;k.classList.add('brk');used=k===el?0:k.offsetHeight+10}used+=h;continue}
+ const head=el.tHead,foot=el.tFoot.rows[0],rows=[...el.tBodies[0].rows],hs=rows.map(r=>r.offsetHeight);
+ const extra=head.offsetHeight+foot.offsetHeight*2+10;
+ const pv=el.previousElementSibling;
+ if(used+extra+(hs[0]||0)>H&&pv&&pv.tagName==='H3'){pv.classList.add('brk');used=pv.offsetHeight+10}
+ const pages=[[]];let u=used+extra;
+ rows.forEach((r,i)=>{if(u+hs[i]>H){if(!pages.at(-1).length)pages.pop();pages.push([]);u=extra}pages.at(-1).push(r);u+=hs[i]});
+ const fresh=used+extra+(hs[0]||0)>H;
+ pages.forEach((list,i)=>{const t=el.cloneNode(false);if(i||fresh)t.classList.add('brk');t.append(head.cloneNode(true));
+  const body=t.createTBody();list.forEach(r=>body.append(r));
+  const sub=foot.cloneNode(true);sub.className='tot';sub.cells[0].textContent='مجموع هذه الورقة';
+  sub.querySelectorAll('[data-s]').forEach(c=>{const k=c.dataset.s;let s=0;list.forEach(r=>{const x=r.querySelector('[data-s="'+k+'"]');if(x)s+=+x.dataset.v});c.textContent=money(s)+(k==='n'?' فحص':'')});
+  body.append(sub);if(i===pages.length-1&&pages.length>1){const g=foot.cloneNode(true);g.className='tot';body.append(g)}
+  el.before(t)});
+ el.remove();used=u;
+}
+{% endif %}
+</script>"""
+
+def quick_ranges():
+    """(العنوان، من_إلى) بأشهر كاملة تنتهي بالشهر الحالي."""
+    t = date.today()
+    end = t.replace(day=monthrange(t.year, t.month)[1])
+    out = []
+    for label, n in (("هذا الشهر", 1), ("3 أشهر", 3), ("6 أشهر", 6), ("سنة", 12)):
+        y, m = divmod(t.year * 12 + t.month - n, 12)
+        out.append((label, f"{date(y, m + 1, 1)}_{end}"))
+    return out
+
+def norm(x):
+    """م.القمه = م. القمة = مختبر القمة"""
+    x = re.sub("[أإآ]", "ا", short_lab((x or "").strip())).replace("ة", "ه").replace("ى", "ي")
+    return re.sub(r"[\s.]", "", x)
+
+def people(v):
+    return {"exam": [f[0] for f in v["fees"]], "ref": [v["ref"]], "lab": [s[0] for s in v["sent"]]}
+
+def build(p, kind="", name="", ui=False):
+    """يرجّع (html, بصمة المحتوى)."""
+    db = db_open()
+    visits, general = load(db, p)
+    lo, hi = span(p)
+    leaves = {}
+    for r in db.execute("SELECT * FROM acc_leave"):
+        y, m = map(int, r["month"].split("-"))
+        if lo <= f'{r["month"]}-01' and hi >= f'{r["month"]}-{monthrange(y, m)[1]}':
+            leaves[r["doctor"]] = leaves.get(r["doctor"], 0) + r["amount"]
+    every = sorted({n for v in visits for group in people(v).values() for n in group if n})
+    if name:
+        # تلقائي: فاحص، ثم مرسِل، ثم مختبر أرسلنا له
+        found = [(k, n) for k in ([kind] if kind else ["exam", "ref", "lab"])
+                 for v in visits for n in people(v)[k] if n and norm(n) == norm(name)]
+        if found:
+            kind, name = found[0]
+        else:
+            kind = kind or "ref"
+    il = request.values.get("il") != "0"
+    if not il:
+        leaves = {}
+    o = "p" if request.values.get("o") == "p" else "l"
+    if not ui and not kind and len(p) != 10:
+        o = "p"
+    c = dict(il=int(il), sd=int(request.values.get("sd") == "1"), sa=int(request.values.get("sa") == "1"), o=o, orient="portrait" if o == "p" else "landscape", W=720 if o == "p" else 1045, H=1035 if o == "p" else 700, p=p, kind=kind, name=name, ui=ui, kinds=KINDS, today=date.today().isoformat(),
+             money=lambda x: f"{x:,.0f}", wd=lambda s: DAYS[date.fromisoformat(s).weekday()])
+    if kind:
+        rows, names = [], set()
+        for v in visits:
+            if kind == "ref":
+                items = [(v["ref"], v["tests"], v["paid"], v["n"], "paid")]
+            else:
+                src = [(f[0], f[1], f[2]) for f in v["fees"]] if kind == "exam" else v["sent"]
+                items = [(who, test, amount, 1, f"{'fee' if kind == 'exam' else 'sent'}|{who}|{test}") for who, test, amount in src]
+            for who, test, amount, n, key in items:
+                names.add(who)
+                if norm(who) == norm(name):
+                    rows.append((v["day"], v["full_name"], v["age_t"], test, amount, v["id"], n, f'{v["id"]}|{key}'))
+        c.update(rows=rows, names=every, total=sum(r[4] for r in rows),
+                 leave=leaves.get(name, 0) if kind == "exam" else 0, title=f"كشف {name} — " + p.replace("_", " إلى "))
+    else:
+        days = []
+        off = [r[0] for r in db.execute("SELECT day FROM acc_holiday WHERE day BETWEEN ? AND ? ORDER BY day", span(p))]
+        c["off"] = off
+        for day in sorted({v["day"] for v in visits} | {g["day"] for g in general} | (set(off) if len(p) != 10 else set())):
+            vs = [v for v in visits if v["day"] == day]
+            gs = [g for g in general if g["day"] == day]
+            t = totals(vs, gs)
+            t["labs"] = {}
+            t["cen"] = {}
+            for v in vs:
+                if v["center"]:
+                    t["cen"][short_lab(v["center"])] = t["cen"].get(short_lab(v["center"]), 0) + v["paid"]
+            for v in vs:
+                for l, _, cost in v["sent"]:
+                    t["labs"][l] = t["labs"].get(l, 0) + cost
+            days.append((day, vs, gs, t))
+        labs, ex, cen = {}, {n: [0, a] for n, a in leaves.items()}, {}
+        for v in visits:
+            if v["center"]:
+                cen[short_lab(v["center"])] = cen.get(short_lab(v["center"]), 0) + v["paid"]
+        for v in visits:
+            for l, _, cost in v["sent"]:
+                labs[l] = labs.get(l, 0) + cost
+            for doc, _, fee in v["fees"]:
+                ex.setdefault(doc, [0, 0])[0] += fee
+        c.update(trows=test_table(visits)[0], days=days, month=totals(visits, general), labs=labs, cen=cen, examiners=ex, count=len(visits),
+                 leave=sum(leaves.values()), names=every,
+                 title=("الحسابات اليومية " if len(p) == 10 else "الحسابات الشهرية " if len(p) == 7 else "حسابات الفترة ") + p.replace("_", " إلى "))
+    t = totals(visits, general)
+    c.update(tiles=[("الوارد", t["paid"]), ("الصرفيات", t["vexp"] + t["gexp"]), ("المختبرات المرسل لها", t["sent"]),
+                    ("أجور الفاحصين", t["fees"] + sum(leaves.values())),
+                    ("الصافي", t["net"] - sum(leaves.values()))],
+             doctors=[r[0] for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order")])
+    c["xkinds"] = sorted({"نقل", "مواد وكتات", "رواتب", "إيجار", "كهرباء", "صيانة", "أخرى"} | {r[0] for r in db.execute("SELECT kind FROM acc_expense") if r[0]})
+    alerts, spell = [], {}
+    for v in visits:
+        who = f'{v["day"]} — {v["full_name"]}: '
+        if not v["paid"]: alerts.append(who + "المبلغ صفر")
+        if any(not x[2] for x in v["sent"]): alerts.append(who + "تحليل مرسل بلا سعر")
+        if v["nofee"]: alerts.append(who + "تحليل فحص بلا طبيب فاحص أو بلا أجر")
+        if v["ref"]:
+            key = re.sub("[أإآ]", "ا", v["ref"]).replace("ة", "ه").replace("ى", "ي").replace(" ", "")
+            spell.setdefault(key, set()).add(v["ref"])
+    alerts += ["اسم مكتوب بأكثر من شكل: " + " / ".join(sorted(x)) for x in spell.values() if len(x) > 1]
+    due, pays, stamp = {}, [], ""
+    if len(p) == 7:
+        for v in visits:
+            for l, _, cost in v["sent"]: due[("lab", l)] = due.get(("lab", l), 0) + cost
+            for doc, _, fee in v["fees"]: due[("exam", doc)] = due.get(("exam", doc), 0) + fee
+        for doc, amount in leaves.items(): due[("exam", doc)] = due.get(("exam", doc), 0) + amount
+        done = {(r["kind"], r["name"]): r for r in db.execute("SELECT * FROM acc_paid WHERE month=?", (p,))}
+        for (kd, nm), amount in sorted(due.items()):
+            r = done.get((kd, nm))
+            pays.append(dict(kind=kd, name=nm, due=amount, paid=r["amount"] if r else 0, on=r["paid_on"] if r else ""))
+        r = done.get((kind, name))
+        if r:
+            rest = due.get((kind, name), 0) - r["amount"]
+            stamp = f'✓ مسدَّد بتاريخ {r["paid_on"]}' + (f' — الباقي {rest:,.0f}' if rest > 0 else "")
+        c["tiles"] = c["tiles"] + [("بعد بذمتك", sum(max(x["due"] - x["paid"], 0) for x in pays))]
+    c.setdefault("off", [])
+    c.update(quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
+    sig = hashlib.sha1(render_template_string(PAGE, **{**c, "ui": False, "today": ""}).encode()).hexdigest()
+    c.update(folder=str(folder(db)), changed=False)
+    if ui and not kind:
+        f = target(db, p)
+        c["changed"] = f.exists() and state(db).get(f.name, sig) != sig
+    db.commit()
+    return render_template_string(PAGE, **c), sig
+
+def folder(db):
+    return Path(d.get_setting(db, "accounts_folder", "") or Path.home() / "Documents" / "ملفات الحسابات")
+
+def target(db, p, kind="", name=""):
+    base = f"{kind}_{name}_{p}" if kind else (f"Accounts_{p}" if len(p) == 10 else f"Monthly_Accounts_{p}")
+    return folder(db) / p[:7] / (re.sub(r'[\\/:*?"<>|]', "-", base) + ".pdf")
+
+def state(db):
+    f = folder(db) / ".state.json"
+    return json.loads(f.read_text("utf-8")) if f.exists() else {}
+
+def browser():
+    paths = [os.environ.get("LIS_BROWSER"), shutil.which("msedge"), shutil.which("chrome"), shutil.which("chromium")]
+    for root in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        for tail in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+            paths.append(os.path.join(os.environ.get(root, ""), tail))
+    found = next((x for x in paths if x and os.path.isfile(x)), None)
+    if not found:
+        raise RuntimeError("لم أجد متصفح Edge أو Chrome لتوليد PDF")
+    return found
+
+def save_pdf(p, kind="", name="", copy=False):
+    with LOCK:
+        html, sig = build(p, kind, name)
+        db = db_open()
+        out = target(db, p, kind, name)
+        if copy:
+            out = out.with_name(f"{out.stem}_{time.strftime('%H%M%S')}.pdf")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            src, pdf = Path(tmp, "a.html"), Path(tmp, "a.pdf")
+            src.write_text(html, "utf-8")
+            subprocess.run([browser(), "--headless", "--disable-gpu", "--no-sandbox", "--no-pdf-header-footer",
+                            f"--user-data-dir={Path(tmp, 'u')}", f"--print-to-pdf={pdf}", src.as_uri()],
+                           check=True, timeout=120, capture_output=True)
+            shutil.move(str(pdf), out)
+        mark(db, target(db, p, kind, name).name, sig)
+        return out
+
+def mark(db, key, sig):
+    s = state(db)
+    s[key] = sig
+    (folder(db) / ".state.json").write_text(json.dumps(s, ensure_ascii=False), "utf-8")
+
+def autosave(app):
+    while True:
+        try:
+            with app.test_request_context():
+                db, today = db_open(), date.today().isoformat()
+                days = [r[0] for r in db.execute("SELECT DISTINCT substr(created_at,1,10) FROM visits WHERE created_at IS NOT NULL")]
+                for p in sorted(set(days + [x[:7] for x in days])):
+                    if p < today[:len(p)] and not target(db, p).exists():
+                        save_pdf(p)
+        except Exception as e:
+            app.logger.warning("accounts autosave: %s", e)
+        time.sleep(60)
+
+@bp.before_request
+def need_login():
+    if not session:
+        return redirect("/")
+
+def args():
+    p = request.values.get("p") or date.today().isoformat()
+    if request.values.get("from") and request.values.get("to"):
+        p = request.values["from"] + "_" + request.values["to"]
+    if not re.fullmatch(r"\d{4}-\d\d(-\d\d(_\d{4}-\d\d-\d\d)?)?", p):
+        p = date.today().isoformat()
+    kind = request.values.get("kind", "")
+    return p, kind if kind in KINDS else "", request.values.get("name", "")
+
+@bp.route("/accounts")
+def page():
+    return build(*args(), ui=True)[0]
+
+@bp.route("/accounts/summary")
+def summary():
+    p = args()[0][:7]
+    return build(p, "", "", ui=False)[0]
+
+@bp.route("/accounts/months")
+def months():
+    db = db_open()
+    ms = sorted({r[0] for r in db.execute("SELECT substr(created_at,1,7) FROM visits")}
+                | {r[0] for r in db.execute("SELECT substr(day,1,7) FROM acc_expense")}, reverse=True)
+    db.close()
+    return {"months": [m for m in ms if m and re.fullmatch(r"\d{4}-\d\d", m)]}
+
+@bp.route("/accounts/pdf")
+def pdf():
+    return send_file(save_pdf(*args()), as_attachment=not request.args.get("view"))
+
+@bp.route("/accounts/<action>", methods=["POST"])
+def act(action):
+    f, db = request.form, db_open()
+    if action == "pay":
+        key = (f["month"], f["kind"], f["name"])
+        if f.get("undo"): db.execute("DELETE FROM acc_paid WHERE month=? AND kind=? AND name=?", key)
+        else: db.execute("INSERT OR REPLACE INTO acc_paid VALUES(?,?,?,?,?)", (*key, float(f["amount"]), date.today().isoformat()))
+    elif action == "edit":
+        for k, val in (request.get_json(silent=True) or {}).items():
+            parts = k.split("|")
+            num = parts[-1] in ("paid", "exp", "amount") or parts[1] in ("sent", "fee")
+            if num and val:
+                val = val.replace(",", "")
+                if not re.fullmatch(r"\d+(\.\d+)?", val): continue
+            if parts[0] == "x":
+                if val: db.execute(f"UPDATE acc_expense SET {'amount' if parts[2] == 'amount' else 'note'}=? WHERE id=?", (val, parts[1]))
+            elif val: db.execute("INSERT OR REPLACE INTO acc_edit VALUES(?,?)", (k, val))
+            else: db.execute("DELETE FROM acc_edit WHERE k=?", (k,))
+        db.commit()
+        return "ok"
+    elif action == "holiday":
+        date.fromisoformat(f["day"])
+        db.execute("DELETE FROM acc_holiday WHERE day=?" if f.get("undo") else "INSERT OR IGNORE INTO acc_holiday VALUES(?)", (f["day"],))
+    elif action == "expense":
+        db.execute("INSERT INTO acc_expense(day,amount,note,kind) VALUES(?,?,?,?)", (f["day"], float(f["amount"]), f.get("note", ""), f.get("kind_x", "")))
+    elif action == "leave":
+        db.execute("INSERT OR REPLACE INTO acc_leave VALUES(?,?,?)", (f["month"], f["doctor"].strip(), float(f["amount"])))
+        db.commit()
+        who = f["doctor"].strip()
+        try:
+            save_pdf(f["month"], "exam", who)
+        except Exception as e:
+            current_app.logger.warning("leave pdf: %s", e)
+        return redirect("/accounts?" + urlencode(dict(p=f["month"], kind="exam", name=who)))
+    elif action == "folder":
+        d.set_setting(db, "accounts_folder", f["folder"].strip())
+    elif action == "changed":
+        p = args()[0]
+        if f["mode"] == "keep":
+            mark(db, target(db, p).name, build(p)[1])
+        else:
+            save_pdf(p, copy=f["mode"] == "copy")
+    db.commit()
+    return redirect(request.referrer or "/accounts")
+
+def register_accounts(app):
+    app.register_blueprint(bp)
+    threading.Thread(target=autosave, args=(app,), daemon=True).start()
+
+
+# تعديلات تنحقن بصفحات البرنامج: صفحة "الحسابات" الموحدة + اسم المختبر + عمود Flag + عنوان التخثر
+CENTER_JS = r"""<style>.lab1{display:block!important;white-space:nowrap!important;word-spacing:normal!important;letter-spacing:normal!important;text-align:center!important;text-align-last:center!important;text-justify:none!important;justify-content:center!important;gap:0!important;column-gap:0!important}
+.lab1 *{display:inline!important;float:none!important;position:static!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important;text-indent:0!important;white-space:nowrap!important;word-spacing:normal!important;letter-spacing:normal!important;text-align:inherit!important}
+.flag-off{display:none!important}#flag-btn{position:fixed;left:12px;bottom:12px;z-index:9999;padding:7px 12px;border-radius:8px;border:1px solid #1f5074;background:#fff;color:#1f5074;cursor:pointer}
+@media print{#flag-btn{display:none!important}}</style>
+<script>(function(){
+const run=()=>{
+const $=(q,r)=>[...(r||document).querySelectorAll(q)];
+const text=e=>e.textContent.replace(/\s+/g," ").trim();
+const clean=e=>text(e).replace(/^[^A-Za-z\u0621-\u064A]+/,"");
+
+/* 1) صفحة الحسابات */
+const subs=["Daily Report","التقرير اليومي","Monthly Report","التقرير الشهري","التقرير الربع سنوي","Quarterly Report",
+"Semi-Annual Report","التقرير النصف سنوي","Annual Report","التقرير السنوي","بحث وتصدير الحسابات","مركز الحسابات"];
+const links=$("a[href]"), main=links.find(a=>["كل الحسابات","All Accounts","الحسابات"].includes(clean(a)));
+if(main){
+  const box=main.closest("aside,nav,[class*=sidebar],[id*=sidebar]");
+  if(box) $("a[href]",box).forEach(a=>{if(subs.includes(clean(a)))a.style.display="none"});
+  const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
+  while((n=walk.nextNode())) if(n.nodeValue.includes("كل الحسابات")) n.nodeValue=n.nodeValue.replace(/كل الحسابات/g,"الحسابات");
+  document.title=document.title.replace(/كل الحسابات/g,"الحسابات");
+  const here=new URL(main.href).pathname===location.pathname;
+  if(here){
+    const card=$("a,[onclick],button").find(e=>text(e).includes("الحساب السنوي"));
+    if(card&&!document.getElementById("acc-card")){
+      const c=card.cloneNode(true);c.id="acc-card";c.removeAttribute("onclick");
+      const w=document.createTreeWalker(c,NodeFilter.SHOW_TEXT);let t;
+      while((t=w.nextNode())) t.nodeValue=t.nodeValue.replace("الحساب السنوي","لوحة الحسابات");
+      if(c.tagName==="A")c.href="/accounts";else{c.style.cursor="pointer";c.onclick=()=>location.href="/accounts"}
+      card.after(c);
+    }
+  }
+}
+
+/* اسم المختبر بالعربي بعنوان صفحات الحسابات */
+$("h1,h2,h3,h4,.title,[class*=title]").forEach(h=>{if(h.closest("aside,nav")||h.querySelector("table"))return;
+  const w=document.createTreeWalker(h,NodeFilter.SHOW_TEXT);let t;
+  while((t=w.nextNode())) if(/Specialized\s+Hematologist\s+Lab\s*—/i.test(t.nodeValue)) t.nodeValue=t.nodeValue.replace(/Specialized\s+Hematologist\s+Lab/i,"مختبر أمراض الدم التخصصي")});
+/* 2) اسم المختبر بسطر واحد */
+const isLab=s=>s.length<70&&(/^(ال)?مختبر.*الدم.*$/.test(s)||/^[A-Za-z .'-]*h(a?)emato[A-Za-z .'-]*lab[A-Za-z .'-]*$/i.test(s));
+let labs=$("body *").filter(e=>!e.closest("aside,nav,script,style,[class*=sidebar]")&&isLab(text(e)));
+labs=labs.filter(e=>!labs.some(o=>o!==e&&e.contains(o)&&text(o)===text(e)));
+labs=labs.filter(e=>!labs.some(o=>o!==e&&o.contains(e)));
+labs.forEach(e=>{
+  $("br",e).forEach(b=>b.replaceWith(" "));
+  const w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);let t;
+  while((t=w.nextNode())) t.nodeValue=t.nodeValue.replace(/[\s\u00a0\u200b\u3000]+/g," ");
+  /* كلمات داخل عناصر منفصلة: نحط بينها مسافة واحدة فقط */
+  $("*",e).forEach(c=>{const pv=c.previousSibling;
+    if(pv&&!/\s$/.test(pv.textContent)&&!/^\s/.test(c.textContent))c.before(" ")});
+  e.classList.add("lab1");
+  let size=parseFloat(getComputedStyle(e).fontSize);
+  while(e.scrollWidth>e.clientWidth+1&&e.clientWidth&&size>11){e.style.fontSize=(--size)+"px"}
+});
+
+/* 3) إخفاء عمود Flag بالتقارير (مو بشاشات الإدخال) */
+const hidden=[];
+$("table").forEach(tb=>{
+  if(tb.querySelector("input:not([type=hidden]),select,textarea"))return;
+  const head=[...tb.rows].find(r=>[...r.cells].some(c=>/^flags?$/i.test(text(c))));
+  if(!head)return;
+  let col=0,at=-1;
+  for(const c of head.cells){if(/^flags?$/i.test(text(c))){at=col;break}col+=c.colSpan}
+  [...tb.rows].forEach(r=>{let k=0;for(const c of r.cells){if(k===at&&c.colSpan===1){c.classList.add("flag-off");hidden.push(c)}k+=c.colSpan}});
+});
+if(hidden.length&&!document.getElementById("flag-btn")){
+  const b=document.createElement("button");b.id="flag-btn";b.type="button";b.textContent="إظهار Flag";
+  b.onclick=()=>{let on;hidden.forEach(c=>on=c.classList.toggle("flag-off"));b.textContent=on?"إظهار Flag":"إخفاء Flag"};
+  document.body.appendChild(b);
+}
+
+/* 4) إذا التقرير كله تخثر: العنوان Coagulation Test */
+const coag=/^(p\.?t\b|a?\.?p\.?t\.?t\b|inr\b|control\b|prothrombin|activated partial|partial thromboplastin|thrombin time|tt\b|fibrinogen|d[- ]?dimer|bleeding time|clotting time|isi\b|mnpt\b)/i;
+const tables=$("table").filter(tb=>!tb.querySelector("input:not([type=hidden]),select,textarea")&&
+  [...tb.rows].some(r=>r.cells.length>1&&[...r.cells].some(c=>/^(results?|test( name)?|النتيجة|التحليل)$/i.test(text(c)))));
+const names=[];
+tables.forEach(tb=>[...tb.rows].forEach(r=>{
+  if(r.cells.length<2||r.cells[0].tagName==="TH")return;
+  const s=text(r.cells[0]);
+  if(s&&!/^(test|test name|investigation|التحليل)$/i.test(s))names.push(s);
+}));
+if(names.length&&names.every(s=>coag.test(s))&&names.some(s=>/^(p\.?t|a?\.?p\.?t\.?t|inr|prothrombin|activated)/i.test(s))){
+  const title=$("h1,h2,h3,h4,[class*=title]").find(e=>!e.closest("aside,nav")&&!e.querySelector("table")&&
+    !isLab(text(e))&&/report|panel|combined|تقرير|coagulation/i.test(text(e))&&text(e).length<60);
+  if(title)title.textContent="Coagulation Test";
+  else{const h=document.createElement("h3");h.textContent="Coagulation Test";h.style.textAlign="center";tables[0].before(h)}
+}
+
+/* 5) صفحة التقرير الشهري: ملخص الشهر المرتب + قائمة الأشهر */
+const mi=document.querySelector("input[type=month]");
+const dt=$("table").find(t=>/عدد الزيارات/.test(text(t)));
+if(mi&&dt&&/الحسابات الشهرية/.test(document.body.innerText)&&!document.getElementById("msum")){
+  const AR=["كانون الثاني","شباط","آذار","نيسان","أيار","حزيران","تموز","آب","أيلول","تشرين الأول","تشرين الثاني","كانون الأول"];
+  const il=()=>{try{return localStorage.accIl==="0"?0:1}catch(e){return 1}};
+  const cur=()=>/^\d{4}-\d\d$/.test(mi.value)?mi.value:"";
+  const box=document.createElement("div");box.id="msum";box.style.cssText="text-align:center;margin:10px 0";
+  const bar=document.createElement("div");bar.style.cssText="display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:8px";
+  const sel=document.createElement("select");sel.title="الأشهر التي فيها حسابات";sel.style.cssText="padding:6px 10px;border-radius:8px;border:1px solid #94a3b8;min-width:170px";
+  const ck=document.createElement("label");ck.innerHTML='<input type="checkbox"> مع أجور الإجازة';ck.style.cursor="pointer";
+  const cb=ck.firstChild;cb.checked=!!il();
+  const fr=document.createElement("iframe");fr.style.cssText="width:100%;max-width:780px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;height:600px";
+  const load=()=>{if(cur())fr.src="/accounts/summary?p="+cur()+"&il="+il()};
+  fr.onload=()=>{try{fr.style.height=(fr.contentDocument.body.offsetHeight+16)+"px"}catch(e){}};
+  cb.onchange=()=>{try{localStorage.accIl=cb.checked?1:0}catch(e){};load()};
+  bar.append(ck);box.append(bar,fr);dt.style.display="none";dt.after(box);
+  mi.after(sel);
+  fetch("/accounts/months").then(r=>r.json()).then(j=>{
+    const ms=j.months.slice();if(cur()&&!ms.includes(cur()))ms.unshift(cur());
+    sel.innerHTML='<option value="">— اختر شهراً —</option>'+ms.map(m=>`<option value="${m}"${m===cur()?" selected":""}>${AR[+m.slice(5)-1]} ${m.slice(0,4)}</option>`).join("");
+  }).catch(()=>{});
+  let leaving=false;addEventListener("beforeunload",()=>leaving=true);
+  sel.onchange=()=>{if(!sel.value)return;mi.value=sel.value;
+    mi.dispatchEvent(new Event("input",{bubbles:true}));mi.dispatchEvent(new Event("change",{bubbles:true}));
+    setTimeout(()=>{if(!leaving&&mi.form)mi.form.requestSubmit()},500)};
+  const pb=$("a,button").find(e=>/PDF/.test(text(e))&&!e.closest("aside,nav"));
+  if(pb){const nb=pb.cloneNode(true);nb.removeAttribute("onclick");nb.removeAttribute("href");nb.type="button";
+    nb.onclick=e=>{e.preventDefault();if(cur())window.open("/accounts/pdf?view=1&o=p&p="+cur()+"&il="+il())};pb.replaceWith(nb)}
+  load();
+}
+};
+if(document.readyState==="loading")addEventListener("DOMContentLoaded",run);else run();setTimeout(run,900);setTimeout(run,2600);
+})();</script>"""
+
+
+@bp.after_app_request
+def add_accounts_center(resp):
+    resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    if (request.method == "GET" and resp.status_code == 200 and resp.mimetype == "text/html"
+            and not resp.direct_passthrough and not request.path.startswith("/accounts")):
+        html = resp.get_data(as_text=True)
+        i = html.rfind("</body>")
+        if i >= 0:
+            resp.set_data(html[:i] + CENTER_JS + html[i:])
+    return resp

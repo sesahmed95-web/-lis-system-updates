@@ -102,6 +102,20 @@ def _launch(p):
     return None
 
 
+def _pdf_kw(html):
+    """حجم الورق: A4 دائماً إلا إذا الصفحة تحمل علامة <!--lis-paper:A5--> (الفاتورة) فيُستعمل حجمها."""
+    try:
+        import re as _re
+        m = _re.search(r"<!--lis-paper:(A4L|A4|A5|A6)-->", html[:4000] if isinstance(html, str) else "")
+        if m and m.group(1) == "A4L":
+            return {"format": "A4", "landscape": True, "margin": {"top": "8mm", "bottom": "8mm", "left": "7mm", "right": "7mm"}}
+        if m and m.group(1) != "A4":
+            return {"format": m.group(1), "margin": {"top": "6mm", "bottom": "6mm", "left": "6mm", "right": "6mm"}}
+    except Exception:
+        pass
+    return {"format": "A4", "margin": {"top": "10mm", "bottom": "10mm", "left": "8mm", "right": "8mm"}}
+
+
 def _render(browser, html2, output_path):
     ctx = browser.new_context()
     try:
@@ -109,8 +123,7 @@ def _render(browser, html2, output_path):
         page.set_content(html2, wait_until="load")
         _keep_title(page)
         page.emulate_media(media="print")
-        page.pdf(path=output_path, format="A4", print_background=True,
-                 margin={"top": "10mm", "bottom": "10mm", "left": "8mm", "right": "8mm"})
+        page.pdf(path=output_path, print_background=True, **_pdf_kw(html2))
     finally:
         try:
             ctx.close()
@@ -203,8 +216,7 @@ def html_to_pdf(html_content: str, base_url: str, output_path: str) -> None:
                     page.set_content(html2, wait_until="load")
                     _keep_title(page)
                     page.emulate_media(media="print")
-                    page.pdf(path=output_path, format="A4", print_background=True,
-                             margin={"top": "10mm", "bottom": "10mm", "left": "8mm", "right": "8mm"})
+                    page.pdf(path=output_path, print_background=True, **_pdf_kw(html2))
                 finally:
                     browser.close()
         if os.path.exists(output_path) and os.path.getsize(output_path) > 500:

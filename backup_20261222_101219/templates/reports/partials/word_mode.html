@@ -1,0 +1,50 @@
+<div id="lwBar" contenteditable="false" dir="rtl">
+ <button type="button" id="lwOn">✍️ تعديل مثل الوورد</button>
+ <span id="lwTools" hidden>
+  <button type="button" data-a="up" title="تكبير المحدد">A▲</button><button type="button" data-a="down" title="تصغير المحدد">A▼</button>
+  <button type="button" data-a="bold"><b>B</b></button><button type="button" data-a="undo">↶ تراجع</button>
+  <select id="lwScope"><option value="page">لهذا التقرير فقط</option><option value="all">لكل المرضى</option></select>
+  <button type="button" data-a="save">💾 حفظ</button><button type="button" data-a="reset">إلغاء كل التعديلات</button>
+ </span><span id="lwMsg"></span>
+</div>
+<style>
+#lwBar{position:fixed;left:10px;top:50%;z-index:2147483000;background:#fff;border:1px solid #1e4e9c;border-radius:8px;padding:6px;box-shadow:0 4px 14px #0003;max-width:170px;font:13px Arial}
+#lwBar button,#lwBar select{margin:2px;padding:4px 8px;cursor:pointer}
+.lw-on [data-lw]{outline:1px dashed #9bb8e8;cursor:text}
+@media print{ #lwBar{display:none!important}.lw-on [data-lw]{outline:0}}
+</style>
+<script>
+(function(){
+var root=document.querySelector('.sheet')||document.body, key=location.pathname, S='td,th,div,p,h1,h2,h3,h4,h5,h6,li', on=false;
+function $(i){return document.getElementById(i)}
+function norm(t){return (t||'').replace(/\s+/g,' ').trim()}
+function blocks(){return [].filter.call(root.querySelectorAll(S),function(e){return !e.querySelector(S+',table,input,select,textarea,button,script,style,canvas,svg')&&!e.closest('#lwBar,.no-print')&&norm(e.textContent)})}
+function path(e){var p=[];while(e&&e!==root){p.unshift([].indexOf.call(e.parentNode.children,e));e=e.parentNode}return p.join('.')}
+function clean(h){var t=document.createElement('template');t.innerHTML=h;t.content.querySelectorAll('script,iframe,object,embed,link,meta').forEach(function(x){x.remove()});
+ t.content.querySelectorAll('*').forEach(function(x){[].slice.call(x.attributes).forEach(function(a){if(/^on/i.test(a.name)||/javascript:/i.test(a.value))x.removeAttribute(a.name)})});return t.innerHTML}
+function mark(){blocks().forEach(function(e){if(e._o===undefined){e._o=norm(e.textContent);e._h=e.innerHTML}})}
+function apply(items){mark();var B=blocks();items.forEach(function(it){
+ var m=B.filter(function(e){return e._o===it.o&&(it.scope==='all'||path(e)===it.p)});
+ if(!m.length&&it.scope!=='all'){var s=B.filter(function(e){return e._o===it.o});if(s.length===1)m=s}
+ m.forEach(function(e){e.innerHTML=clean(it.h);e.setAttribute('data-lwed','1')})})}
+function api(method,body){return fetch('/api/word-edits?key='+encodeURIComponent(key),{method:method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)}).then(function(r){if(!r.ok)throw 0;return r.json()})}
+function say(t){$('lwMsg').textContent=t}
+function size(d){var s=getSelection();if(!s.rangeCount||s.isCollapsed){say('ظلّل حرفاً أو كلمة أولاً');return}
+ var r=s.getRangeAt(0),n=r.startContainer;n=n.nodeType===3?n.parentNode:n;
+ if(!root.contains(n))return;
+ var px=parseFloat(getComputedStyle(n).fontSize)+d, w=document.createElement('span');
+ w.appendChild(r.extractContents());w.querySelectorAll('[style]').forEach(function(x){x.style.removeProperty('font-size')});
+ w.style.setProperty('font-size',px+'px','important');r.insertNode(w);r.selectNodeContents(w);s.removeAllRanges();s.addRange(r);say(Math.round(px)+'px')}
+$('lwOn').onclick=function(){on=!on;mark();document.body.classList.toggle('lw-on',on);$('lwTools').hidden=!on;
+ blocks().forEach(function(e){e.setAttribute('data-lw','1')});root.contentEditable=on?'true':'inherit'};
+$('lwTools').addEventListener('mousedown',function(ev){if(ev.target.closest('button'))ev.preventDefault()});
+$('lwTools').onclick=function(ev){var b=ev.target.closest('button');if(!b)return;var a=b.dataset.a;
+ if(a==='up')size(1);if(a==='down')size(-1);if(a==='bold')document.execCommand('bold');if(a==='undo')document.execCommand('undo');
+ if(a==='save'){var sc=$('lwScope').value,it=blocks().filter(function(e){return e._h!==undefined&&e.innerHTML!==e._h}).map(function(e){return{p:path(e),o:e._o,h:e.innerHTML,scope:sc}});
+  api('POST',{items:it}).then(function(){say('تم الحفظ ('+it.length+')');it.forEach(function(){})}).catch(function(){say('لم ينحفظ! أعد تسجيل الدخول')})}
+ if(a==='reset'){api('DELETE').then(function(){location.reload()})}};
+root.addEventListener('keydown',function(ev){if(on&&ev.key==='Tab'){ev.preventDefault();document.execCommand('insertText',false,'\u00a0\u00a0\u00a0\u00a0')}});
+root.addEventListener('click',function(ev){if(on){ev.stopPropagation();ev.preventDefault()}},true);
+window.addEventListener('load',function(){setTimeout(function(){api('GET').then(function(d){apply(d.items)}).catch(function(){})},500)});
+})();
+</script>

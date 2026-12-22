@@ -17,8 +17,10 @@
   .inv-head .logo img { max-height: 3.9em; max-width: 7em; display: block; }
   .inv-head .lab { flex: 1 1 auto; text-align: {{ o.hdr_align }}; }
   .inv-head .lab-name { font-size: {{ (1.45 * (o.lab_fs|int) / 100)|round(2) }}em; font-weight: 800; color: var(--brand); line-height: 1.3; }
-  .inv-head .lab-contact { font-size: .86em; color: var(--mut); margin-top: 2px; }
+  .inv-head .lab-contact { font-size: .86em; color: var(--mut); margin-top: 2px; white-space: nowrap; }
+  .inv-head .lab-name { white-space: nowrap; }
   .inv-head .lab-contact span + span:before { content: "  |  "; color: #B6C2CE; }
+  .inv-head .lab { min-width: 0; }
   .inv-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   .inv-title h1 { margin: 0; font-size: 1.25em; color: var(--brand); }
   .inv-title .no { font-size: .95em; color: var(--mut); }
@@ -29,8 +31,8 @@
   .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; font-size: .95em; }   /* v323: عمودان مثل التقارير */
   .meta .col > div { display: flex; gap: 6px; padding: 1.5px 0; }
   .meta b { color: var(--mut); font-weight: 600; flex: 0 0 5.6em; }
-  table.items { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-  table.items th { background: var(--brand); color: #fff; padding: 5px 8px; text-align: right; font-size: .95em; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table.items { width: 100%; border-collapse: collapse; margin-bottom: 10px; direction: ltr; }   /* v325: اسم التحليل يسار ثم المبلغ */
+  table.items th { background: var(--brand); color: #fff; padding: 5px 8px; text-align: left; font-size: .95em; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   table.items td { padding: {{ {'compact': '2px 8px', 'normal': '5px 8px', 'relaxed': '9px 8px'}[o.rows] }}; border-bottom: 1px solid var(--line); }
   {% if o.tbl == 'striped' %}table.items tbody tr:nth-child(even) td { background: #F1F5F9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }{% endif %}
   {% if o.tbl == 'grid' %}table.items td, table.items th { border: 1px solid var(--line); }{% endif %}
@@ -39,7 +41,7 @@
   table.items thead { display: table-header-group; }
   table.items tr { page-break-inside: avoid; }
   table.items td.n { width: 2.2em; color: var(--mut); text-align: center; }
-  table.items th.p, table.items td.p { width: 7.5em; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.items th.p, table.items td.p { width: 8.5em; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   table.items td.nm { direction: ltr; text-align: left; unicode-bidi: plaintext; }
   .free { color: #166534; font-weight: 700; }
   .totals { width: 62%; margin-left: auto; margin-right: 0;   /* v323: المجاميع على اليمين */ font-size: 1em; page-break-inside: avoid; }
@@ -51,7 +53,12 @@
   .foot { margin-top: auto; padding-top: 14px; text-align: center; font-size: .84em; color: var(--mut); }
 
   /* شريط الخيارات — للشاشة فقط، ما يطلع بالطباعة ولا بملف الـPDF */
-  .app { display: flex; gap: 16px; align-items: flex-start; padding: 14px; direction: rtl; }
+  .app { display: flex; gap: 16px; align-items: flex-start; padding: 0 14px 14px; direction: rtl; flex-wrap: wrap; }
+  .topbar { position: sticky; top: 0; z-index: 15; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; padding: 8px 14px; background: #fff; border-bottom: 1px solid #CBD5E1; direction: rtl; font: 600 13px "Segoe UI", Tahoma, Arial, sans-serif; }
+  .topbar button, .topbar a { padding: 7px 13px; border: 0; border-radius: 7px; background: var(--brand); color: #fff; font: inherit; cursor: pointer; text-decoration: none; }
+  .topbar .sec { background: #E2E8F0; color: #1E293B; } .topbar .wa { background: #15803D; } .topbar .x { background: #B91C1C; } .topbar .sp { flex: 1; }
+  .topbar kbd { background: rgba(255,255,255,.25); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  body:not(.showopts) .panel { display: none; }
   .panel { flex: 0 0 270px; background: #fff; border: 1px solid #CBD5E1; border-radius: 10px; padding: 12px; font-size: 13px; position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; }
   .panel h3 { margin: 0 0 8px; font-size: 14px; color: var(--brand); }
   .panel label.row { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; }
@@ -69,7 +76,7 @@
   #invToast.err { background: #991B1B; }
   @media print {
     body { background: #fff; }
-    .panel, #invToast { display: none !important; }
+    .panel, #invToast, .topbar { display: none !important; }
     .app { display: block; padding: 0; }
     .preview .sheet { box-shadow: none; padding: 0; width: auto; min-height: 0; }
   }
@@ -121,7 +128,7 @@
   </div>
 
   <table class="items">
-    <thead><tr>{% if o.num == '1' %}<th class="n">#</th>{% endif %}<th>التحليل</th><th class="p">السعر {% if o.cur %}({{ o.cur }}){% endif %}</th></tr></thead>
+    <thead><tr>{% if o.num == '1' %}<th class="n">#</th>{% endif %}<th>Test / التحليل</th><th class="p">السعر {% if o.cur %}({{ o.cur }}){% endif %}</th></tr></thead>
     <tbody>
       {% for it in items %}
       <tr>{% if o.num == '1' %}<td class="n">{{ loop.index }}</td>{% endif %}
@@ -154,6 +161,18 @@
 <div class="inv-page">{{ sheet() }}</div>
 {% else %}
 <div class="app inv-page">
+  <div class="topbar">
+    <button type="button" onclick="window.print()">🖨 طباعة <kbd>Enter</kbd></button>
+    <a class="sec" id="invPdf2" href="#" target="_blank">💾 PDF</a>
+    {% if visit['phone'] %}<button type="button" class="wa" onclick="invSend(0, this)">📱 واتساب</button>
+    <button type="button" class="wa" onclick="invSend(1, this)">📱 مع النتائج</button>{% endif %}
+    <button type="button" class="sec" onclick="invSend(0, this, 1)" title="يحفظ الملف بمجلد الشهر ويفتح المجلد">📂 حفظ PDF وفتح المجلد</button>
+    <button type="button" class="sec" onclick="invSend(1, this, 1)">📂 مع النتائج</button>
+    <button type="button" class="sec" onclick="document.body.classList.toggle('showopts');try{localStorage.invOpts=document.body.classList.contains('showopts')?1:0}catch(e){}">⚙ إعدادات الفاتورة</button>
+    <span class="sp"></span>
+    <a class="sec" href="{{ url_for('dashboard') }}">🔙 رجوع للرئيسية</a>
+    <button type="button" class="x" onclick="invClose()" title="إغلاق (Esc)">✕ إغلاق</button>
+  </div>
   <div class="panel" id="invPanel">
     <h3>🧾 خيارات الفاتورة</h3>
     <div class="fld"><span>حجم الورق</span>
@@ -183,14 +202,12 @@
     {% endfor %}
     <div class="fld"><span>ملاحظة أسفل الفاتورة</span><input type="text" id="o_note" value="{{ o.note }}"></div>
     <div class="btns">
-      <button type="button" onclick="window.print()">🖨 طباعة</button>
       <a class="b sec" id="invPdf" href="#" target="_blank">💾 PDF مستقل</a>
       <button type="button" class="sec" onclick="invSave()">⭐ حفظ كافتراضي</button>
       {% if visit['phone'] %}
       <button type="button" class="wa" onclick="invSend(0, this)">📱 إرسال الفاتورة (واتساب)</button>
       <button type="button" class="wa" onclick="invSend(1, this)">📱 إرسال الفاتورة + النتائج المكتملة</button>
       {% else %}<div class="hint">لا يوجد رقم هاتف للمريض، فما يمكن إرسال واتساب.</div>{% endif %}
-      <a class="b sec" href="{{ url_for('dashboard') }}">🔙 الرجوع للرئيسية</a>
     </div>
     <div class="hint" style="margin-top:8px">التغيير بالخيارات يظهر فوراً بالمعاينة وينطبق على الطباعة والـPDF والإرسال. «حفظ كافتراضي» يثبّته لكل الفواتير.</div>
   </div>
@@ -209,21 +226,44 @@
   function qs() { return new URLSearchParams(vals()).toString(); }
   function reload() { location.replace(location.pathname + '?' + qs()); }
   document.querySelectorAll('#invPanel select, #invPanel input').forEach(function (e) { e.addEventListener('change', reload); });
-  document.getElementById('invPdf').href = '/front-desk/visits/' + VID + '/print/invoice.pdf?dl=1&' + qs();
+  document.getElementById('invPdf').href = document.getElementById('invPdf2').href = '/front-desk/visits/' + VID + '/print/invoice.pdf?dl=1&' + qs();
+  try { if (localStorage.invOpts === '1') document.body.classList.add('showopts'); } catch (e) {}
+  function invClose() { if (window.opener || history.length <= 1) { window.close(); } else { history.back(); } setTimeout(function () { if (!window.closed) location.href = '{{ url_for('dashboard') }}'; }, 400); }
+  document.addEventListener('keydown', function (e) {
+    var t = (e.target && e.target.tagName) || '', typing = /INPUT|SELECT|TEXTAREA/.test(t);
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); window.print(); }
+    else if (e.key === 'Enter' && !typing && t !== 'BUTTON' && t !== 'A') { e.preventDefault(); window.print(); }
+    else if (e.key === 'Escape' && !typing) { invClose(); }
+  });
   function toast(m, err) { var t = document.getElementById('invToast'); t.textContent = m; t.className = err ? 'err' : ''; t.style.display = 'block'; clearTimeout(window._it); window._it = setTimeout(function () { t.style.display = 'none'; }, 7000); }
   function invSave() {
     fetch('/api/invoice-options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vals()) })
       .then(function (r) { return r.json(); }).then(function (d) { toast(d.ok ? '✅ انحفظت كافتراضي لكل الفواتير.' : 'تعذّر الحفظ', !d.ok); })
       .catch(function () { toast('تعذّر الاتصال بالسيرفر.', true); });
   }
-  function invSend(withRes, btn) {
+  function invSend(withRes, btn, manual) {
     var old = btn.textContent; btn.disabled = true; btn.textContent = '⏳ جاري التجهيز…';
-    fetch('/whatsapp/api/send-invoice/' + VID + '?results=' + withRes + '&' + qs(), { method: 'POST' })
+    fetch('/whatsapp/api/send-invoice/' + VID + '?results=' + withRes + (manual ? '&manual=1' : '') + '&' + qs(), { method: 'POST' })
       .then(function (r) { return r.json(); }).then(function (d) { toast(d.message, !d.ok); })
       .catch(function () { toast('تعذّر الاتصال بالسيرفر.', true); })
       .finally(function () { btn.disabled = false; btn.textContent = old; });
   }
 </script>
 {% endif %}
+<script>
+(function () {
+  function fit() {
+    document.querySelectorAll('.inv-head .lab').forEach(function (b) {
+      ['.lab-name', '.lab-contact'].forEach(function (q) {
+        var el = b.querySelector(q); if (!el) return; el.style.fontSize = '';
+        var s = parseFloat(getComputedStyle(el).fontSize), n = 0;
+        while (el.scrollWidth > b.clientWidth + 1 && s > 7 && n++ < 60) { s -= 0.5; el.style.fontSize = s + 'px'; }
+      });
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fit); else fit();
+  window.addEventListener('load', fit); window.addEventListener('beforeprint', fit);
+})();
+</script>
 </body>
 </html>

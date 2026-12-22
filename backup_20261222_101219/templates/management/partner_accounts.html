@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block page_title %}💳 حسابات المختبرات المُرسَل إليها{% endblock %}
+{% block content %}
+{# v322: كلفة التحاليل المرسلة لمختبرات أخرى مقابل ما سُدّد لهم #}
+<style>@media print{.no-print,.sidebar,nav{display:none!important}}</style>
+<div class="card" dir="rtl">
+  <h3>💳 حسابات المختبرات التي نرسل لها تحاليل</h3>
+  <p class="muted">الكلفة تُحتسب تلقائياً من التحاليل المعلَّمة «مرسلة» (وهي تنخصم أصلاً بالتقارير اليومية والشهرية كصرفيات).
+  هنا تسجّل ما <b>سدّدته لهم مباشرة</b> لتعرف المتبقي عليك لكل مختبر. التسجيل هنا لا يغيّر أرقام التقارير حتى لا تُحسب الكلفة مرتين.</p>
+  <form method="get" class="no-print" style="margin:8px 0"><label>الشهر</label> <input type="month" name="month" value="{{ month }}" onchange="this.form.submit()">
+    <button type="button" class="btn secondary" onclick="window.print()">🖨 طباعة</button>
+    <a class="btn secondary" href="{{ url_for('v322_price_import', kind='partner') }}">📥 استيراد أسعار مختبر</a></form>
+
+  <table style="width:100%">
+    <thead><tr><th>المختبر</th><th>رصيد سابق</th><th>عدد التحاليل</th><th>كلفة الشهر</th><th>المسدَّد بالشهر</th><th>المتبقي علينا</th></tr></thead>
+    <tbody>
+    {% for s in summary %}
+    <tr><td><b>{{ s.name }}</b></td><td>{{ '{:,.0f}'.format(s.prev_balance) }}</td><td>{{ s.count }}</td><td>{{ '{:,.0f}'.format(s.cost_month) }}</td>
+        <td>{{ '{:,.0f}'.format(s.paid_month) }}</td><td><b style="color:{{ '#B91C1C' if s.balance > 0 else '#166534' }}">{{ '{:,.0f}'.format(s.balance) }}</b></td></tr>
+    {% else %}<tr><td colspan="6" class="muted">لا توجد تحاليل مرسلة أو تسديدات حتى هذا الشهر.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+
+  <h4 style="margin-top:18px">➕ تسجيل تسديد لمختبر</h4>
+  <form method="post" class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <input type="hidden" name="act" value="add"><input type="hidden" name="month" value="{{ month }}">
+    <div><label>المختبر</label><br><input type="text" name="lab" list="v322labs" required placeholder="اختر أو اكتب"><datalist id="v322labs">{% for n in lab_choices %}<option value="{{ n }}">{% endfor %}</datalist></div>
+    <div><label>المبلغ</label><br><input type="number" step="any" min="0" name="amount" required style="width:130px"></div>
+    <div><label>التاريخ</label><br><input type="date" name="paid_at" value="{{ today }}"></div>
+    <div><label>ملاحظة</label><br><input type="text" name="note" maxlength="200" placeholder="مثال: دفع مباشر"></div>
+    <button class="btn" type="submit">حفظ</button>
+  </form>
+
+  <h4 style="margin-top:18px">التسديدات خلال {{ month }}</h4>
+  <table style="width:100%"><thead><tr><th>التاريخ</th><th>المختبر</th><th>المبلغ</th><th>ملاحظة</th><th class="no-print"></th></tr></thead><tbody>
+    {% for p in payments %}<tr><td>{{ p.paid_at }}</td><td>{{ p.lab_name }}</td><td>{{ '{:,.0f}'.format(p.amount) }}</td><td>{{ p.note or '' }}</td>
+      <td class="no-print"><form method="post" onsubmit="return confirm('حذف هذا التسديد؟')"><input type="hidden" name="act" value="delete"><input type="hidden" name="id" value="{{ p.id }}"><input type="hidden" name="month" value="{{ month }}"><button class="btn secondary" type="submit">🗑</button></form></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">لا توجد تسديدات بهذا الشهر.</td></tr>{% endfor %}
+  </tbody></table>
+
+  <h4 style="margin-top:18px">تفاصيل التحاليل المرسلة بالشهر</h4>
+  <table style="width:100%"><thead><tr><th>المختبر</th><th>التاريخ</th><th>المريض</th><th>التحليل</th><th>الكلفة</th></tr></thead><tbody>
+    {% for d in details %}<tr><td>{{ d.lab }}</td><td>{{ d.d }}</td><td>{{ d.patient }}</td><td dir="ltr" style="text-align:left">{{ d.test }}</td><td>{{ '{:,.0f}'.format(d.cost) }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">لا توجد تحاليل مرسلة بهذا الشهر.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

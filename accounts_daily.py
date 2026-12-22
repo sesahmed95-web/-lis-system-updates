@@ -10,6 +10,7 @@ from calendar import monthrange
 
 bp = Blueprint("accounts_daily", __name__)
 LOCK = threading.RLock()
+MONTHS = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"]
 DAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
 KINDS = {"ref": "الطبيب المرسل / المختبر المرسِل لنا", "exam": "الطبيب الفاحص", "lab": "مختبر أرسلنا له"}
 
@@ -86,6 +87,31 @@ def load(db, p):
     general = [dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE day BETWEEN ? AND ? ORDER BY day", span(p))]
     return visits, general
 
+def default_title(p, kind, name, title):
+    lab = "مختبر أمراض الدم التخصصي"
+    if kind:
+        return f"{lab} — {title}"
+    if len(p) == 10:
+        d = date.fromisoformat(p)
+        return f"حسابات يوم {DAYS[d.weekday()]} المصادف {d.day:02d}/{d.month:02d}/{d.year} ل{lab}"
+    if len(p) == 7:
+        return f"حسابات شهر {MONTHS[int(p[5:7]) - 1]} لسنة {p[:4]} ل{lab}"
+    a, b = p.split("_")
+    fa, fb = (date.fromisoformat(x) for x in (a, b))
+    return f"حسابات الفترة من {fa.day:02d}/{fa.month:02d}/{fa.year} إلى {fb.day:02d}/{fb.month:02d}/{fb.year} ل{lab}"
+
+def apply_th(html, ov, ui):
+    """عناوين الأعمدة: تُستبدل بما عدّله المستخدم (بالنص الأصلي كمفتاح)، وتصير قابلة للتعديل في الشاشة."""
+    def f(m):
+        attrs, txt = m.group(1), m.group(2).strip()
+        if not txt:
+            return m.group(0)
+        new = ov.get("th|" + txt, txt)
+        if ui:
+            attrs = (attrs.replace('class="', 'class="e ', 1) if 'class="' in attrs else attrs + ' class="e"') + f' data-k="th|{txt}"'
+        return f"<th{attrs}>{new}</th>"
+    return re.sub(r"<th([^>]*)>([^<]*)</th>", f, html)
+
 def test_table(visits):
     """عدد كل تحليل ومبلغه. الوارد لكل زيارة يتوزع على تحاليلها بنسبة أسعارها، فالمجموع = الوارد الكلي بالضبط."""
     cnt, amt = {}, {}
@@ -125,7 +151,7 @@ th{background:#dbeafe;white-space:nowrap} thead{display:table-header-group} tfoo
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0} .tiles div{background:#fff;border:1px solid #e2e8f0;border-top:3px solid #205072;border-radius:10px;padding:10px;color:#64748b} .tiles b{display:block;font-size:21px;color:#0f172a}
 nav{display:flex;flex-wrap:wrap;border-bottom:2px solid #e2e8f0} nav a{padding:9px 16px;cursor:pointer;color:#64748b;font-size:13px} nav a.on{color:#205072;font-weight:bold;border-bottom:3px solid #205072}
 section{display:none;background:#f8fafc;border:1px solid #e2e8f0;border-top:0;border-radius:0 0 10px 10px;padding:14px} section.on{display:block}
-section form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:4px 0} label{display:flex;flex-direction:column;gap:3px;color:#475569} .ck{flex-direction:row;align-items:center} section table{margin:0;background:#fff} td form{justify-content:center}
+section form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:4px 0} label{display:flex;flex-direction:column;gap:3px;color:#475569} .ck{flex-direction:row;align-items:center} header .ck{color:#fff} section table{margin:0;background:#fff} td form{justify-content:center}
 input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;border-radius:7px} button{background:#205072;color:#fff;border-color:#205072;cursor:pointer} button.alt{background:#fff;color:#205072} button.ok{background:#15803d;border-color:#15803d}
 .al{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-bottom:10px} .paid{display:inline-block;border:2px solid #15803d;color:#15803d;border-radius:8px;padding:4px 14px;font-weight:bold}
 .ui{max-width:1200px;margin:auto} .ui header div{display:flex;gap:6px;flex-wrap:wrap}
@@ -138,7 +164,7 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;borde
 .q{display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-bottom:8px} .q a{background:#fff;border:1px solid #205072;color:#205072;border-radius:18px;padding:6px 16px;text-decoration:none}
 .warn{background:#fef3c7;padding:8px} @media print{.bar,.warn{display:none}}</style>"""
 
-PAGE = CSS + """<style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
+PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui header small,.ui header .ck,.ui header label{color:{{hfg}}!important}.ui header button,.ui header select{color:{{hbtn}}!important}</style><style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
 {% if ui %}<div class="bar">
 <header><h2>لوحة الحسابات <small>{{p.replace('_',' ← ')}}</small></h2><div>
 <button onclick="location.href='/reports/accounts'">→ الحسابات</button>
@@ -163,11 +189,12 @@ PAGE = CSS + """<style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;wi
 <td><form method="post" action="/accounts/pay" onsubmit="return confirm('متأكد؟')"><input type="hidden" name="month" value="{{p}}"><input type="hidden" name="kind" value="{{x.kind}}"><input type="hidden" name="name" value="{{x.name}}"><input type="hidden" name="amount" value="{{x.due}}">{% if x.due>x.paid %}<button class="ok">تم التسديد</button>{% else %}<button class="alt" name="undo" value="1">تراجع</button>{% endif %}</form></td></tr>{% else %}<tr><td colspan="7">ماكو مستحقات بهذا الشهر.</td></tr>{% endfor %}</table>{% endif %}</section>
 <section id="off"><form method="post" action="/accounts/holiday"><label>تاريخ يوم العطلة<input type="date" name="day" value="{{today}}" required></label><button>تأشير كعطلة</button></form>
 {% for x in off %}<form method="post" action="/accounts/holiday"><span dir="ltr">{{x}}</span><input type="hidden" name="day" value="{{x}}"><button class="alt" name="undo" value="1">إلغاء</button></form>{% endfor %}</section>
-<section id="set"><form method="post" action="/accounts/folder"><label>مجلد ملفات PDF<input name="folder" size="50" value="{{folder}}"></label><button>تغيير المجلد</button></form></section>
+<section id="set"><form method="post" action="/accounts/colors"><label>لون الشريط العلوي<input type="color" name="bg" value="{{hbg}}"></label><label>لون الكتابة بالشريط<input type="color" name="fg" value="{{hfg}}"></label><label>لون كتابة الأزرار<input type="color" name="btn" value="{{hbtn}}"></label><button>حفظ الألوان</button><button name="reset" value="1" class="alt">الألوان الافتراضية</button></form>
+<form method="post" action="/accounts/folder"><label>مجلد ملفات PDF<input name="folder" size="50" value="{{folder}}"></label><button>تغيير المجلد</button></form></section>
 </div>
 {% if changed %}<div class="warn">⚠ تغيّرت حسابات هذه الفترة بعد حفظ ملفها.
 {% for m,n in [('replace','استبدال الملف'),('copy','حفظ كنسخة جديدة'),('keep','إبقاء القديم')] %}<form method="post" action="/accounts/changed" style="display:inline"><input type="hidden" name="p" value="{{p}}"><input type="hidden" name="mode" value="{{m}}"><button>{{n}}</button></form>{% endfor %}</div>{% endif %}{% endif %}
-<h2>مختبر أمراض الدم التخصصي — {{title}}</h2>
+<h2{% if ui %} class="e" data-k="{{tkey}}"{% endif %}>{{full_title}}</h2>
 {% if stamp %}<div class="paid">{{stamp}}</div>{% endif %}
 {% if kind %}
 <table class="paged"><thead><tr><th>ت</th><th>التاريخ</th>{% if sd %}<th>اليوم</th>{% endif %}<th>اسم المريض</th>{% if sa %}<th>العمر</th>{% endif %}<th>التحاليل</th><th>المبلغ</th></tr></thead><tbody>
@@ -213,7 +240,7 @@ function edit(){editing=true;document.getElementById('bs').hidden=false;document
 async function save(){const d={};document.querySelectorAll('[data-old]').forEach(c=>{if(c.innerText!==c.dataset.old)d[c.dataset.k]=c.innerText.trim()});
  await fetch('/accounts/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});location.reload()}
 async function share(){if(editing)return alert('احفظ التعديلات أولاً');
- const b=await (await fetch(url(''))).blob(),f=new File([b],'{{title}}.pdf',{type:'application/pdf'});
+ const b=await (await fetch(url(''))).blob(),f=new File([b],'{{fname}}',{type:'application/pdf'});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}}
  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;a.click();
  alert('تنزّل الملف. افتح الواتساب وأرفقه بالمحادثة.');window.open('https://web.whatsapp.com')}
@@ -363,13 +390,18 @@ def build(p, kind="", name="", ui=False):
         c["tiles"] = c["tiles"] + [("بعد بذمتك", sum(max(x["due"] - x["paid"], 0) for x in pays))]
     c.setdefault("off", [])
     c.update(quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
-    sig = hashlib.sha1(render_template_string(PAGE, **{**c, "ui": False, "today": ""}).encode()).hexdigest()
-    c.update(folder=str(folder(db)), changed=False)
+    eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
+    c["tkey"] = f"title|{p}|{kind}|{name}"
+    c["full_title"] = eov.get(c["tkey"]) or default_title(p, kind, name, c["title"])
+    sig = hashlib.sha1(apply_th(render_template_string(PAGE, **{**c, "ui": False, "today": ""}), eov, False).encode()).hexdigest()
+    c.update(folder=str(folder(db)), changed=False, fname=target(db, p, kind, name).name,
+             hbg=d.get_setting(db, "acc_hdr_bg", "") or "#205072", hfg=d.get_setting(db, "acc_hdr_fg", "") or "#ffffff",
+             hbtn=d.get_setting(db, "acc_btn_fg", "") or "#205072")
     if ui and not kind:
         f = target(db, p)
         c["changed"] = f.exists() and state(db).get(f.name, sig) != sig
     db.commit()
-    return render_template_string(PAGE, **c), sig
+    return apply_th(render_template_string(PAGE, **c), eov, ui), sig
 
 def folder(db):
     return Path(d.get_setting(db, "accounts_folder", "") or Path.home() / "Documents" / "ملفات الحسابات")
@@ -497,6 +529,11 @@ def act(action):
         except Exception as e:
             current_app.logger.warning("leave pdf: %s", e)
         return redirect("/accounts?" + urlencode(dict(p=f["month"], kind="exam", name=who)))
+    elif action == "colors":
+        ok = lambda v: v if re.fullmatch(r"#[0-9a-fA-F]{6}", v or "") else ""
+        reset = f.get("reset") == "1"
+        for k, key in (("bg", "acc_hdr_bg"), ("fg", "acc_hdr_fg"), ("btn", "acc_btn_fg")):
+            d.set_setting(db, key, "" if reset else ok(f.get(k)))
     elif action == "folder":
         d.set_setting(db, "accounts_folder", f["folder"].strip())
     elif action == "changed":
@@ -548,9 +585,13 @@ if(main){
 }
 
 /* اسم المختبر بالعربي بعنوان صفحات الحسابات */
-$("h1,h2,h3,h4,.title,[class*=title]").forEach(h=>{if(h.closest("aside,nav")||h.querySelector("table"))return;
-  const w=document.createTreeWalker(h,NodeFilter.SHOW_TEXT);let t;
-  while((t=w.nextNode())) if(/Specialized\s+Hematologist\s+Lab\s*—/i.test(t.nodeValue)) t.nodeValue=t.nodeValue.replace(/Specialized\s+Hematologist\s+Lab/i,"مختبر أمراض الدم التخصصي")});
+const arLab=()=>{const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t;const hit=[];
+  while((t=w.nextNode())){const v=t.nodeValue,pe=t.parentElement;
+    if(!/Specialized\s+Hematologist\s+Lab/i.test(v)||!pe||pe.closest("aside,nav,script,style,[class*=sidebar],[class*=brand]"))continue;
+    const ctx=(pe.parentElement||pe).textContent;if(/حسابات|الحسابات/.test(ctx))hit.push(t)}
+  hit.forEach(t=>t.nodeValue=t.nodeValue.replace(/Specialized\s+Hematologist\s+Lab/i,"مختبر أمراض الدم التخصصي"))};
+arLab();
+if(!window.__arLabObs){window.__arLabObs=1;let tm;new MutationObserver(()=>{clearTimeout(tm);tm=setTimeout(arLab,150)}).observe(document.body,{childList:true,subtree:true,characterData:true})}
 /* 2) اسم المختبر بسطر واحد */
 const isLab=s=>s.length<70&&(/^(ال)?مختبر.*الدم.*$/.test(s)||/^[A-Za-z .'-]*h(a?)emato[A-Za-z .'-]*lab[A-Za-z .'-]*$/i.test(s));
 let labs=$("body *").filter(e=>!e.closest("aside,nav,script,style,[class*=sidebar]")&&isLab(text(e)));

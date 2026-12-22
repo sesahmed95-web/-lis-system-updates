@@ -61,6 +61,7 @@
             <a class="btn small secondary" href="{{ url_for('report_pdf_visit', visit_id=v.visit_id) }}?dl=1" title="حفظ كل نتائج المريض كملف PDF على هذا الجهاز (مجلد التنزيلات)" onclick="ceToast('جاري إنشاء الـPDF… سيُحفظ في مجلد التنزيلات (Downloads)')">💾 حفظ PDF</a>
             {% if v.phone %}<button type="button" class="btn small" onclick="ceSendVisit({{ v.visit_id }}, 'combined', this)">📱 إرسال الكل (ملف واحد)</button>
             <button type="button" class="btn small secondary" onclick="ceSendVisit({{ v.visit_id }}, 'separate', this)">📱 إرسال (ملفات منفصلة)</button>
+            <button type="button" class="btn small secondary" title="ملف الفاتورة + كل النتائج المكتملة، كل واحد بملف PDF مستقل" onclick="ceSendInv({{ v.visit_id }}, this)">📱 الفاتورة + النتائج</button>
             {% else %}<span class="muted" style="font-size:12px;">لا يوجد رقم واتساب</span>{% endif %}
           </div>
         </td>
@@ -100,6 +101,7 @@
       .catch(function () { ceToast('تعذّر الاتصال بالسيرفر — حاول مرة ثانية.', true); })
       .finally(function () { btn.disabled = false; btn.textContent = old; });
   }
+  function ceSendInv(vid, btn) { cePost('/whatsapp/api/send-invoice/' + vid + '?results=1', null, btn); }
   function ceSendOne(id, btn) { cePost('/whatsapp/api/send-result/' + id, null, btn); }
   function ceSendVisit(vid, mode, btn) { var f = new FormData(); f.append('mode', mode); cePost('/whatsapp/api/send-visit/' + vid, f, btn); }
   var full = document.getElementById('ceFull');
