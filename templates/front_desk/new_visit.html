@@ -469,6 +469,7 @@
       </div>
     </div>
 
+    {% include "front_desk/_bm_tab.html" %}
     <div class="card">
       <h3>{{ 'معلومات أخرى' if lang=='ar' else 'Other Information' }}</h3>
       <div class="form-grid">
@@ -822,6 +823,12 @@
   function priceFor(testId, doctorId) {
     if (NV_OVERRIDE.hasOwnProperty(testId)) return NV_OVERRIDE[testId];
     const labId = currentLabId();
+    window.bmRefresh = function () { refreshPrices(); };
+    if (window.bmPrice) {
+      const lab = ((document.getElementById('referral_lab_name') || {}).value || '').trim();
+      const b = window.bmPrice(testId, !!lab, labId && LAB_PRICES[labId] ? LAB_PRICES[labId][testId] : undefined);
+      if (b !== undefined) return b;
+    }
     if (labId && LAB_PRICES[labId]) {
       return LAB_PRICES[labId].hasOwnProperty(testId) ? LAB_PRICES[labId][testId] : null;
     }

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block page_title %}{{ t('rates') }}{% endblock %}
 {% block content %}
+{% include "billing/_bm_rates.html" %}
 <div class="card">
   <h3>{{ t('add_test') }}</h3>
   <form method="POST" class="form-grid">

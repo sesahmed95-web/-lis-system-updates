@@ -3496,6 +3496,7 @@ def new_visit():
                     price = get_test_price(db, tid, referring_doctor_id, referral_center_id)
             else:
                 price = get_test_price(db, tid, referring_doctor_id, referral_center_id)
+            price = lis_bm.price(db, tid, test_ids, request.form, referral_center_id, price)
             # v85: سعر معدَّل يدويًا لهذه الزيارة فقط (يُكتب من قائمة الطلبات بشاشة "زيارة جديدة")
             _ov_raw = (request.form.get(f"price_override_{tid}") or "").strip().replace(",", "")
             if _ov_raw:
@@ -3527,6 +3528,7 @@ def new_visit():
             if _ed and _ed != (examining_doctor or "").strip():
                 db.execute("UPDATE order_tests SET examining_doctor=? WHERE order_id=? AND test_definition_id=?",
                            (_ed, order_id, _tid))
+        lis_bm.save_visit(db, visit_id, request.form, test_ids, referral_center_id)
         recompute_examining_doctor_fee(db, visit_id)
 
         # أجرة الزيارة المنزلية الإضافية (إن فُعِّلت) تُضاف لمجموع الفحوصات
@@ -26203,6 +26205,9 @@ try:  # v323: طباعة كشوفات المختبرات دفعة واحدة (م
                       log_action=lambda *a, **k: log_action(*a, **k))
 except Exception as _v323_e:
     print("lis_v323 not loaded:", _v323_e)
+
+import lis_bm  # أسعار الفلم والنخاع وأجور السحب
+lis_bm.register(app, roles_required)
 
 try:  # v324: الحسابات (لوحة يومية/شهرية/كشوفات PDF + حفظ تلقائي) + تبويبات موحّدة
     from accounts_daily import register_accounts

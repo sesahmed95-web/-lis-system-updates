@@ -3089,7 +3089,13 @@ def examining_fee_breakdown(db, visit_id):
             continue
         rt = db.execute("SELECT rate FROM examining_doctor_rates WHERE doctor_name=? AND test_definition_id=?",
                         (doc, r["tid"])).fetchone()
-        if rt is not None:
+        try:  # أجر مثبّت لهذه الزيارة (مباشر / مرسل من مختبر) من lis_bm
+            own = db.execute("SELECT fee FROM bm_exam WHERE visit_id=? AND test_id=?", (visit_id, r["tid"])).fetchone()
+        except Exception:
+            own = None
+        if own is not None:
+            out.append((doc, r["name"], float(own[0] or 0)))
+        elif rt is not None:
             out.append((doc, r["name"], float(rt["rate"] or 0)))
     return out
 

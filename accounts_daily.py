@@ -88,6 +88,23 @@ def load(db, p):
     general = [dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE day BETWEEN ? AND ? ORDER BY day", span(p))]
     return visits, general
 
+def last_work(db, lo, hi):
+    """آخر يوم عمل (بي مرضى أو صرفيات) بين lo و hi ولا يتجاوز اليوم، أو None."""
+    hi = min(hi, date.today().isoformat())
+    return db.execute("""SELECT MAX(x) FROM (SELECT substr(created_at,1,10) AS x FROM visits
+        UNION ALL SELECT day FROM acc_expense) WHERE x BETWEEN ? AND ?""", (lo, hi)).fetchone()[0]
+
+def shown(db, p):
+    """الفترة كما تظهر بالعنوان واسم الملف: إذا بعدها ما خلصت تنتهي بآخر يوم عمل. الحسابات نفسها ما تتغير."""
+    if len(p) == 10:
+        return p
+    lo, hi = span(p)
+    today = date.today().isoformat()
+    if hi < today or lo > today:
+        return p
+    end = last_work(db, lo, hi) or today
+    return f"{lo}_{end}"
+
 def default_title(p, kind, name, title):
     lab = "مختبر أمراض الدم التخصصي"
     if kind:
@@ -167,7 +184,7 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;borde
 
 PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui header small,.ui header .ck,.ui header label{color:{{hfg}}!important}.ui header button,.ui header select{color:{{hbtn}}!important}</style><style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page} *{-webkit-print-color-adjust:exact;print-color-adjust:exact} h2{text-align:center;border-bottom:2px solid #205072;padding-bottom:6px;margin-bottom:8px} th,td{border-color:#94a3b8;vertical-align:middle;font-variant-numeric:tabular-nums} th{background:#205072;color:#fff} tbody tr:nth-child(even) td{background:#f1f5f9} tr{break-inside:avoid} .sum{margin-inline:auto} .flow,.flow th,.flow td{font-size:12px!important} .net td{background:#dcfce7!important}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
 {% if ui %}<div class="bar">
-<header><h2>لوحة الحسابات <small>{{p.replace('_',' ← ')}}</small></h2><div>
+<header><h2>لوحة الحسابات <small>{{shown.replace('_',' ← ')}}</small></h2><div>
 <button onclick="top.location.href='/reports/accounts/search'">بحث وتصدير</button><select onchange="if(this.value)top.location.href=this.value"><option value="">التقارير السابقة</option><option value="/reports/daily">يومي</option><option value="/reports/monthly">شهري</option>{% for u,n in oldr %}<option value="{{u}}">{{n}}</option>{% endfor %}</select>
 <select id="o" title="اتجاه الورقة"><option value="l">أفقي</option><option value="p" {{'selected' if o=='p'}}>عمودي</option></select>
 <label class="ck" title="خاص بملخص الشهر"><input type="checkbox" id="il" {{'checked' if il}} onchange="try{localStorage.accIl=this.checked?1:0}catch(e){};location.search=location.search.replace(/[&?]il=[0-9]/,'')+'&il='+(this.checked?1:0)"> مع أجور الإجازة</label>
@@ -182,7 +199,7 @@ function go(k,n){location.href='/accounts?p='+qm.value+(k?'&kind='+k+'&name='+en
 function mv(d){if(!qm.value)return;var a=qm.value.split('-'),x=new Date(Date.UTC(+a[0],+a[1]-1+d,1));qm.value=x.toISOString().slice(0,7);go(K,N)}
 function nz(t){return t.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ /g,'').toLowerCase()}
 function flt(){var q=nz(qq.value);document.querySelectorAll('.qs a').forEach(a=>a.hidden=!nz(a.dataset.n).includes(q))}</script>
-<div class="cap">مجاميع المختبر كله — {{'يوم' if p|length==10 else 'شهر' if p|length==7 else 'الفترة'}} {{p.replace('_',' إلى ')}}</div><div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% if mtiles %}<div class="cap">مجاميع المختبر كله — شهر {{p[:7]}} (تراكمي)</div><div class="tiles">{% for n,val in mtiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% endif %}
+<div class="cap">مجاميع المختبر كله — {{'يوم' if p|length==10 else 'شهر' if p|length==7 else 'الفترة'}} {{shown.replace('_',' إلى ')}}</div><div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% if mtiles %}<div class="cap">مجاميع المختبر كله — شهر {{p[:7]}} (تراكمي)</div><div class="tiles">{% for n,val in mtiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% endif %}
 {% if alerts %}<details class="al"><summary>⚠ {{alerts|length}} ملاحظة تحتاج مراجعة قبل الطباعة</summary>{% for x in alerts %}<div>{{x}}</div>{% endfor %}</details>{% endif %}
 <nav>{% for k,n in [('view','الحسابات'),('name','كشف باسم'),('exp','الصرفيات'),('leave','أجور الإجازة'),('pay','التسديد'),('off','أيام العطل'),('set','الإعدادات')] %}<a data-t="{{k}}" onclick="tab('{{k}}')">{{n}}</a>{% endfor %}</nav>
 <section id="view"><div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}">{{n}}</a>{% endfor %}</div><form><label>يوم<input type="date" name="p" value="{{p if p|length==10 else today}}"></label><button>عرض</button></form>
@@ -470,7 +487,15 @@ def build(p, kind="", name="", ui=False):
     c.update(lastm=last_done_month(), years=sorted({r[0][:4] for r in db.execute("SELECT substr(created_at,1,10) FROM visits WHERE created_at IS NOT NULL")} | {str(date.today().year)}, reverse=True), quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
     c["tkey"] = f"title|{p}|{kind}|{name}"
-    c["full_title"] = eov.get(c["tkey"]) or default_title(p, kind, name, c["title"])
+    sp = shown(db, p)
+    auto = default_title(p if len(p) == 7 else sp, kind, name, c["title"])
+    if len(p) == 7 and sp != p and not kind:
+        e = date.fromisoformat(sp.split("_")[1])
+        auto = auto.replace(" لمختبر", f" لغاية {e.day:02d}/{e.month:02d}/{e.year} لمختبر")
+    if kind:
+        auto = auto.replace(p.replace("_", " إلى "), sp.replace("_", " إلى "))
+    c["shown"] = sp if len(p) != 7 else p
+    c["full_title"] = eov.get(c["tkey"]) or auto
     sig = hashlib.sha1(apply_th(render_template_string(PAGE, **{**c, "ui": False, "today": ""}), eov, False).encode()).hexdigest()
     c.update(folder=str(folder(db)), changed=False, fname=target(db, p, kind, name).name,
              hbg=d.get_setting(db, "acc_hdr_bg", "") or "#205072", hfg=d.get_setting(db, "acc_hdr_fg", "") or "#ffffff",
@@ -485,12 +510,15 @@ def folder(db):
     return Path(d.get_setting(db, "accounts_folder", "") or Path.home() / "Documents" / "ملفات الحسابات")
 
 def target(db, p, kind="", name=""):
+    folder_month = p[:7]
+    if len(p) != 7:
+        p = shown(db, p)
     if len(p) == 10: when = "-".join(p.split("-")[::-1])
     elif len(p) == 7: when = f"{MONTHS[int(p[5:7]) - 1]} {p[:4]}"
     else: when = "من " + p.replace("_", " إلى ")
     what = {"exam": "كشف الفاحص", "ref": "كشف", "lab": "كشف مرسل إلى"}.get(kind)
     base = f"{what} {name} - {when}" if kind else f"حسابات {'يوم' if len(p) == 10 else 'شهر' if len(p) == 7 else 'فترة'} {when}"
-    return folder(db) / p[:7] / (re.sub(r'[\\/:*?"<>|]', "-", base) + ".pdf")
+    return folder(db) / folder_month / (re.sub(r'[\\/:*?"<>|]', "-", base) + ".pdf")
 
 def state(db):
     f = folder(db) / ".state.json"
@@ -559,6 +587,8 @@ def args():
         p = request.values["from"] + "_" + request.values["to"]
     if not re.fullmatch(r"\d{4}-\d\d(-\d\d(_\d{4}-\d\d-\d\d)?)?", p):
         p = date.today().isoformat()
+    if len(p) == 10 and p >= date.today().isoformat():
+        p = last_work(db_open(), "0000-00-00", p) or p
     kind = request.values.get("kind", "")
     return p, kind if kind in KINDS else "", request.values.get("name", "")
 
