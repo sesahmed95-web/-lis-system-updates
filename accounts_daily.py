@@ -44,6 +44,10 @@ def span(p):
 def load(db, p):
     """p = يوم YYYY-MM-DD أو شهر YYYY-MM. اليوم من 12 ليلاً إلى 12 ليلاً."""
     visits, sn = [], short_names(db)
+    ot_c = {r[1] for r in db.execute("PRAGMA table_info(order_tests)")}
+    td_c = {r[1] for r in db.execute("PRAGMA table_info(test_definitions)")}
+    pc = next((f"ot.{c}" for c in ("price", "final_price", "unit_price", "net_price", "amount") if c in ot_c), None) or \
+         next((f"td.{c}" for c in ("price", "default_price") if c in td_c), None) or "1"
     ov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
     for v in db.execute("""SELECT v.*, substr(v.created_at,1,10) AS day, p.full_name, p.gender, p.age, p.age_unit,
             dr.full_name AS doc, rc.name AS center,
@@ -52,9 +56,10 @@ def load(db, p):
             LEFT JOIN doctors dr ON dr.id=v.doctor_id LEFT JOIN referral_centers rc ON rc.id=v.referral_center_id
             WHERE substr(v.created_at,1,10) BETWEEN ? AND ? ORDER BY v.created_at""", span(p)).fetchall():
         v = dict(v)
-        tests = db.execute("""SELECT td.name, ot.forwarded_lab_name AS lab, ot.forwarded_cost AS cost, ot.hidden_from_log AS hid
+        tests = db.execute("""SELECT td.name, ot.forwarded_lab_name AS lab, ot.forwarded_cost AS cost, ot.hidden_from_log AS hid, COALESCE(%s,0) AS pr
             FROM order_tests ot JOIN orders o ON o.id=ot.order_id JOIN test_definitions td ON td.id=ot.test_definition_id
-            WHERE o.visit_id=?""", (v["id"],)).fetchall()
+            WHERE o.visit_id=?""" % pc, (v["id"],)).fetchall()
+        v["tl"] = [(sn.get(t["name"], t["name"]), float(t["pr"] or 0)) for t in tests if not t["hid"]]
         v["tests"] = ", ".join(sn.get(t["name"], t["name"]) for t in tests if not t["hid"])
         v["sent"] = [(short_lab(t["lab"]), sn.get(t["name"], t["name"]), t["cost"] or 0) for t in tests if t["lab"]]
         v["fees"] = [(a, sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
@@ -70,7 +75,8 @@ def load(db, p):
         v["notes"], v["paid"], v["exp"] = o("notes", v["notes"]), float(o("paid", v["paid"])), float(o("exp", v["exp"]))
         if k + "tests" in ov:
             v["tests"] = ov[k + "tests"]
-            v["n"] = len([x for x in re.split("[,،]", v["tests"]) if x.strip()])
+            v["tl"] = [(x.strip(), 1.0) for x in re.split("[,،]", v["tests"]) if x.strip()]
+            v["n"] = len(v["tl"])
         v["sent"] = [(l, n, float(o(f"sent|{l}|{n}", c))) for l, n, c in v["sent"]]
         v["fees"] = [(a, n, float(o(f"fee|{a}|{n}", x))) for a, n, x in v["fees"]]
         elig = {r["id"] for r in d.get_examining_tests(db)}
@@ -79,6 +85,23 @@ def load(db, p):
         visits.append(v)
     general = [dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE day BETWEEN ? AND ? ORDER BY day", span(p))]
     return visits, general
+
+def test_table(visits):
+    """عدد كل تحليل ومبلغه. الوارد لكل زيارة يتوزع على تحاليلها بنسبة أسعارها، فالمجموع = الوارد الكلي بالضبط."""
+    cnt, amt = {}, {}
+    for v in visits:
+        tl = v["tl"] or [("أخرى (بدون تحليل)", 1.0)]
+        w = sum(x[1] for x in tl) or float(len(tl))
+        for n, pr in tl:
+            cnt[n] = cnt.get(n, 0) + (1 if v["tl"] else 0)
+            amt[n] = amt.get(n, 0.0) + v["paid"] * ((pr if sum(x[1] for x in tl) else 1.0) / w)
+    total = round(sum(v["paid"] for v in visits))
+    base = {n: int(a // 1) for n, a in amt.items()}
+    left = total - sum(base.values())
+    for n in sorted(amt, key=lambda n: amt[n] - base[n], reverse=True)[:max(left, 0)]:
+        base[n] += 1
+    rows = sorted(((n, cnt[n], base[n]) for n in amt), key=lambda r: (-r[1], -r[2]))
+    return rows, total
 
 def totals(visits, general):
     t = dict(paid=sum(v["paid"] for v in visits), vexp=sum(v["exp"] for v in visits),
@@ -97,7 +120,7 @@ CSS = """<meta charset="utf-8"><style>
 h2,h3{margin:4px 0;color:#205072} table{width:100%;border-collapse:collapse;margin:4px 0 12px}
 th,td{border:1px solid #cbd5e1;padding:4px 5px;text-align:center} td.w,.e[data-k$="|paid"]{white-space:nowrap} [contenteditable=true]{background:#fef9c3;outline:1px dashed #ca8a04}
 th{background:#dbeafe;white-space:nowrap} thead{display:table-header-group} tfoot{display:table-row-group} tfoot td, tr.tot td{background:#e2e8f0;font-weight:bold} tr{break-inside:avoid} h3{break-after:avoid}
-.sum{width:45%;break-inside:avoid} .net td{background:#dcfce7;font-weight:bold} .flow td.off{background:#f1f5f9;color:#64748b} .flow .sm{border-top:1px solid #94a3b8;margin-top:3px;padding-top:2px} .flow td.final{background:#dcfce7} .flow{font-size:10.5px} .flow th,.flow td{padding:1px 3px;white-space:nowrap;line-height:1.25} .flow{margin-top:6px}
+.sum{width:45%;break-inside:avoid} .net td{background:#dcfce7;font-weight:bold} .flow td.off{background:#f1f5f9;color:#64748b} .flow .sm{border-top:1px solid #94a3b8;margin-top:3px;padding-top:2px} .flow td.final{background:#dcfce7} .flow{font-size:10.5px} .flow.wrap th,.flow.wrap td{white-space:normal} .tt{width:75%;margin-right:0} .flow th,.flow td{padding:1px 3px;white-space:nowrap;line-height:1.25} .flow{margin-top:6px}
 .bar{margin-bottom:16px} header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px} header small{color:#64748b;font-size:13px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0} .tiles div{background:#fff;border:1px solid #e2e8f0;border-top:3px solid #205072;border-radius:10px;padding:10px;color:#64748b} .tiles b{display:block;font-size:21px;color:#0f172a}
 nav{display:flex;flex-wrap:wrap;border-bottom:2px solid #e2e8f0} nav a{padding:9px 16px;cursor:pointer;color:#64748b;font-size:13px} nav a.on{color:#205072;font-weight:bold;border-bottom:3px solid #205072}
@@ -170,7 +193,12 @@ PAGE = CSS + """<style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;wi
 <td>{% for n,a in cen.items() %}<div>{{n}}: {{money(a)}}</div>{% endfor %}<div class="sm">المجموع: {{money(cen.values()|sum)}}</div></td>
 <td>{% for n,a in examiners.items() %}<div>{{n}}: {{money(a[0]+a[1])}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.fees+leave)}}</div></td>
 <td class="final">{{money(month.net-leave)}}</td></tr></tfoot></table>
-<script>(function(){var t=document.querySelector('.flow');if(!t)return;var s=10.5,w=t.parentElement.clientWidth;while(t.offsetWidth>w+1&&s>6.5){s-=.5;t.style.fontSize=s+'px'}})()</script>{% endif %}
+<script>(function(){var t=document.querySelector('.flow');if(!t)return;var s=10.5,w=t.parentElement.clientWidth;while(t.offsetWidth>w+1&&s>7.5){s-=.5;t.style.fontSize=s+'px'}if(t.offsetWidth>w+1)t.classList.add('wrap')})()</script>
+<div style="break-inside:avoid"><h3>عدد التحاليل ومبالغها لهذا الشهر</h3>
+<table class="flow tt"><thead><tr><th style="width:36px">ت</th><th>اسم التحليل</th><th style="width:70px">العدد</th><th style="width:110px">المبلغ الكلي</th></tr></thead><tbody>
+{% for n,k,a in trows %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% else %}<tr><td colspan="4">لا توجد تحاليل.</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="2">المجموع</td><td>{{trows|sum(attribute=1)}}</td><td class="final">{{money(trows|sum(attribute=2))}}</td></tr></tfoot></table>
+<div class="sm" style="font-size:9px;color:#64748b">مبلغ كل تحليل = حصته من وارد زيارته (بنسبة سعره)، لذلك مجموع هذا الجدول يطابق المجموع الكلي للوارد.</div></div>{% endif %}
 {% endif %}</div>
 <script>
 const money=x=>Math.round(x).toLocaleString('en-US');
@@ -299,7 +327,7 @@ def build(p, kind="", name="", ui=False):
                 labs[l] = labs.get(l, 0) + cost
             for doc, _, fee in v["fees"]:
                 ex.setdefault(doc, [0, 0])[0] += fee
-        c.update(days=days, month=totals(visits, general), labs=labs, cen=cen, examiners=ex, count=len(visits),
+        c.update(trows=test_table(visits)[0], days=days, month=totals(visits, general), labs=labs, cen=cen, examiners=ex, count=len(visits),
                  leave=sum(leaves.values()), names=every,
                  title=("الحسابات اليومية " if len(p) == 10 else "الحسابات الشهرية " if len(p) == 7 else "حسابات الفترة ") + p.replace("_", " إلى "))
     t = totals(visits, general)
@@ -418,6 +446,19 @@ def args():
 def page():
     return build(*args(), ui=True)[0]
 
+@bp.route("/accounts/summary")
+def summary():
+    p = args()[0][:7]
+    return build(p, "", "", ui=False)[0]
+
+@bp.route("/accounts/months")
+def months():
+    db = db_open()
+    ms = sorted({r[0] for r in db.execute("SELECT substr(created_at,1,7) FROM visits")}
+                | {r[0] for r in db.execute("SELECT substr(day,1,7) FROM acc_expense")}, reverse=True)
+    db.close()
+    return {"months": [m for m in ms if m and re.fullmatch(r"\d{4}-\d\d", m)]}
+
 @bp.route("/accounts/pdf")
 def pdf():
     return send_file(save_pdf(*args()), as_attachment=not request.args.get("view"))
@@ -473,8 +514,8 @@ def register_accounts(app):
 
 
 # تعديلات تنحقن بصفحات البرنامج: صفحة "الحسابات" الموحدة + اسم المختبر + عمود Flag + عنوان التخثر
-CENTER_JS = r"""<style>.lab1{white-space:nowrap!important;word-spacing:normal!important;letter-spacing:normal!important;text-align:center!important;text-align-last:center!important}
-.lab1 *{display:inline!important;white-space:nowrap!important;word-spacing:normal!important;letter-spacing:normal!important}
+CENTER_JS = r"""<style>.lab1{display:block!important;white-space:nowrap!important;word-spacing:normal!important;letter-spacing:normal!important;text-align:center!important;text-align-last:center!important;text-justify:none!important;justify-content:center!important;gap:0!important;column-gap:0!important}
+.lab1 *{display:inline!important;float:none!important;position:static!important;width:auto!important;min-width:0!important;margin:0!important;padding:0!important;text-indent:0!important;white-space:nowrap!important;word-spacing:normal!important;letter-spacing:normal!important;text-align:inherit!important}
 .flag-off{display:none!important}#flag-btn{position:fixed;left:12px;bottom:12px;z-index:9999;padding:7px 12px;border-radius:8px;border:1px solid #1f5074;background:#fff;color:#1f5074;cursor:pointer}
 @media print{#flag-btn{display:none!important}}</style>
 <script>(function(){
@@ -506,6 +547,10 @@ if(main){
   }
 }
 
+/* اسم المختبر بالعربي بعنوان صفحات الحسابات */
+$("h1,h2,h3,h4,.title,[class*=title]").forEach(h=>{if(h.closest("aside,nav")||h.querySelector("table"))return;
+  const w=document.createTreeWalker(h,NodeFilter.SHOW_TEXT);let t;
+  while((t=w.nextNode())) if(/Specialized\s+Hematologist\s+Lab\s*—/i.test(t.nodeValue)) t.nodeValue=t.nodeValue.replace(/Specialized\s+Hematologist\s+Lab/i,"مختبر أمراض الدم التخصصي")});
 /* 2) اسم المختبر بسطر واحد */
 const isLab=s=>s.length<70&&(/^(ال)?مختبر.*الدم.*$/.test(s)||/^[A-Za-z .'-]*h(a?)emato[A-Za-z .'-]*lab[A-Za-z .'-]*$/i.test(s));
 let labs=$("body *").filter(e=>!e.closest("aside,nav,script,style,[class*=sidebar]")&&isLab(text(e)));
@@ -514,7 +559,10 @@ labs=labs.filter(e=>!labs.some(o=>o!==e&&o.contains(e)));
 labs.forEach(e=>{
   $("br",e).forEach(b=>b.replaceWith(" "));
   const w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);let t;
-  while((t=w.nextNode())) t.nodeValue=t.nodeValue.replace(/\s+/g," ");
+  while((t=w.nextNode())) t.nodeValue=t.nodeValue.replace(/[\s\u00a0\u200b\u3000]+/g," ");
+  /* كلمات داخل عناصر منفصلة: نحط بينها مسافة واحدة فقط */
+  $("*",e).forEach(c=>{const pv=c.previousSibling;
+    if(pv&&!/\s$/.test(pv.textContent)&&!/^\s/.test(c.textContent))c.before(" ")});
   e.classList.add("lab1");
   let size=parseFloat(getComputedStyle(e).fontSize);
   while(e.scrollWidth>e.clientWidth+1&&e.clientWidth&&size>11){e.style.fontSize=(--size)+"px"}
@@ -552,8 +600,40 @@ if(names.length&&names.every(s=>coag.test(s))&&names.some(s=>/^(p\.?t|a?\.?p\.?t
   if(title)title.textContent="Coagulation Test";
   else{const h=document.createElement("h3");h.textContent="Coagulation Test";h.style.textAlign="center";tables[0].before(h)}
 }
+
+/* 5) صفحة التقرير الشهري: ملخص الشهر المرتب + قائمة الأشهر */
+const mi=document.querySelector("input[type=month]");
+const dt=$("table").find(t=>/عدد الزيارات/.test(text(t)));
+if(mi&&dt&&/الحسابات الشهرية/.test(document.body.innerText)&&!document.getElementById("msum")){
+  const AR=["كانون الثاني","شباط","آذار","نيسان","أيار","حزيران","تموز","آب","أيلول","تشرين الأول","تشرين الثاني","كانون الأول"];
+  const il=()=>{try{return localStorage.accIl==="0"?0:1}catch(e){return 1}};
+  const cur=()=>/^\d{4}-\d\d$/.test(mi.value)?mi.value:"";
+  const box=document.createElement("div");box.id="msum";box.style.cssText="text-align:center;margin:10px 0";
+  const bar=document.createElement("div");bar.style.cssText="display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:8px";
+  const sel=document.createElement("select");sel.title="الأشهر التي فيها حسابات";sel.style.cssText="padding:6px 10px;border-radius:8px;border:1px solid #94a3b8;min-width:170px";
+  const ck=document.createElement("label");ck.innerHTML='<input type="checkbox"> مع أجور الإجازة';ck.style.cursor="pointer";
+  const cb=ck.firstChild;cb.checked=!!il();
+  const fr=document.createElement("iframe");fr.style.cssText="width:100%;max-width:780px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;height:600px";
+  const load=()=>{if(cur())fr.src="/accounts/summary?p="+cur()+"&il="+il()};
+  fr.onload=()=>{try{fr.style.height=(fr.contentDocument.body.offsetHeight+16)+"px"}catch(e){}};
+  cb.onchange=()=>{try{localStorage.accIl=cb.checked?1:0}catch(e){};load()};
+  bar.append(ck);box.append(bar,fr);dt.style.display="none";dt.after(box);
+  mi.after(sel);
+  fetch("/accounts/months").then(r=>r.json()).then(j=>{
+    const ms=j.months.slice();if(cur()&&!ms.includes(cur()))ms.unshift(cur());
+    sel.innerHTML='<option value="">— اختر شهراً —</option>'+ms.map(m=>`<option value="${m}"${m===cur()?" selected":""}>${AR[+m.slice(5)-1]} ${m.slice(0,4)}</option>`).join("");
+  }).catch(()=>{});
+  let leaving=false;addEventListener("beforeunload",()=>leaving=true);
+  sel.onchange=()=>{if(!sel.value)return;mi.value=sel.value;
+    mi.dispatchEvent(new Event("input",{bubbles:true}));mi.dispatchEvent(new Event("change",{bubbles:true}));
+    setTimeout(()=>{if(!leaving&&mi.form)mi.form.requestSubmit()},500)};
+  const pb=$("a,button").find(e=>/PDF/.test(text(e))&&!e.closest("aside,nav"));
+  if(pb){const nb=pb.cloneNode(true);nb.removeAttribute("onclick");nb.removeAttribute("href");nb.type="button";
+    nb.onclick=e=>{e.preventDefault();if(cur())window.open("/accounts/pdf?view=1&o=p&p="+cur()+"&il="+il())};pb.replaceWith(nb)}
+  load();
+}
 };
-if(document.readyState==="loading")addEventListener("DOMContentLoaded",run);else run();
+if(document.readyState==="loading")addEventListener("DOMContentLoaded",run);else run();setTimeout(run,900);setTimeout(run,2600);
 })();</script>"""
 
 
