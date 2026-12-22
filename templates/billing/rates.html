@@ -20,8 +20,10 @@
 <div class="rtab" id="tab-import">
   <div class="card" dir="rtl"><h3>استيراد قائمة أسعار من ملف Word أو PDF</h3>
     <p class="muted">ترفع الملف، تشوف معاينة وتعدّلها، وبعدين «تطبيق». اسم التحليل كما بالملف ينحفظ للمختبر.</p>
+    {% if 'v322_price_import' in config.RATES_ENDPOINTS %}
     <a class="btn" href="{{ url_for('v322_price_import', kind='partner') }}">📤 ملف مختبر نرسل له</a>
     <a class="btn" href="{{ url_for('v322_price_import', kind='center') }}">🧪 ملف مختبر يرسل لنا</a>
+    {% else %}<p class="muted">⚠ صفحة الاستيراد (ملف lis_v322.py) ما محمّلة بالبرنامج.</p>{% endif %}
   </div>
 </div>
 <div class="rtab compact" id="tab-catalog">

@@ -41,7 +41,7 @@ def compare(db, kind):
     got = {(r[0], r[1]): r[2] for r in db.execute(f"SELECT {lc}, test_definition_id, {pc} FROM {price_t}")}
     labs = [l for l in labs if any(k[0] == l[0] for k in got)]  # المختبر الفارغ ما ندرجه
     rows = []
-    for t, name, our in db.execute("SELECT id, name, COALESCE(price,0) FROM test_definitions "
+    for t, name, our in db.execute("SELECT id, name, CAST(COALESCE(price,0) AS REAL) FROM test_definitions "
                                    "WHERE COALESCE(is_active,1)=1 ORDER BY name"):
         p = [got.get((l, t)) for l, _ in labs]
         have = [x for x in p if x is not None]
@@ -87,6 +87,20 @@ def reprice_on_change():
 
 
 def register(app, roles_required):
+    from flask import got_request_exception
+
+    def log_error(sender, exception, **extra):
+        # نحفظ سبب خطأ 500 بملف حتى ينعرف بالضبط
+        import os, traceback
+        try:
+            with open(os.path.join(app.root_path, "lis_error.txt"), "a", encoding="utf-8") as fh:
+                fh.write(f"\n--- {date.today()} {request.path}\n")
+                fh.write("".join(traceback.format_exception(exception)))
+        except Exception:
+            pass
+
+    got_request_exception.connect(log_error, app, weak=False)
+
     @app.context_processor
     def reprice_ctx():
         return dict(reprice_on_change=reprice_on_change)
@@ -100,6 +114,12 @@ def register(app, roles_required):
         db.commit()
         flash("انحفظ الإعداد.")
         return redirect(url_for("rates", tab="catalog"))
+
+    @app.context_processor
+    def endpoints_ctx():
+        # حتى الصفحة ما تنهار إذا صفحة اختيارية ما محمّلة
+        app.config['RATES_ENDPOINTS'] = set(app.view_functions)
+        return {}
 
     @app.context_processor
     def discount_ctx():
