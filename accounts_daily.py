@@ -164,7 +164,7 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;borde
 .q{display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-bottom:8px} .q a{background:#fff;border:1px solid #205072;color:#205072;border-radius:18px;padding:6px 16px;text-decoration:none}
 .warn{background:#fef3c7;padding:8px} @media print{.bar,.warn{display:none}}</style>"""
 
-PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui header small,.ui header .ck,.ui header label{color:{{hfg}}!important}.ui header button,.ui header select{color:{{hbtn}}!important}</style><style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
+PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui header small,.ui header .ck,.ui header label{color:{{hfg}}!important}.ui header button,.ui header select{color:{{hbtn}}!important}</style><style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page} *{-webkit-print-color-adjust:exact;print-color-adjust:exact} h2{text-align:center;border-bottom:2px solid #205072;padding-bottom:6px;margin-bottom:8px} th,td{border-color:#94a3b8;vertical-align:middle;font-variant-numeric:tabular-nums} th{background:#205072;color:#fff} tbody tr:nth-child(even) td{background:#f1f5f9} tr{break-inside:avoid} .sum{margin-inline:auto} .flow,.flow th,.flow td{font-size:12px!important} .net td{background:#dcfce7!important}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
 {% if ui %}<div class="bar">
 <header><h2>لوحة الحسابات <small>{{p.replace('_',' ← ')}}</small></h2><div>
 <button onclick="location.href='/reports/accounts'">→ الحسابات</button>
@@ -172,15 +172,28 @@ PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui
 <label class="ck" title="خاص بملخص الشهر"><input type="checkbox" id="il" {{'checked' if il}} onchange="try{localStorage.accIl=this.checked?1:0}catch(e){};location.search=location.search.replace(/[&?]il=[0-9]/,'')+'&il='+(this.checked?1:0)"> مع أجور الإجازة</label>
 <button onclick="pdf('view=1')">معاينة</button><button onclick="pdf('')">تنزيل PDF</button><button onclick="share()">واتساب</button>
 <button class="alt" id="be" onclick="edit()">تعديل</button><button class="ok" id="bs" onclick="save()" hidden>حفظ التعديلات</button></div></header>
-<div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>
+<style>.qs{background:#fff;border:2px solid #205072;border-radius:12px;padding:10px 14px;margin:8px 0}.qs .r{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}.qs b{min-width:110px;color:#205072}.qs a{border:1px solid #205072;border-radius:18px;padding:5px 14px;color:#205072;text-decoration:none}.qs a.sel{background:#205072;color:#fff}#qq{flex:1;min-width:220px;font-size:15px}
+.ui .tiles div{padding:6px 10px}.ui .tiles b{font-size:18px}.ui .tiles div:nth-child(5){background:#dcfce7}.ui .tiles div:nth-child(6){background:#ffedd5}.qs{padding:4px 10px!important}.qs .r{flex-wrap:nowrap!important;overflow-x:auto;margin:2px 0!important;white-space:nowrap}.qs a{padding:2px 12px!important}.ui header{padding:5px 16px}.ui .tiles{margin:6px 0}.ui .tiles div{display:flex;justify-content:space-between;align-items:center}.ui .tiles b{display:inline}.ui .al{padding:3px 12px;margin-bottom:4px}.ui nav{padding:2px}.ui nav a{padding:4px 14px}.ui section{padding:6px 10px;margin-top:4px}.ui section .q{width:auto;margin:0}.ui section form{margin:0}.ui section label{flex-direction:row;align-items:center}.ui section input,.ui section select,.ui section button{padding:3px 8px}.ui #view.on{gap:8px 20px;align-items:center}.ui>h2{margin:8px 0 4px;font-size:16px}.ui>h3{margin:6px 0;padding:4px 12px}.ui .cap{font-size:12px;color:#475569;margin-top:4px}.ui .tiles{margin:2px 0 4px}.ui .act{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}.ui .act button{font-weight:bold;padding:6px 22px}.ui .act .wa{background:#15803d;border-color:#15803d}.ui header button.main{background:#15803d;color:#fff!important;font-weight:bold}</style>
+<div class="qs"><div class="r"><button type="button" onclick="mv(-1)">‹ السابق</button><input type="month" id="qm" value="{{p[:7]}}" onchange="mv(0)"><button type="button" onclick="mv(1)">التالي ›</button><input id="qq" placeholder="اكتب اسم مختبر أو طبيب فاحص ثم Enter" oninput="flt()" onkeydown="if(event.key==='Enter'){var a=[...document.querySelectorAll('.qs a')].find(x=>!x.hidden);if(a&&this.value)a.click()}"></div>
+{% for k,title,list in parties %}<div class="r"><b>{{title}}</b>{% for n in list %}<a href="#" class="{{'sel' if k==kind and n==name}}" data-k="{{k}}" data-n="{{n}}" onclick="go(this.dataset.k,this.dataset.n);return false">{{n}}</a>{% else %}<span>—</span>{% endfor %}</div>{% endfor %}</div>
+<script>var K={{kind|tojson}},N={{name|tojson}};
+function go(k,n){location.href='/accounts?p='+qm.value+(k?'&kind='+k+'&name='+encodeURIComponent(n):'')}
+function mv(d){if(!qm.value)return;var a=qm.value.split('-'),x=new Date(Date.UTC(+a[0],+a[1]-1+d,1));qm.value=x.toISOString().slice(0,7);go(K,N)}
+function nz(t){return t.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ /g,'').toLowerCase()}
+function flt(){var q=nz(qq.value);document.querySelectorAll('.qs a').forEach(a=>a.hidden=!nz(a.dataset.n).includes(q))}</script>
+<div class="cap">مجاميع المختبر كله — {{'يوم' if p|length==10 else 'شهر' if p|length==7 else 'الفترة'}} {{p.replace('_',' إلى ')}}</div><div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% if mtiles %}<div class="cap">مجاميع المختبر كله — شهر {{p[:7]}} (تراكمي)</div><div class="tiles">{% for n,val in mtiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% endif %}
 {% if alerts %}<details class="al"><summary>⚠ {{alerts|length}} ملاحظة تحتاج مراجعة قبل الطباعة</summary>{% for x in alerts %}<div>{{x}}</div>{% endfor %}</details>{% endif %}
 <nav>{% for k,n in [('view','الحسابات'),('name','كشف باسم'),('exp','الصرفيات'),('leave','أجور الإجازة'),('pay','التسديد'),('off','أيام العطل'),('set','الإعدادات')] %}<a data-t="{{k}}" onclick="tab('{{k}}')">{{n}}</a>{% endfor %}</nav>
 <section id="view"><div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}">{{n}}</a>{% endfor %}</div><form><label>يوم<input type="date" name="p" value="{{p if p|length==10 else today}}"></label><button>عرض</button></form>
 <form><label>شهر<input type="month" name="p" value="{{p[:7]}}"></label><button>عرض</button></form>
-<form><label>من<input type="date" name="from" required></label><label>إلى<input type="date" name="to" required></label><button>عرض الفترة</button></form></section>
-<section id="name">{% if kind and name %}<div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}">{{n}}</a>{% endfor %}</div>{% endif %}<form><label>الشهر<input type="month" name="p" value="{{p[:7]}}" required></label><label>نوع الكشف<select name="kind"><option value="">تلقائي</option>{% for k,n in kinds.items() %}<option value="{{k}}" {{'selected' if k==kind}}>{{n}}</option>{% endfor %}</select></label>
+<form><label>من<input type="date" name="from" required></label><label>إلى<input type="date" name="to" required></label><button>عرض الفترة</button></form>
+<form id="mr"><label>من شهر<input type="month" id="m1" required></label><label>إلى شهر<input type="month" id="m2" required></label><label>تحليل معين (اختياري)<input name="test" value="{{tfilter}}" placeholder="مثلاً CBC"></label><input type="hidden" name="p" id="mrp"><button onclick="return mrun()">عرض عدة أشهر</button></form>
+<form><label>سنة كاملة<select name="p">{% for y in years %}<option value="{{y}}-01-01_{{y}}-12-31">{{y}}</option>{% endfor %}</select></label><label>تحليل معين (اختياري)<input name="test" value="{{tfilter}}" placeholder="مثلاً CBC"></label><button>عرض السنة</button></form>
+<script>function mrun(){var a=m1.value,b=m2.value;if(!a||!b)return false;if(a>b){var t=a;a=b;b=t}var y=+b.slice(0,4),m=+b.slice(5,7),l=new Date(y,m,0).getDate();mrp.value=a+'-01_'+b+'-'+('0'+l).slice(-2);return true}
+function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(),m=d.getMonth();var e=new Date(y,m,0),s=new Date(y,m-(n||1),1);var z=function(x){return x.getFullYear()+'-'+('0'+(x.getMonth()+1)).slice(-2)+'-'+('0'+x.getDate()).slice(-2)};F.elements.from.value=z(s);F.elements.to.value=z(e);return false}</script></section>
+<section id="name">{% if kind and name %}<div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}">{{n}}</a>{% endfor %}</div>{% endif %}<form id="nf"><label>الشهر<input type="month" name="p" value="{{(p[:7] if (kind and name) else lastm)}}" required></label><label>نوع الكشف<select name="kind"><option value="">تلقائي</option>{% for k,n in kinds.items() %}<option value="{{k}}" {{'selected' if k==kind}}>{{n}}</option>{% endfor %}</select></label>
 <label>الاسم<input name="name" list="names" value="{{name}}" required></label><datalist id="names">{% for n in names %}<option value="{{n}}">{% endfor %}</datalist>
-<label>من (اختياري)<input type="date" name="from"></label><label>إلى<input type="date" name="to"></label>
+<label>من (اختياري)<input type="date" name="from"></label><label>إلى<input type="date" name="to"></label><span class="q" style="margin:0"><a href="#" onclick="return rng('nf',0)">الشهر المنتهي</a><a href="#" onclick="return rng('nf',3)">آخر 3 أشهر منتهية</a><a href="#" onclick="return rng('nf',12)">آخر سنة</a></span>
 <label class="ck"><input type="checkbox" name="sd" value="1" {{'checked' if sd}}> عمود اليوم</label><label class="ck"><input type="checkbox" name="sa" value="1" {{'checked' if sa}}> عمود العمر</label><button>عرض الكشف</button></form></section>
 <section id="exp"><form method="post" action="/accounts/expense"><label>التاريخ<input type="date" name="day" value="{{today}}" required></label><label>النوع<input name="kind_x" list="xk" required></label><datalist id="xk">{% for x in xkinds %}<option value="{{x}}">{% endfor %}</datalist><label>المبلغ<input type="number" name="amount" required></label><label>البيان<input name="note"></label><button>إضافة صرفية</button></form></section>
 <section id="leave"><form method="post" action="/accounts/leave"><input type="hidden" name="month" value="{{p[:7]}}"><label>الطبيب الفاحص<input name="doctor" list="examiners" required></label><datalist id="examiners">{% for n in doctors %}<option value="{{n}}">{% endfor %}</datalist><label>أجور الإجازة لشهر {{p[:7]}}<input type="number" name="amount" required></label><button>حفظ وتجهيز ملف الطبيب</button></form></section>
@@ -194,12 +207,12 @@ PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui
 </div>
 {% if changed %}<div class="warn">⚠ تغيّرت حسابات هذه الفترة بعد حفظ ملفها.
 {% for m,n in [('replace','استبدال الملف'),('copy','حفظ كنسخة جديدة'),('keep','إبقاء القديم')] %}<form method="post" action="/accounts/changed" style="display:inline"><input type="hidden" name="p" value="{{p}}"><input type="hidden" name="mode" value="{{m}}"><button>{{n}}</button></form>{% endfor %}</div>{% endif %}{% endif %}
-<h2{% if ui %} class="e" data-k="{{tkey}}"{% endif %}>{{full_title}}</h2>
+{% if ui %}<div class="act"><button class="wa" onclick="share()">إرسال بالواتساب</button><button onclick="pdf('view=1')">طباعة PDF</button></div>{% endif %}<h2{% if ui %} class="e" data-k="{{tkey}}"{% endif %}>{{full_title}}</h2>
 {% if stamp %}<div class="paid">{{stamp}}</div>{% endif %}
 {% if kind %}
 <table class="paged"><thead><tr><th>ت</th><th>التاريخ</th>{% if sd %}<th>اليوم</th>{% endif %}<th>اسم المريض</th>{% if sa %}<th>العمر</th>{% endif %}<th>التحاليل</th><th>المبلغ</th></tr></thead><tbody>
 {% for r in rows %}<tr><td>{{loop.index}}</td><td class="w">{{r[0]}}</td>{% if sd %}<td>{{wd(r[0])}}</td>{% endif %}<td class="w e" data-k="{{r[5]}}|name">{{r[1]}}</td>{% if sa %}<td class="w e" data-k="{{r[5]}}|age">{{r[2]}}</td>{% endif %}<td dir="ltr" {% if kind=='ref' %}class="e" data-k="{{r[5]}}|tests"{% endif %} data-s="n" data-v="{{r[6]}}">{{r[3]}}</td><td class="e" data-k="{{r[7]}}" data-s="paid" data-v="{{r[4]}}">{{money(r[4])}}</td></tr>{% endfor %}
-</tbody><tfoot><tr><td colspan="{{3 + sd + sa}}">المجموع الكلي للقائمة</td><td data-s="n">{{rows|sum(attribute=6)}} فحص</td><td data-s="paid">{{money(total)}}</td></tr></tfoot></table><table class="sum"><tr><td>عدد المرضى</td><td>{{rows|map(attribute=5)|unique|list|length}}</td></tr>
+</tbody><tfoot><tr><td colspan="{{3 + sd + sa}}">المجموع الكلي للقائمة</td><td data-s="n">{{rows|sum(attribute=6)}} فحص</td><td data-s="paid">{{money(total)}}</td></tr></tfoot></table><div style="break-inside:avoid"><h3>عدد كل فحص</h3><table><thead><tr><th>ت</th><th>الفحص</th><th>العدد</th><th>المبلغ</th></tr></thead><tbody>{% for n,k,a in ncount %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="2">المجموع</td><td>{{ncount|sum(attribute=1)}}</td><td>{{money(ncount|sum(attribute=2))}}</td></tr></tfoot></table></div><table class="sum"><tr><td>عدد المرضى</td><td>{{rows|map(attribute=5)|unique|list|length}}</td></tr>
 {% if kind=='exam' %}<tr><td>أجور التحاليل</td><td>{{money(total)}}</td></tr><tr><td>أجور الإجازة</td><td>{{money(leave)}}</td></tr>{% endif %}
 <tr class="net"><td>المجموع</td><td>{{money(total+leave)}}</td></tr></table>
 {% else %}
@@ -267,7 +280,11 @@ for(const el of [...document.querySelector('.sheet').children]){
  el.remove();used=u;
 }
 {% endif %}
-</script>"""
+</script>{% if ui %}<script>(function(){
+var f=[...document.querySelectorAll('#view>form')];if(f.length){var s=document.createElement('select');f.forEach((x,i)=>{var l=[...x.querySelectorAll('label')].map(e=>e.firstChild.textContent.trim());s.add(new Option(l[0]==='من'?'من – إلى':l[0]==='من شهر'?'عدة أشهر':l[0],i))});
+function show(){f.forEach((x,i)=>x.style.display=i==s.value?'':'none')}s.onchange=show;f[0].before(s);s.value=Math.min(1,f.length-1);show()}
+var more=['leave','off','set'].map(t=>document.querySelector('nav a[data-t="'+t+'"]')).filter(Boolean);if(more.length){var m=document.createElement('a');m.textContent='المزيد ▾';var o=false;function h(){more.forEach(a=>a.style.display=o||a.classList.contains('on')?'':'none')}m.onclick=()=>{o=!o;h()};more[0].parentNode.append(m,...more);h()}
+var b=[...document.querySelectorAll('header button')].find(x=>x.textContent.trim()==='تنزيل PDF');if(b)b.className='main'})()</script>{% endif %}"""
 
 def quick_ranges():
     """(العنوان، من_إلى) بأشهر كاملة تنتهي بالشهر الحالي."""
@@ -310,8 +327,6 @@ def build(p, kind="", name="", ui=False):
     if not il:
         leaves = {}
     o = "p" if request.values.get("o") == "p" else "l"
-    if not ui and not kind and len(p) != 10:
-        o = "p"
     c = dict(il=int(il), sd=int(request.values.get("sd") == "1"), sa=int(request.values.get("sa") == "1"), o=o, orient="portrait" if o == "p" else "landscape", W=720 if o == "p" else 1045, H=1035 if o == "p" else 700, p=p, kind=kind, name=name, ui=ui, kinds=KINDS, today=date.today().isoformat(),
              money=lambda x: f"{x:,.0f}", wd=lambda s: DAYS[date.fromisoformat(s).weekday()])
     if kind:
@@ -326,6 +341,15 @@ def build(p, kind="", name="", ui=False):
                 names.add(who)
                 if norm(who) == norm(name):
                     rows.append((v["day"], v["full_name"], v["age_t"], test, amount, v["id"], n, f'{v["id"]}|{key}'))
+        tc = {}
+        if kind == "ref":
+            mine = {r[5] for r in rows}
+            tc = {n: (k, amt) for n, k, amt in test_table([v for v in visits if v["id"] in mine])[0]}
+        else:
+            for r in rows:
+                k, amt = tc.get(r[3], (0, 0))
+                tc[r[3]] = (k + 1, amt + r[4])
+        c["ncount"] = sorted(((n, k, amt) for n, (k, amt) in tc.items()), key=lambda x: (-x[1], x[0]))
         c.update(rows=rows, names=every, total=sum(r[4] for r in rows),
                  leave=leaves.get(name, 0) if kind == "exam" else 0, title=f"كشف {name} — " + p.replace("_", " إلى "))
     else:
@@ -354,7 +378,7 @@ def build(p, kind="", name="", ui=False):
                 labs[l] = labs.get(l, 0) + cost
             for doc, _, fee in v["fees"]:
                 ex.setdefault(doc, [0, 0])[0] += fee
-        c.update(trows=test_table(visits)[0], days=days, month=totals(visits, general), labs=labs, cen=cen, examiners=ex, count=len(visits),
+        c.update(trows=[r for r in test_table(visits)[0] if not request.values.get('test','').strip() or request.values['test'].strip().lower() in r[0].lower()], tfilter=request.values.get('test','').strip(), days=days, month=totals(visits, general), labs=labs, cen=cen, examiners=ex, count=len(visits),
                  leave=sum(leaves.values()), names=every,
                  title=("الحسابات اليومية " if len(p) == 10 else "الحسابات الشهرية " if len(p) == 7 else "حسابات الفترة ") + p.replace("_", " إلى "))
     t = totals(visits, general)
@@ -388,8 +412,26 @@ def build(p, kind="", name="", ui=False):
             rest = due.get((kind, name), 0) - r["amount"]
             stamp = f'✓ مسدَّد بتاريخ {r["paid_on"]}' + (f' — الباقي {rest:,.0f}' if rest > 0 else "")
         c["tiles"] = c["tiles"] + [("بعد بذمتك", sum(max(x["due"] - x["paid"], 0) for x in pays))]
+    if ui:
+        q = lambda sql: sorted({short_lab(r[0]) for r in db.execute(sql) if r[0]})
+        c["parties"] = [("ref", "مختبرات ترسل لنا", q("SELECT name FROM referral_centers")),
+                        ("lab", "مختبرات نرسل لها", q("SELECT DISTINCT forwarded_lab_name FROM order_tests")),
+                        ("exam", "الأطباء الفاحصون", sorted(set(c["doctors"]) | {f[0] for v in visits for f in v["fees"]}))]
+    if ui and len(p) == 10:
+        mv, mg = load(db, p[:7])
+        lv = {r["doctor"]: r["amount"] for r in db.execute("SELECT * FROM acc_leave WHERE month=?", (p[:7],))} if il else {}
+        mt, owe = totals(mv, mg), {}
+        for v in mv:
+            for l, _, cost in v["sent"]: owe[("lab", l)] = owe.get(("lab", l), 0) + cost
+            for doc, _, fee in v["fees"]: owe[("exam", doc)] = owe.get(("exam", doc), 0) + fee
+        for doc, amount in lv.items(): owe[("exam", doc)] = owe.get(("exam", doc), 0) + amount
+        got = {(r["kind"], r["name"]): r["amount"] for r in db.execute("SELECT * FROM acc_paid WHERE month=?", (p[:7],))}
+        c["mtiles"] = [("الوارد", mt["paid"]), ("الصرفيات", mt["vexp"] + mt["gexp"]), ("المختبرات المرسل لها", mt["sent"]),
+                       ("أجور الفاحصين", mt["fees"] + sum(lv.values())), ("الصافي", mt["net"] - sum(lv.values())),
+                       ("بعد بذمتك", sum(max(a - got.get(k, 0), 0) for k, a in owe.items()))]
+    c.setdefault("mtiles", [])
     c.setdefault("off", [])
-    c.update(quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
+    c.update(lastm=last_done_month(), years=sorted({r[0][:4] for r in db.execute("SELECT substr(created_at,1,10) FROM visits WHERE created_at IS NOT NULL")} | {str(date.today().year)}, reverse=True), quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
     c["tkey"] = f"title|{p}|{kind}|{name}"
     c["full_title"] = eov.get(c["tkey"]) or default_title(p, kind, name, c["title"])
@@ -407,7 +449,11 @@ def folder(db):
     return Path(d.get_setting(db, "accounts_folder", "") or Path.home() / "Documents" / "ملفات الحسابات")
 
 def target(db, p, kind="", name=""):
-    base = f"{kind}_{name}_{p}" if kind else (f"Accounts_{p}" if len(p) == 10 else f"Monthly_Accounts_{p}")
+    if len(p) == 10: when = "-".join(p.split("-")[::-1])
+    elif len(p) == 7: when = f"{MONTHS[int(p[5:7]) - 1]} {p[:4]}"
+    else: when = "من " + p.replace("_", " إلى ")
+    what = {"exam": "كشف الفاحص", "ref": "كشف", "lab": "كشف مرسل إلى"}.get(kind)
+    base = f"{what} {name} - {when}" if kind else f"حسابات {'يوم' if len(p) == 10 else 'شهر' if len(p) == 7 else 'فترة'} {when}"
     return folder(db) / p[:7] / (re.sub(r'[\\/:*?"<>|]', "-", base) + ".pdf")
 
 def state(db):
@@ -465,8 +511,14 @@ def need_login():
     if not session:
         return redirect("/")
 
+def last_done_month(today=None):
+    """آخر شهر انتهى فعلاً (الشهر الحالي لا يُعتبر منتهياً قبل 12 ليلاً من آخر يوم فيه)."""
+    t = today or date.today()
+    y, m = (t.year, t.month - 1) if t.month > 1 else (t.year - 1, 12)
+    return "%04d-%02d" % (y, m)
+
 def args():
-    p = request.values.get("p") or date.today().isoformat()
+    p = request.values.get("p") or (last_done_month() if request.values.get("name") else date.today().isoformat())
     if request.values.get("from") and request.values.get("to"):
         p = request.values["from"] + "_" + request.values["to"]
     if not re.fullmatch(r"\d{4}-\d\d(-\d\d(_\d{4}-\d\d-\d\d)?)?", p):
