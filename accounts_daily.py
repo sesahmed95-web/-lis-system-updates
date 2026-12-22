@@ -1,9 +1,10 @@
 """الحسابات اليومية والشهرية وكشوفات الأطباء والمختبرات + حفظ PDF تلقائي.
 التركيب في app.py (قبل app.run):  from accounts_daily import register_accounts; register_accounts(app)"""
-import os, re, json, time, shutil, hashlib, tempfile, threading, subprocess
+import sys, os, re, json, time, shutil, hashlib, tempfile, threading, subprocess
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlencode
+from werkzeug.http import parse_options_header
 from flask import current_app, Blueprint, request, session, redirect, send_file, render_template_string
 import database as d
 from calendar import monthrange
@@ -248,7 +249,7 @@ let st;try{st=localStorage.accTab}catch(e){}
 tab(location.hash.slice(1)||{% if kind %}"name"{% else %}st||"view"{% endif %});
 function url(x){return '/accounts/pdf?p={{p}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}&il='+(document.getElementById('il').checked?1:0)+'&o='+document.getElementById('o').value+'&'+x}
 let editing=false;
-function pdf(x){if(editing)return alert('احفظ التعديلات أولاً');window.open(url(x))}
+function pdf(x){if(editing)return alert('احفظ التعديلات أولاً');if(x&&{{local|tojson}})fetch(url(x)+'&app=1').then(r=>{if(r.status!==204)alert('تعذّر فتح الملف ببرنامج الـPDF')});else window.open(url(x))}
 function edit(){editing=true;document.getElementById('bs').hidden=false;document.getElementById('be').hidden=true;document.querySelectorAll('.e').forEach(c=>{c.contentEditable=true;c.dataset.old=c.innerText})}
 async function save(){const d={};document.querySelectorAll('[data-old]').forEach(c=>{if(c.innerText!==c.dataset.old)d[c.dataset.k]=c.innerText.trim()});
  await fetch('/accounts/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});location.reload()}
@@ -285,6 +286,38 @@ var f=[...document.querySelectorAll('#view>form')];if(f.length){var s=document.c
 function show(){f.forEach((x,i)=>x.style.display=i==s.value?'':'none')}s.onchange=show;f[0].before(s);s.value=Math.min(1,f.length-1);show()}
 var more=['leave','off','set'].map(t=>document.querySelector('nav a[data-t="'+t+'"]')).filter(Boolean);if(more.length){var m=document.createElement('a');m.textContent='المزيد ▾';var o=false;function h(){more.forEach(a=>a.style.display=o||a.classList.contains('on')?'':'none')}m.onclick=()=>{o=!o;h()};more[0].parentNode.append(m,...more);h()}
 var b=[...document.querySelectorAll('header button')].find(x=>x.textContent.trim()==='تنزيل PDF');if(b)b.className='main'})()</script>{% endif %}"""
+
+def lis(name):
+    """دالة من app.py (فتح الـPDF ببرنامج الجهاز)، أو None."""
+    return getattr(sys.modules.get(current_app.import_name), name, None)
+
+def pdf_in_program(resp):
+    """أي PDF يُفتح للعرض من جهاز المختبر نفسه يروح لبرنامج الـPDF بدل المتصفح."""
+    try:
+        app_call = request.args.get("app") == "1"
+        cd = resp.headers.get("Content-Disposition", "")
+        if (resp.status_code != 200 or resp.mimetype != "application/pdf" or cd.startswith("attachment")
+                or not (app_call or request.headers.get("Sec-Fetch-Dest") == "document")):
+            return resp
+        local, launch = lis("_v88_is_local_request"), lis("_v208_open_pdf")
+        if not (local and launch and local()):
+            return resp
+        name = parse_options_header(cd)[1].get("filename") or "report.pdf"
+        out = Path(tempfile.gettempdir(), "lis_pdf", re.sub(r'[\\/:*?"<>|]', "-", name))
+        out.parent.mkdir(exist_ok=True)
+        resp.direct_passthrough = False
+        data = resp.get_data()
+        try: out.write_bytes(data)
+        except PermissionError:  # نفس الملف مفتوح حالياً
+            out = out.with_name(f"{out.stem}_{time.strftime('%H%M%S')}.pdf"); out.write_bytes(data)
+        launch(str(out))
+        if app_call:
+            return current_app.response_class(status=204)
+        return current_app.response_class("<meta charset=utf-8><body dir=rtl>انفتح الملف ببرنامج الـPDF"
+            "<script>if(history.length>1)history.back();else window.close()</script>", mimetype="text/html")
+    except Exception:
+        current_app.logger.exception("pdf_in_program")
+        return resp
 
 def quick_ranges():
     """(العنوان، من_إلى) بأشهر كاملة تنتهي بالشهر الحالي."""
@@ -432,6 +465,7 @@ def build(p, kind="", name="", ui=False):
     c.setdefault("mtiles", [])
     have = {r.rule for r in current_app.url_map.iter_rules()}
     c["oldr"] = [(u, n) for u, n in (("/reports/quarterly", "ربع سنوي"), ("/reports/quarter", "ربع سنوي"), ("/reports/half-year", "نصف سنوي"), ("/reports/annual", "سنوي")) if u in have]
+    c["local"] = bool(ui and lis("_v88_is_local_request") and lis("_v88_is_local_request")())
     c.setdefault("off", [])
     c.update(lastm=last_done_month(), years=sorted({r[0][:4] for r in db.execute("SELECT substr(created_at,1,10) FROM visits WHERE created_at IS NOT NULL")} | {str(date.today().year)}, reverse=True), quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
@@ -603,6 +637,7 @@ FRAME = """{% extends "base.html" %}{% block content %}<iframe id="accf" src="/a
 
 def register_accounts(app):
     app.register_blueprint(bp)
+    app.after_request(pdf_in_program)
     old = app.view_functions.get("accounts_hub")
     if old:  # «الحسابات» بالقائمة الجانبية تعرض اللوحة نفسها، مع بقاء فحص الصلاحيات القديم
         def hub(*a, **k):
