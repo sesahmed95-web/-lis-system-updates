@@ -46,9 +46,10 @@
       <button class="btn" type="submit" form="catForm">💾 حفظ كل التعديلات</button>
     </div>
     <form method="POST" id="catForm" action="{{ url_for('catalog_save') }}">
-    <table><thead><tr><th>التحليل</th><th>القسم</th><th>السعر</th><th></th></tr></thead><tbody>
+    <table><thead><tr><th>التحليل</th><th>المختصر</th><th>القسم</th><th>السعر</th><th></th></tr></thead><tbody>
     {% for test in tests %}<tr{% if not test['price'] %} data-zero="1" style="background:#fef3c7"{% endif %}>
       <td><input name="name_{{ test['id'] }}" value="{{ test['name'] }}" dir="auto" style="width:100%"></td>
+      <td class="tcode" dir="ltr">{{ test['code'] }}</td>
       <td><input name="dep_{{ test['id'] }}" value="{{ test['department'] or '' }}" style="width:150px"></td>
       <td><input type="number" min="0" step="any" name="price_{{ test['id'] }}" value="{{ test['price'] or '' }}" dir="ltr" style="width:110px"></td>
       <td><button class="btn small danger" type="submit" formnovalidate formaction="{{ url_for('delete_rate_test', test_id=test['id']) }}"
@@ -57,6 +58,14 @@
   </div>
 </div>
 <div class="rtab" id="tab-add">
+<div class="card" dir="rtl">
+  <h3>نقل أسماء التحاليل والمختصرات (بدون أسعار)</h3>
+  <a class="btn" href="{{ url_for('test_names_export') }}">📤 تصدير الأسماء والمختصرات</a>
+  <form method="post" action="{{ url_for('test_names_import') }}" enctype="multipart/form-data" style="margin-top:10px">
+    <input type="file" name="file" accept=".json" required>
+    <button class="btn">📥 استيراد الناقص</button>
+  </form>
+</div>
 <div class="card">
   <h3>إضافة تحليل</h3>
   <form method="POST" class="form-grid">
@@ -100,7 +109,7 @@
   function filter() {
     var q = rq.value.trim().toLowerCase();
     document.querySelectorAll('#catForm tbody tr').forEach(function (tr) {
-      var hit = tr.querySelector('input').value.toLowerCase().indexOf(q) >= 0 && (!rz.checked || tr.dataset.zero);
+      var hit = (tr.querySelector('input').value + ' ' + tr.querySelector('.tcode').textContent).toLowerCase().indexOf(q) >= 0 && (!rz.checked || tr.dataset.zero);
       tr.style.display = hit ? '' : 'none';
     });
   }

@@ -86,7 +86,50 @@ def reprice_on_change():
     return bool(r and r[0])
 
 
+def names_import(db, items):
+    """يضيف الناقص فقط (حسب المختصر أو الاسم) بدون سعر؛ الموجود عند العميل ما ينلمس."""
+    codes, names = set(), set()
+    for c, n in db.execute("SELECT code, name FROM test_definitions"):
+        codes.add(str(c).strip().lower())
+        names.add(str(n).strip().lower())
+    added = 0
+    for it in items:
+        code, name = str(it.get("code") or "").strip(), str(it.get("name") or "").strip()
+        if not code or not name or code.lower() in codes or name.lower() in names:
+            continue
+        db.execute("INSERT INTO test_definitions(code, name, department, price) VALUES(?,?,?,0)",
+                   (code, name, str(it.get("department") or "").strip()))
+        codes.add(code.lower())
+        names.add(name.lower())
+        added += 1
+    db.commit()
+    return added
+
+
 def register(app, roles_required):
+    @app.route("/billing/test-names-export")
+    @roles_required("admin", "accountant")
+    def test_names_export():
+        import json
+        rows = get_db().execute("SELECT code, name, department FROM test_definitions "
+                                "WHERE COALESCE(is_active,1)=1 ORDER BY name").fetchall()
+        data = json.dumps([dict(code=r[0], name=r[1], department=r[2]) for r in rows], ensure_ascii=False, indent=1)
+        return send_file(io.BytesIO(data.encode("utf-8")), as_attachment=True,
+                         download_name="test-names.json", mimetype="application/json")
+
+    @app.route("/billing/test-names-import", methods=["POST"])
+    @roles_required("admin", "accountant")
+    def test_names_import():
+        import json
+        try:
+            items = json.loads(request.files["file"].read().decode("utf-8-sig"))
+            n = names_import(get_db(), items)
+            flash(f"انضاف {n} تحليل جديد بدون سعر. الموجود عندك ما تغير.")
+        except Exception:
+            get_db().rollback()
+            flash("الملف مو ملف أسماء تحاليل صحيح؛ ما انضاف شي.")
+        return redirect(url_for("rates", tab="add"))
+
     from flask import got_request_exception
 
     def log_error(sender, exception, **extra):
