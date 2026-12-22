@@ -167,7 +167,7 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;borde
 PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui header small,.ui header .ck,.ui header label{color:{{hfg}}!important}.ui header button,.ui header select{color:{{hbtn}}!important}</style><style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page} *{-webkit-print-color-adjust:exact;print-color-adjust:exact} h2{text-align:center;border-bottom:2px solid #205072;padding-bottom:6px;margin-bottom:8px} th,td{border-color:#94a3b8;vertical-align:middle;font-variant-numeric:tabular-nums} th{background:#205072;color:#fff} tbody tr:nth-child(even) td{background:#f1f5f9} tr{break-inside:avoid} .sum{margin-inline:auto} .flow,.flow th,.flow td{font-size:12px!important} .net td{background:#dcfce7!important}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
 {% if ui %}<div class="bar">
 <header><h2>لوحة الحسابات <small>{{p.replace('_',' ← ')}}</small></h2><div>
-<button onclick="location.href='/reports/accounts'">→ الحسابات</button>
+<button onclick="top.location.href='/reports/accounts/search'">بحث وتصدير</button><select onchange="if(this.value)top.location.href=this.value"><option value="">التقارير السابقة</option><option value="/reports/daily">يومي</option><option value="/reports/monthly">شهري</option>{% for u,n in oldr %}<option value="{{u}}">{{n}}</option>{% endfor %}</select>
 <select id="o" title="اتجاه الورقة"><option value="l">أفقي</option><option value="p" {{'selected' if o=='p'}}>عمودي</option></select>
 <label class="ck" title="خاص بملخص الشهر"><input type="checkbox" id="il" {{'checked' if il}} onchange="try{localStorage.accIl=this.checked?1:0}catch(e){};location.search=location.search.replace(/[&?]il=[0-9]/,'')+'&il='+(this.checked?1:0)"> مع أجور الإجازة</label>
 <button onclick="pdf('view=1')">معاينة</button><button onclick="pdf('')">تنزيل PDF</button><button onclick="share()">واتساب</button>
@@ -430,6 +430,8 @@ def build(p, kind="", name="", ui=False):
                        ("أجور الفاحصين", mt["fees"] + sum(lv.values())), ("الصافي", mt["net"] - sum(lv.values())),
                        ("بعد بذمتك", sum(max(a - got.get(k, 0), 0) for k, a in owe.items()))]
     c.setdefault("mtiles", [])
+    have = {r.rule for r in current_app.url_map.iter_rules()}
+    c["oldr"] = [(u, n) for u, n in (("/reports/quarterly", "ربع سنوي"), ("/reports/quarter", "ربع سنوي"), ("/reports/half-year", "نصف سنوي"), ("/reports/annual", "سنوي")) if u in have]
     c.setdefault("off", [])
     c.update(lastm=last_done_month(), years=sorted({r[0][:4] for r in db.execute("SELECT substr(created_at,1,10) FROM visits WHERE created_at IS NOT NULL")} | {str(date.today().year)}, reverse=True), quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
@@ -597,8 +599,16 @@ def act(action):
     db.commit()
     return redirect(request.referrer or "/accounts")
 
+FRAME = """{% extends "base.html" %}{% block content %}<iframe id="accf" src="/accounts" title="الحسابات" style="width:100%;height:calc(100vh - 110px);border:0;display:block;background:#fff"></iframe>{% endblock %}"""
+
 def register_accounts(app):
     app.register_blueprint(bp)
+    old = app.view_functions.get("accounts_hub")
+    if old:  # «الحسابات» بالقائمة الجانبية تعرض اللوحة نفسها، مع بقاء فحص الصلاحيات القديم
+        def hub(*a, **k):
+            r = old(*a, **k)
+            return render_template_string(FRAME) if isinstance(r, str) else r
+        app.view_functions["accounts_hub"] = hub
     threading.Thread(target=autosave, args=(app,), daemon=True).start()
 
 
