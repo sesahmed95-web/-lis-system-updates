@@ -15,6 +15,8 @@
   .lis-lf{display:inline-block;min-width:14px;font-weight:bold;margin-inline-start:4px}
   .lis-lf.lo{color:#2b7bd8}.lis-lf.hi{color:#d33}
   .lis-warn{font-size:11.5px;color:#92400e;background:#fef3c7;border-radius:4px;padding:1px 6px;margin-top:3px;display:block}
+  html{scroll-padding-top:64px}   /* حتى لا يغطي شريط العداد العنصر عند التمرير إليه */
+  #rbGrid .rb-box{scroll-margin-top:64px}
   @media print{ #lisBar,#lisDraftBanner{display:none !important}}
 </style>
 <script>
@@ -87,7 +89,7 @@
             if (rng.lo !== undefined && v < rng.lo) { inp.classList.add('lis-lo'); lf.className = 'lis-lf lo'; lf.textContent = '↓'; }
             else if (rng.hi !== undefined && v > rng.hi) { inp.classList.add('lis-hi'); lf.className = 'lis-lf hi'; lf.textContent = '↑'; }
             else inp.classList.add('lis-ok');
-            if (rng.hi && rng.hi > 0 && v > rng.hi * 10) msgs.push('أعلى من 10 أضعاف الحد الأعلى — تأكد من الفاصلة العشرية');
+            if (rng.hi && rng.hi > 0 && v > rng.hi * 10) msgs.push('تأكد من الفاصلة العشرية');
           }
           if (prev !== null && prev !== 0 && Math.abs(v - prev) / Math.abs(prev) >= 0.4) msgs.push('تغيّر كبير عن السابق (' + prev + ')');
         }

@@ -1,0 +1,126 @@
+{# v350: مساعدات إدخال النتائج — إضافية فقط: لا تغيّر أي قيمة ولا تمنع الكتابة أو الحفظ.
+   1) مسودة تلقائية بمتصفح الجهاز  2) تلوين فوري حسب المدى المرجعي  3) عداد المكتمل/الناقص
+   4) تنبيه قيمة مشكوك بها / تغيّر كبير عن السابق (تنبيه فقط)  (CBC و Blood Film جنب بعض: بمحرك التوزيع بالصفحة نفسها) #}
+<style>
+  #lisBar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;
+    background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+  html[data-theme=dark] #lisBar, html.dark #lisBar{background:#1e293b;color:#e2e8f0;border-color:#475569}
+  #lisBar .lb-chip{padding:2px 9px;border-radius:12px;background:#eef2f7;color:#1f2937;white-space:nowrap}
+  #lisBar .lb-chip.done{background:#dcfce7;color:#166534}
+  #lisBar .lb-chip.part{background:#fef9c3;color:#854d0e}
+  #lisDraftBanner{display:none;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:8px;padding:8px 12px;margin:8px 0;font-size:13px;gap:10px;align-items:center;flex-wrap:wrap}
+  #visitResultsForm .rb-box input.lis-lo{background:#e0efff !important;border-color:#2b7bd8 !important;box-shadow:inset 0 0 0 1px #2b7bd8 !important}
+  #visitResultsForm .rb-box input.lis-hi{background:#ffe2e2 !important;border-color:#d33 !important;box-shadow:inset 0 0 0 1px #d33 !important}
+  #visitResultsForm .rb-box input.lis-ok{border-color:#16a34a !important}
+  .lis-lf{display:inline-block;min-width:14px;font-weight:bold;margin-inline-start:4px}
+  .lis-lf.lo{color:#2b7bd8}.lis-lf.hi{color:#d33}
+  .lis-warn{font-size:11.5px;color:#92400e;background:#fef3c7;border-radius:4px;padding:1px 6px;margin-top:3px;display:block}
+  @media print{ #lisBar,#lisDraftBanner{display:none !important}}
+</style>
+<script>
+(function () {
+  try {
+    var form = document.getElementById('visitResultsForm'); if (!form) return;
+    var m = location.pathname.match(/\/visits\/(\d+)\/results/); var vid = m ? m[1] : '0';
+    var KEY = 'lisDraft_' + vid, $ = function (s, r) { return (r || document).querySelector(s); };
+    var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+    function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+    function fields() { return $$('[name^="ot"]', form).filter(function (e) { return /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && e.type !== 'hidden' && e.type !== 'checkbox' && e.type !== 'radio'; }); }
+    function snap() { var o = {}; fields().forEach(function (e) { o[e.name] = e.value; }); return o; }
+
+    /* ---------- 1) المسودة ---------- */
+    var base = snap(), banner = document.createElement('div'); banner.id = 'lisDraftBanner';
+    form.parentNode.insertBefore(banner, form);
+    var raw = lsGet(KEY), draft = null;
+    try { draft = raw ? JSON.parse(raw) : null; } catch (e) { draft = null; }
+    var sub = parseInt(lsGet(KEY + '_sub') || '0', 10);
+    if (draft && sub && draft.t <= sub) { lsDel(KEY); draft = null; }
+    if (draft && draft.v) {
+      var diff = Object.keys(draft.v).filter(function (k) { return k in base && base[k] !== draft.v[k]; });
+      if (!diff.length) { lsDel(KEY); } else {
+        banner.style.display = 'flex';
+        banner.innerHTML = '<b>📝 توجد مسودة غير محفوظة (' + diff.length + ' حقل) من ' + new Date(draft.t).toLocaleTimeString() + '</b>' +
+          '<button type="button" class="btn small" id="lisDrRestore">استرجاع المسودة</button><button type="button" class="btn small secondary" id="lisDrDrop">تجاهل</button>';
+        $('#lisDrRestore').onclick = function () {
+          diff.forEach(function (k) { var e = form.elements[k]; if (e && e.value !== undefined) { e.value = draft.v[k]; e.dispatchEvent(new Event('input', { bubbles: true })); } });
+          banner.style.display = 'none';
+        };
+        $('#lisDrDrop').onclick = function () { lsDel(KEY); banner.style.display = 'none'; };
+      }
+    }
+    form.addEventListener('submit', function () { lsSet(KEY + '_sub', String(Date.now())); lsDel(KEY); stopped = true; });
+    var lastJson = '', stopped = false;
+    setInterval(function () {
+      if (stopped) return;
+      var s = snap(), j = JSON.stringify(s); if (j === lastJson) return; lastJson = j;
+      var ch = Object.keys(s).some(function (k) { return s[k] !== base[k]; });
+      if (ch) lsSet(KEY, JSON.stringify({ t: Date.now(), v: s }));
+    }, 3000);
+
+    /* ---------- 2/4) تلوين + تنبيهات ---------- */
+    function parseRange(t) {
+      t = (t || '').replace(/,/g, '').trim(); var r;
+      if ((r = t.match(/(-?\d+(?:\.\d+)?)\s*[-–—]\s*(-?\d+(?:\.\d+)?)/))) return { lo: +r[1], hi: +r[2] };
+      if ((r = t.match(/[<≤]\s*(\d+(?:\.\d+)?)/))) return { hi: +r[1] };
+      if ((r = t.match(/[>≥]\s*(\d+(?:\.\d+)?)/))) return { lo: +r[1] };
+      return null;
+    }
+    function colIndex(table, re) { var ths = $$('thead th', table); for (var i = 0; i < ths.length; i++) if (re.test(ths[i].textContent)) return i; return -1; }
+    function wire(inp) {
+      var tr = inp.closest('tr'), table = inp.closest('table'); if (!tr || !table || inp.tagName !== 'INPUT') return;
+      var ci = colIndex(table, /range|مدى|مرجع/i), rng = null;
+      if (ci >= 0 && tr.children[ci]) rng = parseRange(tr.children[ci].textContent);
+      var prev = null, pm = tr.querySelector('.muted .mono');
+      if (pm && /القيمة السابقة/.test(pm.parentNode.textContent)) { var pv = parseFloat((pm.textContent || '').replace(/,/g, '')); if (!isNaN(pv)) prev = pv; }
+      var lf = document.createElement('span'); lf.className = 'lis-lf'; inp.insertAdjacentElement('afterend', lf);
+      var wr = document.createElement('span'); wr.className = 'lis-warn'; wr.style.display = 'none'; lf.insertAdjacentElement('afterend', wr);
+      function upd() {
+        inp.classList.remove('lis-lo', 'lis-hi', 'lis-ok'); lf.className = 'lis-lf'; lf.textContent = ''; wr.style.display = 'none';
+        var raw = inp.value.trim(); if (!raw) return; var msgs = [];
+        if (raw.indexOf(',') >= 0 && /^\d+,\d+$/.test(raw)) msgs.push('فاصلة (,) بدل النقطة — تأكد من القيمة');
+        var v = parseFloat(raw.replace(',', '.'));
+        if (!isNaN(v) && /^-?\d+([.,]\d+)?$/.test(raw)) {
+          if (v < 0) msgs.push('قيمة سالبة');
+          if (rng) {
+            if (rng.lo !== undefined && v < rng.lo) { inp.classList.add('lis-lo'); lf.className = 'lis-lf lo'; lf.textContent = '↓'; }
+            else if (rng.hi !== undefined && v > rng.hi) { inp.classList.add('lis-hi'); lf.className = 'lis-lf hi'; lf.textContent = '↑'; }
+            else inp.classList.add('lis-ok');
+            if (rng.hi && rng.hi > 0 && v > rng.hi * 10) msgs.push('أعلى من 10 أضعاف الحد الأعلى — تأكد من الفاصلة العشرية');
+          }
+          if (prev !== null && prev !== 0 && Math.abs(v - prev) / Math.abs(prev) >= 0.4) msgs.push('تغيّر كبير عن السابق (' + prev + ')');
+        }
+        if (msgs.length) { wr.textContent = '⚠ ' + msgs.join(' — '); wr.style.display = 'block'; }
+      }
+      inp.addEventListener('input', upd); upd();
+    }
+    $$('.rb-box input[type=text][name*="_param_"]').forEach(wire);
+
+    /* ---------- 3) العداد ---------- */
+    var bar = document.createElement('div'); bar.id = 'lisBar';
+    var grid = $('.rb-grid'); grid.parentNode.insertBefore(bar, grid);
+    function inputsOf(box) { return $$('input[type=text][name*="_param_"]', box).filter(function (e) { return e.offsetParent !== null || true; }); }
+    function render() {
+      var tot = 0, done = 0, html = '', first = null;
+      $$('.rb-box').forEach(function (b) {
+        var ins = inputsOf(b), d = ins.filter(function (e) { return e.value.trim(); }).length;
+        tot += ins.length; done += d;
+        if (!first) first = ins.filter(function (e) { return !e.value.trim(); })[0] || null;
+        var nm = ($('h4', b) || {}).textContent || '';
+        if (ins.length) html += '<span class="lb-chip ' + (d === ins.length ? 'done' : d ? 'part' : '') + '">' + nm + ' ' + d + '/' + ins.length + '</span>';
+      });
+      bar.innerHTML = '<b>✔ ' + done + ' / ' + tot + '</b>' + html +
+        '<button type="button" class="btn small secondary" id="lisNext">⏭ أول حقل ناقص</button>' +
+        '';
+      $('#lisNext').onclick = function () { if (first) { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); first.focus(); } };
+    }
+    form.addEventListener('input', function () { clearTimeout(render._t); render._t = setTimeout(updateChips, 150); });
+    function updateChips() { var f = document.activeElement; render(); if (f && f.focus && f !== document.body) { try { f.focus(); } catch (e) {} } }
+
+    function pairOn() { return false; }
+    function applyPair() {}
+    applyPair(); render();
+  } catch (err) { if (window.console) console.warn('results assist', err); }
+})();
+</script>

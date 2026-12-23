@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 # يُولَّد تلقائياً بـ verify_release.py --write — لا تعدّله يدوياً
 RELEASE = {
-    "version": 'v352',
+    "version": 'v360',
     "files": {
-        'accounts_daily.py': 'e854bf20d92b2a2bee7ccb32e929f73a5d69c6cfbe2066f703b9f2014d3eae44',
+        'acc_plus.py': '657890c1958e9825ff2a9851ca3729a2e1d5cb1c68ab5db365b5a121f45301c0',
+        'accounts_daily.py': 'dfa627ad93bc0de608b5662f8e8b0472937af3fabea629bb5930dc5fb66b93c6',
         'accounts_search.py': '9ad36128d73c6fc44f8935a54bb83c74f5abf8ce048f9cc365ce3d44207b5b69',
-        'app.py': '283da42de4c205e3221d530bc838323f813c3a0cf60774515f14bdb52151d058',
+        'app.py': '6df4e80d576bd2f66919819325d56dd342211990f5e53220c2218b1691626e6a',
         'astm_host.py': '4a8e048694685b76e6c4e945081efe3acd231387ade196c44b10d857d553b278',
         'barcode_gen.py': '9d3412014069f539c3ef5f92ded62db8c2474b9a651f222c3952f13ffcdc4fb8',
         'catalog_sync.py': 'a750e7921f983582faa70ac5255cb3c5bb4b5a9f61d4494cca2ddb8dbe898b82',
@@ -39,7 +40,7 @@ RELEASE = {
         'verify_release.py': '3f291475303eb74c91e3f5cfed5bcf6d7c1786be8767f53e7c3307aac50679d5',
         'templates/_delete_js.html': '92c3185fe2adf3a631db3882a54171729196e35fc647803892f42363fe11606d',
         'templates/_enter_nav.html': '0d7ab1197717f07d591ac4747a50732d7a7a50e6a3f8a250eb8732ce6dc2e55d',
-        'templates/_results_assist.html': '02812388d8c15804275b279e12a72fec7516a7fbb27c9bbb6acb1e13efeccb73',
+        'templates/_results_assist.html': 'df842fedf3ff20ae8531670cd946c93036c86df6dfd8d9c97834edbf90ae8577',
         'templates/base.html': 'e0378cccf8a2baa0ed0354db2a6a5e816f9b477c2c468644b957d22251d5dff9',
         'templates/dashboard.html': 'b44d7995d2f26e189bc0e29ef573470576b467054ffc590bfbd32ab8e58a869e',
         'templates/interface_choose.html': '42c446f43d4871e4ce91d51ca618ad12ef7467000bfda6d171a4f4c8b8d93b7f',
@@ -137,7 +138,7 @@ RELEASE = {
         'templates/reports/partials/align_results.html': '013fe52d41ec8f6776c11d53697c2496f5fb2450b08ab8faf4e12bddfdcd53dd',
         'templates/reports/partials/exam_report_shared.html': 'f6e2bc0a39d78e79e758f3fb3665c6dd60c14a38ea7f28dada80682ca5dec7aa',
         'templates/reports/partials/fmt_editor.html': '05bcedc94e32b0c51e9ad12741af31ff59409bc4c5a5ba6597b8074c8b46232f',
-        'templates/reports/partials/fmt_style.html': '74a57673a8c2e2fe6c559a96d96055e2c954b1165d12ba885665d0fd137ae787',
+        'templates/reports/partials/fmt_style.html': 'eb1f8f221df189324bbe2f472f1edb3275aa93ba57cc31e75feaadb0950b75f8',
         'templates/reports/partials/hdr_fit.html': '048f4dcc6a19ef4e25207f55f15ee984c348f7fd60cb4d62f3af3be365445629',
         'templates/reports/partials/lh_header.html': '1b5ce3d48b1eafc3b3a130430127d64b0d16938a5137a0f2621aa82d8bb32d01',
         'templates/reports/partials/result_styles.html': '92fe93ab55619a7068cd41ca446c1f238adb7b837504f9b4019a55c79a488d62',
@@ -176,7 +177,7 @@ RELEASE = {
         'templates/front_desk/recent_visits.html': 'a00af96010f7461e926c55fb8873f97c4ba6f21d3f6e736a97faf285d13bdbf0',
         'templates/front_desk/results.html': 'e88e363a8b1077b5899b9c077fd6eaabf402400c0dc9b61a5f37d1ba2f2f444c',
         'templates/front_desk/visit_edit.html': '26e329eac2ccf5b34a4842d9e7f38aaf8c96a557da45fe0b252bdfb47ec05533',
-        'templates/front_desk/visit_results_entry.html': '43096d2afcd46340f7d88af8aca6588cb928cccc280cd985392c41769a1857e1',
+        'templates/front_desk/visit_results_entry.html': '40bf60bb61998df3a3484f57e1a869c4d5f71ebfcea899fca45933b14fa477ed',
         'templates/front_desk/visits.html': 'b69de6c7e2ea6834991211a26a99592f1a34bac4766a978ee7836e522aa09b45',
         'templates/designer/generated.html': '3abdf73df69d18a64eb8269f1829741af6ed06b2eed7467649ed83ea21900ac2',
         'templates/designer/layout.html': '7bfc1fb527f689c4d182ff2402030cd3b606703cbe0e83ccc3bb29a2ed13fb6e',

@@ -3687,9 +3687,26 @@ document.addEventListener('DOMContentLoaded', function () {
     return Array.prototype.slice.call(g.querySelectorAll('.rb-box')).filter(function (b) { return b.offsetParent !== null || getComputedStyle(b).display !== 'none'; })
       .reduce(function (a, b) { return a.concat(Array.prototype.slice.call(b.querySelectorAll('tbody tr[data-pid]'))); }, []).filter(function (r) { return r.offsetParent !== null; });
   }
+  var _sorted = false;
+  function sortBoxes() {   /* v360: ترتيب موحد لكل المرضى: CBC ثم Blood Film ثم Blood Film+Retic ثم بقية التقارير بترتيبها الأصلي */
+    if (_sorted) return; _sorted = true;
+    try {
+      var pr = {CBC: 0, BF: 1, BFRETIC: 2}, groups = [];
+      Array.prototype.forEach.call(g.querySelectorAll('.rb-box'), function (b) { var P = b.parentNode, k = groups.filter(function (x) { return x.p === P; })[0]; if (!k) groups.push(k = { p: P, a: [] }); k.a.push(b); });
+      groups.forEach(function (k) {
+        if (k.a.length < 2) return;
+        var idx = k.a.map(function (b, i) { return [b, i]; });
+        idx.sort(function (x, y) { var a = pr[x[0].dataset.code], b = pr[y[0].dataset.code]; a = a === undefined ? 9 : a; b = b === undefined ? 9 : b; return a - b || x[1] - y[1]; });
+        var same = idx.every(function (x, i) { return x[0] === k.a[i]; }); if (same) return;
+        var anchor = k.a[k.a.length - 1].nextSibling;
+        idx.forEach(function (x) { k.p.insertBefore(x[0], anchor); });
+      });
+    } catch (e) {}
+  }
   function apply() {
     if (busy || !g.classList.contains('uni-on')) { return; } busy = true;
     try {
+      sortBoxes();
       var _many = false;   /* v351: لا نحذف ثم نضيف الأصناف كل مرة (كان يسبب حلقة تحديث لا تنتهي تُغلق القوائم المنسدلة) */
       Array.prototype.forEach.call(g.querySelectorAll('tr.uni-hdr'), function (r) { r.remove(); });
       var rows = visRows(), mn = 150, mu = 40, mr = 70, mv = 90;
@@ -3711,11 +3728,14 @@ document.addEventListener('DOMContentLoaded', function () {
          حتى يتجاورون بشاشات 1280–1366 بدون تراكب؛ بغير هذي الحالة تبقى الأرقام القديمة بدون أي تغيير. */
       var _codes = Array.prototype.map.call(g.querySelectorAll('.rb-box'), function (b) { return b.dataset.code; });
       var _pm = _codes.indexOf('CBC') >= 0 && (_codes.indexOf('BF') >= 0 || _codes.indexOf('BFRETIC') >= 0);
-      var _lo = _pm ? [140, 50, 100, 110] : [180, 62, 140, 150];
-      S.setProperty('--c-name', Math.round(Math.min(Math.max(mn, _lo[0]), 340)) + 'px');
-      S.setProperty('--c-unit', Math.round(Math.min(Math.max(mu, _lo[1]), 120)) + 'px');
-      S.setProperty('--c-rng', Math.round(Math.min(Math.max(mr, _lo[2]), 230)) + 'px');
-      S.setProperty('--c-res', Math.round(Math.min(Math.max(mv, _lo[3]), 280)) + 'px');
+      /* v360: عمودين ثابتين لكل المرضى لما يكون عندنا تقريرين أو أكثر: نفس الأحجام المدمجة دائماً، وطول القيمة المكتوبة ما يوسّع العمود */
+      var _multi = vb.length >= 2;
+      var _lo = (_pm || _multi) ? [140, 50, 100, 110] : [180, 62, 140, 150];
+      var _hi = _multi ? [230, 100, 200, 150] : [340, 120, 230, 280];
+      S.setProperty('--c-name', Math.round(Math.min(Math.max(mn, _lo[0]), _hi[0])) + 'px');
+      S.setProperty('--c-unit', Math.round(Math.min(Math.max(mu, _lo[1]), _hi[1])) + 'px');
+      S.setProperty('--c-rng', Math.round(Math.min(Math.max(mr, _lo[2]), _hi[2])) + 'px');
+      S.setProperty('--c-res', Math.round(Math.min(Math.max(mv, _lo[3]), _hi[3])) + 'px');
       var rowW = parseFloat(S.getPropertyValue('--c-name')) + parseFloat(S.getPropertyValue('--c-res')) + parseFloat(S.getPropertyValue('--c-unit')) + parseFloat(S.getPropertyValue('--c-rng')) + 40 + 4 * 14 + 24;
       var avail = g.clientWidth, fit = Math.max(1, Math.floor((avail + 36) / (rowW + 36)));
       var total = rows.length, done = false;
@@ -3727,13 +3747,17 @@ document.addEventListener('DOMContentLoaded', function () {
         var wts = bxs.map(function (b) {
           return Array.prototype.reduce.call(b.querySelectorAll('tbody tr'), function (a, r) { return r.offsetParent === null ? a : a + (r.classList.contains('uni-txt') ? 1.8 : 1); }, 0) + 2;
         });
-        var tot = wts.reduce(function (a, b) { return a + b; }, 0), nc = Math.min(fit, bxs.length), best = null;
+        var tot = wts.reduce(function (a, b) { return a + b; }, 0), nc = Math.min(fit, bxs.length, 2), best = null;   /* v360: عمودين بالأكثر */
         (function part(start, left, cuts, cur) {
           if (left === 1) { var last = wts.slice(start).reduce(function (a, b) { return a + b; }, 0); var mx = Math.max(cur, last); if (!best || mx < best.mx) best = { mx: mx, cuts: cuts.slice() }; return; }
           var acc = 0;
           for (var i = start; i <= bxs.length - left; i++) { acc += wts[i]; cuts.push(i + 1); part(i + 1, left - 1, cuts, Math.max(cur, acc)); cuts.pop(); }
         })(0, nc, [], 0);
-        if (best && Math.max.apply(null, wts) <= tot * 0.75 && best.mx <= tot * 0.8) {
+        if (nc === 2) {   /* v360: لو CBC وBlood Film موجودين: CBC يسار والفلم يبدأ أعلى العمود الثاني دائماً */
+          var _ci = bxs.findIndex(function (b) { return b.dataset.code === 'CBC'; }), _fi = bxs.findIndex(function (b) { return b.dataset.code === 'BF' || b.dataset.code === 'BFRETIC'; });
+          if (_ci >= 0 && _fi > _ci) best = { mx: 0, cuts: [_fi] };
+        }
+        if (best) {   /* v360: كل مرة عمودين (بدون شروط النسبة) */
           g.style.setProperty('--n-cols', nc); if (!g.classList.contains('uni-many')) g.classList.add('uni-many'); _many = true;
           best.cuts.forEach(function (ci) { var bx = bxs[ci]; if (bx) { if (!bx.classList.contains('uni-colbreak')) bx.classList.add('uni-colbreak'); bx.__keep = 1; if (bx.classList.contains('uni-nohd')) bx.classList.remove('uni-nohd'); } });
           done = true;

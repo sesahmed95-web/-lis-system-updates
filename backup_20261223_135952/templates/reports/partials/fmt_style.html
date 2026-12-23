@@ -1,0 +1,126 @@
+{# v109: تنسيق الخط/الحجم/اللون المحفوظ (يُنشأ من lab_fmt.py) — يدخل بكل تقرير مفرد، ويُنسخ مع جسمه عند الدمج.
+   السكربت أدناه يضع data-nm (اسم الباراميتر = أول خلية بالصف) و data-grp (القسم = آخر صف عنوان) على جداول أي تقرير
+   لم يضعها بنفسه (urine/stool/coagulation/fluid/cbc/...)، فيعمل التنسيق لكل باراميتر/مجموعة بكل القوالب. #}
+{% if report_fmt_css is defined %}<style class="lis-fmt-css">{{ report_fmt_css() }}</style>
+<script>
+(function () {
+  var root = document.querySelectorAll('#rptResults'); if (!root.length) return;
+  function clean(t) { return String(t || '').replace(/\s+/g, ' ').replace(/[:：]\s*$/, '').replace(/[^\w .,'()\/+\-%\u0600-\u06FF]/g, '').trim().slice(0, 60); }
+  function slug(t) { return clean(t).toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'sec'; }
+  for (var r = 0; r < root.length; r++) {
+    var tables = root[r].querySelectorAll('table');
+    for (var t = 0; t < tables.length; t++) {
+      var tb = tables[t]; if (tb.__lisTag) continue; tb.__lisTag = 1;
+      var rows = tb.rows, grp = 'main';
+      for (var i = 0; i < rows.length; i++) {
+        var tr = rows[i]; if (tr.closest('table') !== tb) continue;
+        if (tr.hasAttribute('data-grp') || tr.querySelector('td[data-nm]')) { grp = tr.getAttribute('data-grp') || grp; continue; }
+        var cells = tr.cells; if (!cells.length) continue;
+        var first = cells[0], txt = clean(first.textContent);
+        if (first.tagName === 'TH' && cells.length > 1) continue;                    // صف ترويسة أعمدة (Test / Result / Unit)
+        var isHead = (cells.length === 1 || (first.colSpan || 1) >= 2) && txt && (!first.querySelector('input,select,textarea'));
+        if (isHead) { grp = 'h-' + slug(txt); }
+        tr.setAttribute('data-grp', grp);
+        if (txt && !first.hasAttribute('data-nm')) first.setAttribute('data-nm', txt);
+      }
+    }
+  }
+})();
+</script>{% endif %}
+{% if resfmt_payload is defined %}{{ resfmt_payload() }}<script>/* v308 resfmt_apply (مضمّن: التحديث التلقائي لا يرسل static) */
+/* v308: يطبّق تنسيق الحقول المحفوظ لهذي الزيارة على التقرير (شاشة/طباعة). يعدّل style مباشرة، فيطلع بالطباعة وPDF. */
+(function () {
+  var F0 = window.__RESFMT || {}; if (!Object.keys(F0).length) return;
+  var F = {};                                    // نسخ الاسم: كامل / بدون الأقواس / الاختصار الذي بين القوسين (WBC) — ربط اسم لوحة الإدخال باسم التقرير
+  Object.keys(F0).forEach(function (k) {
+    F[k] = F0[k]; var m = k.match(/^(.*?)\s*\(([^)]{1,20})\)\s*$/);
+    if (m) { if (!F[m[1]]) F[m[1]] = F0[k]; if (!F[m[2]]) F[m[2]] = F0[k]; }
+  });
+  function clean(t) { return String(t || '').replace(/\s+/g, ' ').replace(/[✎✏️💬]/g, '').replace(/[:：]\s*$/, '').replace(/[^\w .,'()\/+\-%\u0600-\u06FF]/g, '').trim().slice(0, 60).toLowerCase(); }
+  function norm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g, ''); }   // v309: P.T = PT = p t
+  var FN = {}; Object.keys(F).forEach(function (k) { var n = norm(k); if (n && !FN[n]) FN[n] = F[k]; });
+  function lookup(c) {                            // اسم كامل / بدون أقواس / الاختصار داخل الأقواس / مطابقة بلا نقاط وفواصل
+    if (!c) return null; var e = F[c] || FN[norm(c)]; if (e) return e;
+    var m = c.match(/^(.*?)\s*\(([^)]{1,20})\)\s*$/);
+    if (m) { e = F[m[1]] || FN[norm(m[1])] || F[m[2]] || FN[norm(m[2])]; if (e) return e; }
+    return null;
+  }
+  var FAM = {Arial: 'Arial,sans-serif', 'Times New Roman': "'Times New Roman',serif", Tahoma: 'Tahoma,sans-serif', 'Segoe UI': "'Segoe UI',Tahoma,sans-serif", Calibri: 'Calibri,Arial,sans-serif', Verdana: 'Verdana,sans-serif', Georgia: 'Georgia,serif', 'Courier New': "'Courier New',monospace"};
+  function paint(el, e, key) {
+    if (!el || el.getAttribute('data-rfk')) return false; el.setAttribute('data-rfk', key);
+    var s = el.style;
+    if (e.bold) s.setProperty('font-weight', '700', 'important');
+    if (e.under) s.setProperty('text-decoration', 'underline', 'important');
+    if (e.align) { s.setProperty('text-align', e.align, 'important'); if (getComputedStyle(el).display === 'inline') s.setProperty('display', 'inline-block', 'important'); }
+    if (e.size) s.setProperty('font-size', e.size + 'px', 'important');
+    if (e.color) { s.setProperty('color', e.color, 'important'); s.setProperty('-webkit-text-fill-color', e.color, 'important'); }
+    if (e.lh) s.setProperty('line-height', String(e.lh), 'important');   /* v322: تباعد الأسطر */
+    if (e.ws != null) s.setProperty('word-spacing', e.ws + 'px', 'important');   /* v324: التباعد بين الكلمات */
+    if (e.bg) s.setProperty('background-color', e.bg, 'important');   /* v324: تظليل الحقل */
+    if (e.narrow) { s.setProperty('font-family', "'Arial Narrow',Arial,sans-serif", 'important'); s.setProperty('font-stretch', 'condensed', 'important'); s.setProperty('letter-spacing', '-.3px', 'important'); }
+    else if (e.family) s.setProperty('font-family', FAM[e.family] || e.family, 'important');
+    el.querySelectorAll('b,i,u,span,div,p,li,ul,ol,strong,em,a,font,sup,sub').forEach(function (c) {
+      if (c.classList.contains('rf-mark')) return;
+      if (e.family && !e.narrow) c.style.setProperty('font-family', FAM[e.family] || e.family, 'important');   /* v353: نوع الخط يصل لرقم/نص النتيجة */
+      if (e.bold) c.style.setProperty('font-weight', '700', 'important'); if (e.size) c.style.setProperty('font-size', e.size + 'px', 'important');
+      if (e.lh) c.style.setProperty('line-height', String(e.lh), 'important');
+      if (e.ws != null) c.style.setProperty('word-spacing', e.ws + 'px', 'important');
+      if (e.color) (c.style.setProperty('color', e.color, 'important'), c.style.setProperty('-webkit-text-fill-color', e.color, 'important')); if (e.under) c.style.setProperty('text-decoration', 'underline', 'important');
+      if (e.narrow) { c.style.setProperty('font-family', "'Arial Narrow',Arial,sans-serif", 'important'); c.style.setProperty('font-stretch', 'condensed', 'important'); }
+    });
+    if (e.mark) { var m = document.createElement('span'); m.className = 'rf-mark'; m.textContent = ' ' + e.mark; m.style.cssText = 'font-weight:700;color:#b91c1c'; el.appendChild(m); }
+    return true;
+  }
+  function valueOf(lab) {                       // خلية/عنصر النتيجة المرتبط بعنوان الحقل
+    if (lab.matches('td,th')) { var n = lab.nextElementSibling; return n && n.matches('.field-name,[data-v242k="name"]') ? null : n; }   /* v353: خلية الوحدة لا تنسّق اسم الحقل المجاور */
+    var p = lab.parentElement, n2 = lab.nextElementSibling;
+    if (n2) return n2;
+    return p && p !== document.body ? (p.querySelector('.rich-note,[data-rich],.val,.rs-v') || null) : null;
+  }
+  function rowGap() {   /* v323: التباعد بين الباراميترات (كل التقارير + اللوحة المجتمعة) — مفتاح __rowgap */
+    var g = F0['__rowgap'] && F0['__rowgap'].gap; if (g == null) return;
+    var st = document.getElementById('lis-rowgap-css');
+    if (!st) { st = document.createElement('style'); st.id = 'lis-rowgap-css'; document.head.appendChild(st); }
+    var h = (g / 2) + 'px';
+    st.textContent = '#rptResults table tr > td{padding-top:' + h + ' !important;padding-bottom:' + h + ' !important}' +
+                     '#rptResults .result-row{margin-bottom:' + g + 'px !important}';
+  }
+  function run() {
+    var root = document.querySelectorAll('#rptResults'); if (!root.length) return;
+    rowGap();
+    root.forEach(function (r) {
+      r.querySelectorAll('.result-row[data-param-name]').forEach(function (row) {      // بول/براز/منوي/سوائل: صف div
+        var k = clean(row.getAttribute('data-param-name')), e = F[k], v = row.querySelector('.rval'); if (e && v) paint(v, e, k);
+      });
+      r.querySelectorAll('[data-original-key]').forEach(function (sp) {                  // فلم الدم/ريتك: العنوان داخل <b> والقيمة نص بنفس الخلية
+        var k = clean(sp.getAttribute('data-original-key')), e = F[k], c = sp.closest('td'); if (c && c.matches('.field-name')) c = c.nextElementSibling; if (e && c) paint(c, e, k);
+      });
+      r.querySelectorAll('.lis-esr').forEach(function (b) {                              // ESR بتقرير CBC
+        var k = clean((b.querySelector('span') || {}).textContent), e = F[k] || F.esr, v = b.querySelector('b'); if (e && v) paint(v, e, k);
+      });
+      r.querySelectorAll('.rich-note[data-rich^="lbl-"]').forEach(function (l) {        // نخاع/خزعة: عنوان ثم حقل بنفس الاسم
+        var k = clean(l.getAttribute('data-rich').slice(4)), e = F[k];
+        var want = clean(l.getAttribute('data-rich').slice(4).replace(/_/g, ' ')), v = null;
+        if (e) r.querySelectorAll('.rich-note[data-ot="' + l.getAttribute('data-ot') + '"]').forEach(function (x) { var d = x.getAttribute('data-rich') || ''; if (!v && d.indexOf('lbl-') !== 0 && clean(d.replace(/_/g, ' ')) === want) v = x; });
+        if (v) paint(v, e, k);
+      });
+      r.querySelectorAll('.rich-note[data-rich]').forEach(function (rn) {               // v309: حقول rich (Clinical notes بالنخاع/الخزعة، وصف الفلم...) — المفتاح = اسم الحقل
+        var d = rn.getAttribute('data-rich') || ''; if (d.indexOf('lbl-') === 0) return;
+        var e = F[clean(d)] || lookup(clean(d.replace(/_/g, ' '))); if (e) paint(rn, e, clean(d));
+      });
+      r.querySelectorAll('.it > .l').forEach(function (l) {                              // v309: ريتك (Reticulocyte count: 7 %)
+        var k = clean(l.textContent), e = lookup(k), v = l.parentElement.querySelector('.v'); if (e && v) paint(v, e, k);
+      });
+      r.querySelectorAll('[data-pn],td[data-nm],b[data-v242k="name"],.box-field > b,td,th,label').forEach(function (lab) {
+        var nm = lab.getAttribute && (lab.getAttribute('data-pn') || lab.getAttribute('data-nm')); var key = clean(nm || (lab.children.length > 2 ? '' : lab.textContent));
+        var e = lookup(key); if (!e) return;
+        var v = valueOf(lab); if (!v || v.closest('table') !== lab.closest('table') && lab.closest('table')) return;
+        paint(v, e, key);
+      });
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  window.addEventListener('load', function () { setTimeout(run, 400); });
+})();
+
+</script>{% endif %}

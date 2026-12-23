@@ -1,0 +1,50 @@
+{% extends "reports/base_report.html" %}
+{% from "reports/partials/result_styles.html" import styles, render_results, note_script with context %}
+{% block report_body %}
+<div id="a4fill">
+{# الجدول صار يُرسم عبر القالب المشترك result_styles.html (نفس شكل معاينة المصمم بالضبط) #}
+{{ styles(layout_view) }}
+<style>@media print{html,body{width:auto!important;min-width:0!important;margin:0!important;padding:0!important}.sheet{width:auto!important;max-width:100%!important;margin:0!important;box-sizing:border-box!important}table.page-repeat-table{table-layout:fixed!important;width:100%!important}.lh-h5 .h5-name{white-space:normal!important;max-width:100%;font-size:24px!important}.lh-h5 .h5-mid{box-sizing:border-box;width:100%;min-width:0;padding:0 0 0 125px!important}.lh-h5 .h5-name,.lh-h5 .h5-name *{white-space:normal!important;font-size:21px!important}.lh-h5 .h5-sub{white-space:normal!important;font-size:18px!important}html body div.lh.lh-h5 .h5-top{padding-left:135px!important;box-sizing:border-box!important}html body div.lh.lh-h5 .h5-mid{display:block!important;text-align:center!important;padding:0!important}html body div.lh.lh-h5 .h5-sub{display:block!important}}</style>
+<style>
+  .panel-dept-heading {
+    font-weight: bold; font-size: 1.05em; color: #26529C; text-align: center;
+    text-transform: uppercase; letter-spacing: 0.5px; margin: 16px 0 6px 0;
+  }
+  .panel-dept-heading:first-child { margin-top: 0; }
+</style>
+{% if merged_title %}<div class="report-heading" style="text-align:center;{{ title_css or '' }}">{{ merged_title }}</div>{% endif %}
+{% if show_dept_headings %}
+{% for group in panel_groups %}
+{% if layout_view.style in ('a1', 'a2') %}
+{{ render_results(group.rows, layout_view, group_title=group.department, title_style=(dept_css_map or {}).get(group.department, head_css or '')) }}
+{% else %}
+<div class="panel-dept-heading" style="{{ (dept_css_map or {}).get(group.department, head_css or '') }}">{{ group.department }}</div>
+{{ render_results(group.rows, layout_view) }}
+{% endif %}
+{% else %}
+<p class="muted" style="text-align:center;">لا توجد نتائج مكتملة بعد لأي تحليل ضمن هذي اللوحة.</p>
+{% endfor %}
+{% elif all_rows %}
+{# تقرير شامل بدون عناوين أقسام: كل التحاليل بجدول واحد #}
+{{ render_results(all_rows, layout_view) }}
+{% else %}
+<p class="muted" style="text-align:center;">لا توجد نتائج مكتملة بعد لأي تحليل ضمن هذي اللوحة.</p>
+{% endif %}
+{{ note_script() }}
+</div>
+<style>
+#a4fill .rs-scope table td,#a4fill .rs-scope table td *,#a4fill .rs-scope table th{font-size:14px!important}
+@media print{@page{size:A4;margin:8mm 0 0 0}html body .sheet{padding-top:0!important;padding-bottom:0!important}
+#rptResults{zoom:1!important}
+#a4fill thead{display:table-header-group;break-inside:avoid}#a4fill tr{break-inside:avoid;page-break-inside:avoid}}
+</style>
+<script>
+/* مساحة محجوزة أسفل كل صفحة حتى لا تنزل الصفوف تحت العنوان */
+(function(){var t=document.querySelector('table.page-repeat-table');if(!t||t.tFoot)return;
+var f=t.createTFoot();f.innerHTML='<tr><td><div style="height:18mm"></div></td></tr>';f.className='lis-foot-space';
+var c=[].find.call(document.querySelectorAll('#a4fill *'),function(e){return !e.children.length&&/^(Normal|Reference) Range$/i.test(e.textContent.trim())});
+var r=c&&c.closest('tr');if(r){var tb=r.closest('table');if(!tb.tHead)tb.createTHead().appendChild(r);}})();
+</script>
+<style>#rptResults{zoom:1!important}</style>
+<style>@media screen{.lis-foot-space{display:none}}</style>
+{% endblock %}

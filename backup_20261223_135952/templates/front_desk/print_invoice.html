@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head><!--lis-paper:{{ o.paper }}-->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>فاتورة {{ visit['full_name'] }}</title>
+<style>
+  /* v321: فاتورة — الحجم الافتراضي A5، وكل الخيارات تنحفظ كافتراضي من زر «حفظ كافتراضي». */
+  @page { size: {{ o.paper }} portrait; margin: 6mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "{{ o.font }}", "Segoe UI", Tahoma, Arial, sans-serif; color: #1E293B; background: #E8EDF2; }   /* v322: الخط من خيارات الفاتورة */
+  .inv-page { --fs: {{ {'A4': 14, 'A5': 12.5, 'A6': 10.5}[o.paper] * {'normal': 1, 'compact': 0.88, 'large': 1.14}[o.size] }}px; --brand: {{ o.color }}; --line: #D5DDE6; --mut: #64748B; }
+  .sheet { background: #fff; width: {{ {'A4': '210mm', 'A5': '148mm', 'A6': '105mm'}[o.paper] }}; min-height: {{ {'A4': '297mm', 'A5': '210mm', 'A6': '148mm'}[o.paper] }}; margin: 0 auto; padding: 0; font-size: var(--fs); line-height: 1.55; display: flex; flex-direction: column; }
+  .inv-head { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid var(--brand); padding-bottom: 8px; margin-bottom: 10px; }
+  .inv-head .logo { flex: 0 0 auto; }
+  .inv-head .logo img { max-height: 3.9em; max-width: 7em; display: block; }
+  .inv-head .lab { flex: 1 1 auto; text-align: {{ o.hdr_align }}; }
+  .inv-head .lab-name { font-size: {{ (1.45 * (o.lab_fs|int) / 100)|round(2) }}em; font-weight: 800; color: var(--brand); line-height: 1.3; }
+  .inv-head .lab-contact { font-size: .86em; color: var(--mut); margin-top: 2px; white-space: nowrap; }
+  .inv-head .lab-name { white-space: nowrap; }
+  .inv-head .lab-contact span + span:before { content: "  |  "; color: #B6C2CE; }
+  .inv-head .lab { min-width: 0; }
+  .inv-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .inv-title h1 { margin: 0; font-size: 1.25em; color: var(--brand); }
+  .inv-title .no { font-size: .95em; color: var(--mut); }
+  .pill { display: inline-block; padding: 1px 10px; border-radius: 99px; font-size: .86em; font-weight: 700; border: 1px solid; }
+  .pill.paid { color: #166534; background: #DCFCE7; border-color: #86EFAC; }
+  .pill.part { color: #92400E; background: #FEF3C7; border-color: #FCD34D; }
+  .pill.unpaid { color: #991B1B; background: #FEE2E2; border-color: #FCA5A5; }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; font-size: .95em; }   /* v323: عمودان مثل التقارير */
+  .meta .col > div { display: flex; gap: 6px; padding: 1.5px 0; }
+  .meta b { color: var(--mut); font-weight: 600; flex: 0 0 5.6em; }
+  table.items { width: 100%; border-collapse: collapse; margin-bottom: 10px; direction: ltr; }   /* v325: اسم التحليل يسار ثم المبلغ */
+  table.items th { background: var(--brand); color: #fff; padding: 5px 8px; text-align: left; font-size: .95em; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table.items td { padding: {{ {'compact': '2px 8px', 'normal': '5px 8px', 'relaxed': '9px 8px'}[o.rows] }}; border-bottom: 1px solid var(--line); }
+  {% if o.tbl == 'striped' %}table.items tbody tr:nth-child(even) td { background: #F1F5F9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }{% endif %}
+  {% if o.tbl == 'grid' %}table.items td, table.items th { border: 1px solid var(--line); }{% endif %}
+  .sign { margin-top: 18px; display: flex; justify-content: space-between; font-size: .92em; color: var(--mut); }
+  .sign span { border-top: 1px solid #94A3B8; min-width: 38%; text-align: center; padding-top: 3px; }
+  table.items thead { display: table-header-group; }
+  table.items tr { page-break-inside: avoid; }
+  table.items td.n { width: 2.2em; color: var(--mut); text-align: center; }
+  table.items th.p, table.items td.p { width: 8.5em; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.items td.nm { direction: ltr; text-align: left; unicode-bidi: plaintext; }
+  .free { color: #166534; font-weight: 700; }
+  .totals { width: 62%; margin-left: auto; margin-right: 0;   /* v323: المجاميع على اليمين */ font-size: 1em; page-break-inside: avoid; }
+  .totals .r { display: flex; justify-content: space-between; padding: 4px 2px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .totals .r.disc span:last-child { color: #B45309; font-weight: 700; }
+  .totals .r.net { font-weight: 800; font-size: 1.12em; color: var(--brand); border-bottom: 2px solid var(--brand); }
+  .totals .r.rem { font-weight: 800; font-size: 1.1em; color: #B91C1C; border-bottom: 0; }
+  .note { margin-top: 12px; padding: 6px 9px; border: 1px dashed #B6C2CE; border-radius: 6px; font-size: .9em; color: #334155; white-space: pre-line; }
+  .foot { margin-top: auto; padding-top: 14px; text-align: center; font-size: .84em; color: var(--mut); }
+
+  /* شريط الخيارات — للشاشة فقط، ما يطلع بالطباعة ولا بملف الـPDF */
+  .app { display: flex; gap: 16px; align-items: flex-start; padding: 0 14px 14px; direction: rtl; flex-wrap: wrap; }
+  .topbar { position: sticky; top: 0; z-index: 15; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; padding: 8px 14px; background: #fff; border-bottom: 1px solid #CBD5E1; direction: rtl; font: 600 13px "Segoe UI", Tahoma, Arial, sans-serif; }
+  .topbar button, .topbar a { padding: 7px 13px; border: 0; border-radius: 7px; background: var(--brand); color: #fff; font: inherit; cursor: pointer; text-decoration: none; }
+  .topbar .sec { background: #E2E8F0; color: #1E293B; } .topbar .wa { background: #15803D; } .topbar .x { background: #B91C1C; } .topbar .sp { flex: 1; }
+  .topbar kbd { background: rgba(255,255,255,.25); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  body:not(.showopts) .panel { display: none; }
+  .panel { flex: 0 0 270px; background: #fff; border: 1px solid #CBD5E1; border-radius: 10px; padding: 12px; font-size: 13px; position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; }
+  .panel h3 { margin: 0 0 8px; font-size: 14px; color: var(--brand); }
+  .panel label.row { display: flex; align-items: center; gap: 7px; padding: 3px 0; cursor: pointer; }
+  .panel .fld { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+  .panel select, .panel input[type=text] { padding: 5px 7px; border: 1px solid #CBD5E1; border-radius: 6px; font: inherit; }
+  .panel .btns { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .panel button, .panel a.b { padding: 8px 10px; border: 0; border-radius: 7px; background: var(--brand); color: #fff; font: 600 13px "Segoe UI", Tahoma, Arial, sans-serif; cursor: pointer; text-align: center; text-decoration: none; display: block; }
+  .panel button.sec, .panel a.b.sec { background: #E2E8F0; color: #1E293B; }
+  .panel button.wa { background: #15803D; }
+  .panel hr { border: 0; border-top: 1px solid #E2E8F0; margin: 10px 0; }
+  .panel .hint { color: var(--mut); font-size: 11.5px; line-height: 1.5; }
+  .preview { flex: 1 1 auto; display: flex; justify-content: center; }
+  .preview .sheet { padding: 6mm; box-shadow: 0 2px 14px rgba(15, 40, 70, .22); }
+  #invToast { position: fixed; bottom: 16px; left: 16px; max-width: 360px; background: #0F172A; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 20; }
+  #invToast.err { background: #991B1B; }
+  @media print {
+    body { background: #fff; }
+    .panel, #invToast, .topbar { display: none !important; }
+    .app { display: block; padding: 0; }
+    .preview .sheet { box-shadow: none; padding: 0; width: auto; min-height: 0; }
+  }
+  {% if pdf %}
+  body { background: #fff; }
+  .sheet { width: auto; min-height: {{ {'A4': '283mm', 'A5': '196mm', 'A6': '133mm'}[o.paper] }}; padding: 0; box-shadow: none; }
+  {% endif %}
+</style>
+</head>
+<body>
+{% macro sheet() %}
+<div class="sheet">
+  <div class="inv-head">
+    {% if o.logo == '1' and logo_url %}<div class="logo"><img src="{{ logo_url }}" alt=""></div>{% endif %}
+    <div class="lab">
+      <div class="lab-name">{{ lab_name }}</div>
+      {% set _c = [] %}
+      {% if o.address == '1' and lab_address %}{% set _ = _c.append(lab_address) %}{% endif %}
+      {% if o.phone == '1' and lab_phone %}{% set _ = _c.append('هاتف: ' ~ lab_phone) %}{% endif %}
+      {% if o.email == '1' and lab_email %}{% set _ = _c.append(lab_email) %}{% endif %}
+      {% if _c %}<div class="lab-contact">{% for c in _c %}<span>{{ c }}</span>{% endfor %}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="inv-title">
+    <h1>{{ o.title }}</h1>
+    <div class="no">
+      {% if o.regno == '1' %}رقم: <b><bdi dir="ltr">{{ visit['registration_number'] }}</bdi></b>{% endif %}
+      {% if o.status == '1' and net > 0 %}
+        &nbsp;{% if remaining <= 0 %}<span class="pill paid">مدفوعة</span>{% elif paid > 0 %}<span class="pill part">دفعة جزئية</span>{% else %}<span class="pill unpaid">غير مدفوعة</span>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="meta">
+    <div class="col">
+      <div><b>اسم المريض:</b> <span>{{ visit['full_name'] }}</span></div>
+      {% if o.age == '1' and age_txt %}<div><b>العمر:</b> <span>{{ age_txt }}</span></div>{% endif %}
+      {% if gender_ar %}<div><b>الجنس:</b> <span>{{ gender_ar }}</span></div>{% endif %}
+      {% if o.doctor == '1' and doctor %}<div><b>الطبيب المحيل:</b> <span>{{ doctor['full_name'] }}</span></div>{% endif %}
+      {% if o.sender == '1' and from_lab %}<div><b>المختبر المُرسِل:</b> <span>{{ from_lab }}</span></div>{% endif %}
+    </div>
+    <div class="col">
+      {% if visit['sample_no'] %}<div><b>رقم العينة:</b> <bdi dir="ltr">{{ visit['sample_no'] }}</bdi></div>{% endif %}
+      {% if o.regno == '1' %}<div><b>رقم المريض:</b> <bdi dir="ltr">{{ visit['registration_number'] }}</bdi></div>{% endif %}
+      <div><b>التاريخ:</b> <bdi dir="ltr">{{ created }}</bdi></div>
+      {% if o.patphone == '1' and visit['phone'] %}<div><b>الهاتف:</b> <bdi dir="ltr">{{ visit['phone'] }}</bdi></div>{% endif %}
+    </div>
+  </div>
+
+  <table class="items">
+    <thead><tr>{% if o.num == '1' %}<th class="n">#</th>{% endif %}<th>Test / التحليل</th><th class="p">السعر {% if o.cur %}({{ o.cur }}){% endif %}</th></tr></thead>
+    <tbody>
+      {% for it in items %}
+      <tr>{% if o.num == '1' %}<td class="n">{{ loop.index }}</td>{% endif %}
+        <td class="nm">{{ it.name }}</td>
+        <td class="p">{% if it.waived %}<span class="free">مجاني</span>{% else %}{{ it.price|v321_money }}{% endif %}</td></tr>
+      {% else %}
+      <tr><td colspan="3" style="text-align:center;color:#64748B;">لا توجد تحاليل</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    {% set _extra = (home_fee > 0) or (extra > 0) or (discount > 0 and o.discount == '1') %}
+    {% if _extra %}<div class="r"><span>{{ o.lbl_total }}</span><span><bdi dir="ltr">{{ gross|v321_money }}</bdi></span></div>{% endif %}
+    {% if home_fee > 0 %}<div class="r"><span>أجور الزيارة المنزلية</span><span><bdi dir="ltr">{{ home_fee|v321_money }}</bdi></span></div>{% endif %}
+    {% if extra > 0 %}<div class="r"><span>رسوم إضافية</span><span><bdi dir="ltr">{{ extra|v321_money }}</bdi></span></div>{% endif %}
+    {% if discount > 0 and o.discount == '1' %}<div class="r disc"><span>{{ o.lbl_disc }}</span><span><bdi dir="ltr">- {{ discount|v321_money }}</bdi></span></div>{% endif %}
+    <div class="r net"><span>{% if _extra %}{{ o.lbl_net }}{% else %}الإجمالي{% endif %}</span><span><bdi dir="ltr">{{ net|v321_money }}</bdi> {{ o.cur }}</span></div>
+    {% if o.paid == '1' %}<div class="r"><span>{{ o.lbl_paid }}</span><span><bdi dir="ltr">{{ paid|v321_money }}</bdi></span></div>{% endif %}
+    {% if o.remaining == '1' %}<div class="r rem"><span>{{ o.lbl_rem }}</span><span><bdi dir="ltr">{{ remaining|v321_money }}</bdi> {{ o.cur }}</span></div>{% endif %}
+  </div>
+
+  {% if o.note %}<div class="note">{{ o.note }}</div>{% endif %}
+  {% if o.sign == '1' %}<div class="sign"><span>توقيع المستلم</span><span>ختم المختبر</span></div>{% endif %}
+  {% if o.foot %}<div class="foot">{{ o.foot }}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% if pdf %}
+<div class="inv-page">{{ sheet() }}</div>
+{% else %}
+<div class="app inv-page">
+  <div class="topbar">
+    <button type="button" onclick="window.print()">🖨 طباعة <kbd>Enter</kbd></button>
+    <a class="sec" id="invPdf2" href="#" target="_blank">💾 PDF</a>
+    {% if visit['phone'] %}<button type="button" class="wa" onclick="invSend(0, this)">📱 واتساب</button>
+    <button type="button" class="wa" onclick="invSend(1, this)">📱 مع النتائج</button>{% endif %}
+    <button type="button" class="sec" onclick="invSend(0, this, 1)" title="يحفظ الملف بمجلد الشهر ويفتح المجلد">📂 حفظ PDF وفتح المجلد</button>
+    <button type="button" class="sec" onclick="invSend(1, this, 1)">📂 مع النتائج</button>
+    <button type="button" class="sec" onclick="document.body.classList.toggle('showopts');try{localStorage.invOpts=document.body.classList.contains('showopts')?1:0}catch(e){}">⚙ إعدادات الفاتورة</button>
+    <span class="sp"></span>
+    <a class="sec" href="{{ url_for('dashboard') }}">🔙 رجوع للرئيسية</a>
+    <button type="button" class="x" onclick="invClose()" title="إغلاق (Esc)">✕ إغلاق</button>
+  </div>
+  <div class="panel" id="invPanel">
+    <h3>🧾 خيارات الفاتورة</h3>
+    <div class="fld"><span>حجم الورق</span>
+      <select id="o_paper"><option value="A5" {{ 'selected' if o.paper == 'A5' }}>A5 (الافتراضي)</option><option value="A4" {{ 'selected' if o.paper == 'A4' }}>A4</option><option value="A6" {{ 'selected' if o.paper == 'A6' }}>A6</option></select></div>
+    <div class="fld"><span>حجم الخط</span>
+      <select id="o_size"><option value="compact" {{ 'selected' if o.size == 'compact' }}>صغير</option><option value="normal" {{ 'selected' if o.size == 'normal' }}>عادي</option><option value="large" {{ 'selected' if o.size == 'large' }}>كبير</option></select></div>
+    <div class="fld"><span>اسم المختبر (فارغ = نفس اسم التقارير)</span><input type="text" id="o_lab_name" value="{{ o.lab_name }}" placeholder="{{ lab_name }}"></div>
+    <div class="fld"><span>العملة</span><input type="text" id="o_cur" value="{{ o.cur }}"></div>
+    <hr>
+    <h3>🎨 تنسيق الفاتورة</h3>
+    <div class="fld"><span>نوع الخط</span><select id="o_font">{% for f in ['Segoe UI','Tahoma','Arial','Times New Roman','Calibri','Verdana','Georgia'] %}<option value="{{ f }}" {{ 'selected' if o.font == f }}>{{ f }}</option>{% endfor %}</select></div>
+    <div class="fld"><span>لون الفاتورة (العناوين والجدول)</span><input type="color" id="o_color" value="{{ o.color }}" style="height:30px;padding:0"></div>
+    <div class="fld"><span>حجم اسم المختبر ({{ o.lab_fs }}%)</span><input type="number" id="o_lab_fs" min="70" max="200" step="5" value="{{ o.lab_fs }}"></div>
+    <div class="fld"><span>محاذاة ترويسة المختبر</span><select id="o_hdr_align"><option value="center" {{ 'selected' if o.hdr_align == 'center' }}>وسط</option><option value="right" {{ 'selected' if o.hdr_align == 'right' }}>يمين</option></select></div>
+    <div class="fld"><span>شكل جدول التحاليل</span><select id="o_tbl"><option value="lines" {{ 'selected' if o.tbl == 'lines' }}>خطوط أفقية</option><option value="striped" {{ 'selected' if o.tbl == 'striped' }}>صفوف متبادلة اللون</option><option value="grid" {{ 'selected' if o.tbl == 'grid' }}>شبكة كاملة</option></select></div>
+    <div class="fld"><span>ارتفاع الصفوف</span><select id="o_rows"><option value="compact" {{ 'selected' if o.rows == 'compact' }}>مضغوط</option><option value="normal" {{ 'selected' if o.rows == 'normal' }}>عادي</option><option value="relaxed" {{ 'selected' if o.rows == 'relaxed' }}>مريح</option></select></div>
+    <div class="fld"><span>عنوان الفاتورة (فارغ = بدون عنوان)</span><input type="text" id="o_title" value="{{ o.title }}"></div>
+    <div class="fld"><span>جملة أسفل الفاتورة (فارغ = بدون)</span><input type="text" id="o_foot" value="{{ o.foot }}"></div>
+    <div class="fld"><span>تسمية «مجموع أسعار التحاليل»</span><input type="text" id="o_lbl_total" value="{{ o.lbl_total }}"></div>
+    <div class="fld"><span>تسمية «التخفيض»</span><input type="text" id="o_lbl_disc" value="{{ o.lbl_disc }}"></div>
+    <div class="fld"><span>تسمية «الصافي»</span><input type="text" id="o_lbl_net" value="{{ o.lbl_net }}"></div>
+    <div class="fld"><span>تسمية «المدفوع»</span><input type="text" id="o_lbl_paid" value="{{ o.lbl_paid }}"></div>
+    <div class="fld"><span>تسمية «المتبقي»</span><input type="text" id="o_lbl_rem" value="{{ o.lbl_rem }}"></div>
+    <hr>
+    {% for k, t in [('logo','الشعار'),('address','عنوان المختبر'),('phone','هاتف المختبر'),('email','بريد المختبر'),('regno','رقم الفاتورة/الزيارة'),('status','ختم الحالة (مدفوعة…)'),('age','العمر'),('patphone','هاتف المريض'),('doctor','الطبيب المحيل'),('sender','المختبر المُرسِل'),('num','ترقيم التحاليل'),('name_ar','اسم التحليل بالعربي (إن وُجد)'),('discount','سطر التخفيض'),('paid','المدفوع'),('sign','سطر توقيع المستلم + ختم المختبر'),('remaining','المتبقي')] %}
+    <label class="row"><input type="checkbox" id="o_{{ k }}" {{ 'checked' if o[k] == '1' }}> {{ t }}</label>
+    {% endfor %}
+    <div class="fld"><span>ملاحظة أسفل الفاتورة</span><input type="text" id="o_note" value="{{ o.note }}"></div>
+    <div class="btns">
+      <a class="b sec" id="invPdf" href="#" target="_blank">💾 PDF مستقل</a>
+      <button type="button" class="sec" onclick="invSave()">⭐ حفظ كافتراضي</button>
+      {% if visit['phone'] %}
+      <button type="button" class="wa" onclick="invSend(0, this)">📱 إرسال الفاتورة (واتساب)</button>
+      <button type="button" class="wa" onclick="invSend(1, this)">📱 إرسال الفاتورة + النتائج المكتملة</button>
+      {% else %}<div class="hint">لا يوجد رقم هاتف للمريض، فما يمكن إرسال واتساب.</div>{% endif %}
+    </div>
+    <div class="hint" style="margin-top:8px">التغيير بالخيارات يظهر فوراً بالمعاينة وينطبق على الطباعة والـPDF والإرسال. «حفظ كافتراضي» يثبّته لكل الفواتير.</div>
+  </div>
+  <div class="preview">{{ sheet() }}</div>
+</div>
+<div id="invToast"></div>
+<script>
+  var VID = {{ visit['id'] }};
+  var KEYS = ['paper','size','lab_name','cur','note','font','color','lab_fs','hdr_align','tbl','rows','title','foot','lbl_total','lbl_disc','lbl_net','lbl_paid','lbl_rem'], CHK = {{ ['logo','address','phone','email','regno','age','patphone','doctor','sender','num','name_ar','discount','paid','remaining','status','sign']|tojson }};
+  function vals() {
+    var o = {};
+    KEYS.forEach(function (k) { o[k] = document.getElementById('o_' + k).value; });
+    CHK.forEach(function (k) { o[k] = document.getElementById('o_' + k).checked ? '1' : '0'; });
+    return o;
+  }
+  function qs() { return new URLSearchParams(vals()).toString(); }
+  function reload() { location.replace(location.pathname + '?' + qs()); }
+  document.querySelectorAll('#invPanel select, #invPanel input').forEach(function (e) { e.addEventListener('change', reload); });
+  document.getElementById('invPdf').href = document.getElementById('invPdf2').href = '/front-desk/visits/' + VID + '/print/invoice.pdf?dl=1&' + qs();
+  try { if (localStorage.invOpts === '1') document.body.classList.add('showopts'); } catch (e) {}
+  function invClose() { if (window.opener || history.length <= 1) { window.close(); } else { history.back(); } setTimeout(function () { if (!window.closed) location.href = '{{ url_for('dashboard') }}'; }, 400); }
+  document.addEventListener('keydown', function (e) {
+    var t = (e.target && e.target.tagName) || '', typing = /INPUT|SELECT|TEXTAREA/.test(t);
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); window.print(); }
+    else if (e.key === 'Enter' && !typing && t !== 'BUTTON' && t !== 'A') { e.preventDefault(); window.print(); }
+    else if (e.key === 'Escape' && !typing) { invClose(); }
+  });
+  function toast(m, err) { var t = document.getElementById('invToast'); t.textContent = m; t.className = err ? 'err' : ''; t.style.display = 'block'; clearTimeout(window._it); window._it = setTimeout(function () { t.style.display = 'none'; }, 7000); }
+  function invSave() {
+    fetch('/api/invoice-options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vals()) })
+      .then(function (r) { return r.json(); }).then(function (d) { toast(d.ok ? '✅ انحفظت كافتراضي لكل الفواتير.' : 'تعذّر الحفظ', !d.ok); })
+      .catch(function () { toast('تعذّر الاتصال بالسيرفر.', true); });
+  }
+  function invSend(withRes, btn, manual) {
+    var old = btn.textContent; btn.disabled = true; btn.textContent = '⏳ جاري التجهيز…';
+    fetch('/whatsapp/api/send-invoice/' + VID + '?results=' + withRes + (manual ? '&manual=1' : '') + '&' + qs(), { method: 'POST' })
+      .then(function (r) { return r.json(); }).then(function (d) { toast(d.message, !d.ok); })
+      .catch(function () { toast('تعذّر الاتصال بالسيرفر.', true); })
+      .finally(function () { btn.disabled = false; btn.textContent = old; });
+  }
+</script>
+{% endif %}
+<script>
+(function () {
+  function fit() {
+    document.querySelectorAll('.inv-head .lab').forEach(function (b) {
+      ['.lab-name', '.lab-contact'].forEach(function (q) {
+        var el = b.querySelector(q); if (!el) return; el.style.fontSize = '';
+        var s = parseFloat(getComputedStyle(el).fontSize), n = 0;
+        while (el.scrollWidth > b.clientWidth + 1 && s > 7 && n++ < 60) { s -= 0.5; el.style.fontSize = s + 'px'; }
+      });
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fit); else fit();
+  window.addEventListener('load', fit); window.addEventListener('beforeprint', fit);
+})();
+</script>
+</body>
+</html>
