@@ -3432,12 +3432,21 @@ document.addEventListener('DOMContentLoaded', function () {
   function el(tag, txt, title, fn) { var e = document.createElement(tag); if (txt) e.textContent = txt; if (title) e.title = title; if (fn) { e.type = 'button'; e.onmousedown = function (ev) { ev.preventDefault(); }; e.onclick = fn; } e.style.cssText = 'margin:0 1px;padding:1px 6px;font:13px Tahoma;cursor:pointer'; return e; }
   function entry() { return Object.assign({}, fmt[keyOf(cur)] || {}); }
   function preview(inp, e) {
-    inp.style.fontWeight = e.bold ? '700' : ''; inp.style.textDecoration = e.under ? 'underline' : '';
-    inp.style.textAlign = e.align || ''; inp.style.fontSize = e.size ? e.size + 'px' : ''; inp.style.color = e.color || '';
-    inp.style.fontFamily = e.narrow ? "'Arial Narrow',Arial" : (e.family || '');
-    inp.style.lineHeight = e.lh ? String(e.lh) : '';   /* v322 */
-    inp.style.wordSpacing = e.ws != null ? e.ws + 'px' : '';   /* v324: تباعد الكلمات */
-    if (e.bg) { inp.style.backgroundColor = e.bg; inp.dataset.rfbg = '1'; } else if (inp.dataset.rfbg) { inp.style.backgroundColor = ''; delete inp.dataset.rfbg; }   /* v324: تظليل (لا يمسّ لون الحقول المحسوبة تلقائياً) */
+    /* v353: !important حتى لا يلغي ستايل الصفحة اللون/الخط/التظليل */
+    function css(n, v) { if (v) { inp.style.setProperty(n, v, 'important'); inp.dataset['rf' + n.replace(/-/g, '')] = '1'; } else if (inp.dataset['rf' + n.replace(/-/g, '')]) { inp.style.removeProperty(n); delete inp.dataset['rf' + n.replace(/-/g, '')]; } }
+    css('font-weight', e.bold ? '700' : ''); css('text-decoration', e.under ? 'underline' : '');
+    css('text-align', e.align || ''); css('font-size', e.size ? e.size + 'px' : ''); css('color', e.color || '');
+    css('font-family', e.narrow ? "'Arial Narrow',Arial" : (e.family || ''));
+    css('line-height', e.lh ? String(e.lh) : ''); css('word-spacing', e.ws != null ? e.ws + 'px' : '');
+    css('background-color', e.bg || '');
+  }
+  /* v353: كتابة علامة مكان المؤشر داخل الحقل */
+  function typeAt(ch) {
+    var t = cur; if (!t || t.readOnly || typeof t.selectionStart !== 'number') return;
+    var s = t.selectionStart, e = t.selectionEnd, v = t.value;
+    t.focus(); t.setSelectionRange(s, e);
+    var ok = false; try { ok = document.execCommand('insertText', false, ch); } catch (x) {}
+    if (!ok) { t.value = v.slice(0, s) + ch + v.slice(e); t.setSelectionRange(s + ch.length, s + ch.length); t.dispatchEvent(new Event('input', {bubbles: true})); }
   }
   function save(e) {
     if (busy) return; busy = true; var k = keyOf(cur);
@@ -3553,8 +3562,9 @@ document.addEventListener('DOMContentLoaded', function () {
     var CF = el('button', 'Aa', 'حدّد كلمة أو جملة: أول حرف فقط كابيتال ⇄ سمول. بدون تحديد = الكلمة تحت المؤشر', function () { caseApply('first'); });
     CA.style.fontWeight = '700'; CF.style.fontWeight = '700';
     bar.append(B, N, U, CA, CF, el('button', '⇤', 'يسار', function () { setv('align', 'left'); }), el('button', '≡', 'وسط', function () { setv('align', 'center'); }), el('button', '⇥', 'يمين', function () { setv('align', 'right'); }),
-      el('button', '؟', 'علامة استفهام', function () { var e = entry(); if (e.mark === '?') delete e.mark; else e.mark = '?'; save(e); }),
-      el('button', '!', 'علامة تعجب', function () { var e = entry(); if (e.mark === '!') delete e.mark; else e.mark = '!'; save(e); }));
+      el('button', '؟', 'علامة استفهام', function () { typeAt('?'); }),
+      el('button', '!', 'علامة تعجب', function () { typeAt('!'); }));
+    ['-', '_', '(', ')', '[', ']', '{', '}'].forEach(function (ch) { bar.append(el('button', ch, 'اكتب ' + ch + ' مكان المؤشر', function () { typeAt(ch); })); });
     var sz = document.createElement('input'); sz.type = 'number'; sz.min = 8; sz.max = 40; sz.title = 'حجم الخط'; sz.style.cssText = 'margin:0 2px;box-sizing:border-box'; [['width','64px'],['min-width','64px'],['max-width','64px'],['height','26px'],['min-height','26px'],['padding','0 4px']].forEach(function (q) { sz.style.setProperty(q[0], q[1], 'important'); }); sz.onchange = function () { setv('size', sz.value ? +sz.value : ''); }; sz.id = 'rfSize';
     var ff = document.createElement('select'); ff.title = 'نوع الخط'; ff.id = 'rfFam'; [['width','150px'],['min-width','150px'],['max-width','150px'],['height','26px'],['min-height','26px'],['padding','0 6px'],['font-size','13px']].forEach(function (q) { ff.style.setProperty(q[0], q[1], 'important'); }); FONTS.forEach(function (f) { ff.add(new Option(f || 'الخط', f)); }); ff.onchange = function () { setv('family', ff.value); };
     var co = document.createElement('input'); co.type = 'color'; co.title = 'لون الخط'; co.id = 'rfCol'; co.style.cssText = 'padding:0;vertical-align:middle'; [['width','28px'],['min-width','28px'],['max-width','28px'],['height','22px'],['min-height','22px']].forEach(function (q) { co.style.setProperty(q[0], q[1], 'important'); }); co.onchange = function () { setv('color', co.value); };

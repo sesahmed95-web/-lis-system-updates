@@ -3,7 +3,7 @@
 import sys, os, re, json, time, shutil, hashlib, tempfile, threading, subprocess
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 from werkzeug.http import parse_options_header
 from flask import current_app, Blueprint, request, session, redirect, send_file, render_template_string
 import database as d
@@ -224,7 +224,11 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 <label>الاسم<input name="name" list="names" value="{{name}}" required></label><datalist id="names">{% for n in names %}<option value="{{n}}">{% endfor %}</datalist>
 <label>من (اختياري)<input type="date" name="from"></label><label>إلى<input type="date" name="to"></label><span class="q" style="margin:0"><a href="#" onclick="return rng('nf',0)">الشهر المنتهي</a><a href="#" onclick="return rng('nf',3)">آخر 3 أشهر منتهية</a><a href="#" onclick="return rng('nf',12)">آخر سنة</a></span>
 <label class="ck"><input type="checkbox" name="sd" value="1" {{'checked' if sd}}> عمود اليوم</label><label class="ck"><input type="checkbox" name="sa" value="1" {{'checked' if sa}}> عمود العمر</label><button>عرض الكشف</button></form></section>
-<section id="exp"><form method="post" action="/accounts/expense"><label>التاريخ<input type="date" name="day" value="{{today}}" required></label><label>النوع<input name="kind_x" list="xk" required></label><datalist id="xk">{% for x in xkinds %}<option value="{{x}}">{% endfor %}</datalist><label>المبلغ<input type="number" name="amount" required></label><label>البيان<input name="note"></label><button>إضافة صرفية</button></form></section>
+<section id="exp"><form method="post" action="/accounts/expense"><label>التاريخ<input type="date" name="day" value="{{today}}" required></label><label>النوع<input name="kind_x" list="xk" required></label><datalist id="xk">{% for x in xkinds %}<option value="{{x}}">{% endfor %}</datalist><label>المبلغ<input type="number" name="amount" required></label><label>البيان<input name="note"></label><button>إضافة صرفية</button></form>
+<form><label>صرفيات شهر<input type="month" value="{{xm}}" onchange="location.href='/accounts?p='+this.value+'#exp';"></label></form>
+<table class="xt"><thead><tr><th>التاريخ</th><th>النوع</th><th>المبلغ</th><th>البيان</th><th></th></tr></thead><tbody>
+{% for g in xlist %}<tr><form method="post" action="/accounts/expense-edit"><input type="hidden" name="id" value="{{g.id}}"><td><input type="date" name="day" value="{{g.day}}" required></td><td><input name="kind_x" list="xk" value="{{g.kind or ''}}"></td><td><input type="number" step="any" name="amount" value="{{'%g' % g.amount}}" required></td><td><input name="note" value="{{g.note or ''}}"></td><td style="white-space:nowrap"><button class="ok">حفظ</button> <button class="alt" name="delete" value="1" onclick="return confirm('مسح هذه الصرفية؟')">مسح</button></td></form></tr>
+{% else %}<tr><td colspan="5">ماكو صرفيات بهذا الشهر.</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="2">المجموع</td><td>{{money(xlist|sum(attribute='amount'))}}</td><td colspan="2"></td></tr></tfoot></table></section>
 <section id="leave"><form method="post" action="/accounts/leave"><input type="hidden" name="month" value="{{p[:7]}}"><label>الطبيب الفاحص<input name="doctor" list="examiners" required></label><datalist id="examiners">{% for n in doctors %}<option value="{{n}}">{% endfor %}</datalist><label>أجور الإجازة لشهر {{p[:7]}}<input type="number" name="amount" required></label><button>حفظ وتجهيز ملف الطبيب</button></form></section>
 <section id="pay">{% if p|length!=7 %}اختار شهر من «الحسابات» حتى يطلع التسديد.{% else %}<table><tr><th>الجهة</th><th>الاسم</th><th>المستحق</th><th>المسدَّد</th><th>الباقي</th><th>التاريخ</th><th></th></tr>
 {% for x in pays %}<tr><td>{{'طبيب فاحص' if x.kind=='exam' else 'مختبر'}}</td><td>{{x.name}}</td><td>{{money(x.due)}}</td><td>{{money(x.paid)}}</td><td>{{money(x.due-x.paid)}}</td><td>{{x.on}}</td>
@@ -237,19 +241,19 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 </div>
 {% if changed %}<div class="warn">⚠ تغيّرت حسابات هذه الفترة بعد حفظ ملفها.
 {% for m,n in [('replace','استبدال الملف'),('copy','حفظ كنسخة جديدة'),('keep','إبقاء القديم')] %}<form method="post" action="/accounts/changed" style="display:inline"><input type="hidden" name="p" value="{{p}}"><input type="hidden" name="mode" value="{{m}}"><button>{{n}}</button></form>{% endfor %}</div>{% endif %}{% endif %}
-{% if ui %}<div class="act"><button class="wa" onclick="share()">إرسال بالواتساب</button><button onclick="pdf('view=1')">طباعة PDF</button></div>{% endif %}<h2{% if ui %} class="e" data-k="{{tkey}}"{% endif %}>{{full_title}}</h2>
+{% if ui %}<div class="act"><button class="wa" onclick="share()">إرسال بالواتساب</button><button onclick="pdf('view=1')">طباعة PDF</button><button class="alt" onclick="xl()">Excel</button>{% if p|length!=10 %}<button class="alt" onclick="allPdf()">تقرير الأطباء المجمع</button><button class="alt" onclick="allFiles()">ملف PDF لكل طبيب</button>{% endif %}<select onchange="if(this.value)go('exam',this.value)"><option value="">كشف طبيب فاحص…</option>{% for n in exlist %}<option value="{{n}}">{{n}}</option>{% endfor %}</select></div>{% endif %}<h2{% if ui %} class="e" data-k="{{tkey}}"{% endif %}>{{full_title}}</h2>
 {% if stamp %}<div class="paid">{{stamp}}</div>{% endif %}
 {% if kind %}
 <table class="paged"><thead><tr><th>ت</th><th>التاريخ</th>{% if sd %}<th>اليوم</th>{% endif %}<th>اسم المريض</th>{% if sa %}<th>العمر</th>{% endif %}<th>التحاليل</th><th>المبلغ</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{loop.index}}</td><td class="w">{{r[0]}}</td>{% if sd %}<td>{{wd(r[0])}}</td>{% endif %}<td class="w e" data-k="{{r[5]}}|name">{{r[1]}}</td>{% if sa %}<td class="w e" data-k="{{r[5]}}|age">{{r[2]}}</td>{% endif %}<td dir="ltr" {% if kind=='ref' %}class="e" data-k="{{r[5]}}|tests"{% endif %} data-s="n" data-v="{{r[6]}}">{{r[3]}}</td><td class="e" data-k="{{r[7]}}" data-s="paid" data-v="{{r[4]}}">{{money(r[4])}}</td></tr>{% endfor %}
+{% for r in rows %}<tr><td>{{loop.index}}</td><td class="w">{{r[0]}}</td>{% if sd %}<td>{{wd(r[0])}}</td>{% endif %}<td class="w e" data-k="{{r[5]}}|name">{{r[1]}}</td>{% if sa %}<td class="w e" data-k="{{r[5]}}|age">{{r[2]}}</td>{% endif %}<td dir="ltr" {% if kind=='ref' %}class="e" data-k="{{r[5]}}|tests"{% endif %} data-s="n" data-v="{{r[6]}}">{{r[3]}}</td><td data-s="paid" data-v="{{r[4]}}">{{money(r[4])}}</td></tr>{% endfor %}
 </tbody><tfoot><tr><td colspan="{{3 + sd + sa}}">المجموع الكلي للقائمة</td><td data-s="n">{{rows|sum(attribute=6)}} فحص</td><td data-s="paid">{{money(total)}}</td></tr></tfoot></table><div style="break-inside:avoid"><h3>عدد كل فحص</h3><table><thead><tr><th>ت</th><th>الفحص</th><th>العدد</th><th>المبلغ</th></tr></thead><tbody>{% for n,k,a in ncount %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="2">المجموع</td><td>{{ncount|sum(attribute=1)}}</td><td>{{money(ncount|sum(attribute=2))}}</td></tr></tfoot></table></div><table class="sum"><tr><td>عدد المرضى</td><td>{{rows|map(attribute=5)|unique|list|length}}</td></tr>
 {% if kind=='exam' %}<tr><td>أجور التحاليل</td><td>{{money(total)}}</td></tr><tr><td>أجور الإجازة</td><td>{{money(leave)}}</td></tr>{% endif %}
 <tr class="net"><td>المجموع</td><td>{{money(total+leave)}}</td></tr></table>
 {% else %}
 {% if ui or p|length==10 %}{% for day,vs,gs,t in days if vs or gs %}<h3>{{day}} — {{wd(day)}} ({{vs|length}} مريض)</h3>
 <table class="paged"><thead><tr><th>ت</th><th>Patient Name</th><th>الجنس</th><th>العمر</th><th>المرسل</th><th>Tests</th><th>الوارد</th><th>مرسلة لمختبرات + السعر</th><th>الفاحص + أجره</th><th>الصرفيات</th><th>الملاحظات</th></tr></thead><tbody>
-{% for v in vs %}<tr><td>{{loop.index}}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td class="e" data-k="{{v.id}}|paid" data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
-<td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{al(l,n)}} — {{l}} (<span class="e" data-k="{{v.id}}|sent|{{l}}|{{n}}">{{money(c)}}</span>)<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} (<span class="e" data-k="{{v.id}}|fee|{{doc}}|{{n}}">{{money(x)}}</span>)<br>{% endfor %}</td><td class="e" data-k="{{v.id}}|exp" data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
+{% for v in vs %}<tr><td>{{loop.index}}{% if ui %}<button type="button" class="vx" data-v="{{v.id}}" onclick="vd({{v.id}})" title="تعديل الطبيب الفاحص / المختبر">✎</button>{% endif %}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
+<td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{al(l,n)}} — {{l}} ({{money(c)}})<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} ({{money(x)}})<br>{% endfor %}</td><td data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
 {% for g in gs %}<div>صرفية — <b>{{g.kind}}</b> <span class="e" data-k="x|{{g.id}}|note">{{g.note}}</span>: <span class="e" data-k="x|{{g.id}}|amount">{{money(g.amount)}}</span></div>{% endfor %}
 <table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% if t.ex %}<tr><td>أجور الطبيب الفاحص</td><td>{{money(t.ex.values()|sum)}}</td></tr>{% endif %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
 {% else %}<p>لا توجد بيانات.</p>{% endfor %}{% endif %}
@@ -281,7 +285,7 @@ document.querySelectorAll('table.sum tr').forEach(r=>{if(HIDE.includes('row|'+r.
 <script>
 const money=x=>Math.round(x).toLocaleString('en-US');
 {% if ui %}
-function tab(t){document.querySelectorAll('section,nav a').forEach(e=>e.classList.toggle('on',(e.id||e.dataset.t)===t));try{localStorage.accTab=t}catch(e){}}
+function tab(t){document.body.classList.toggle('tab-exp',t==='exp');document.querySelectorAll('section,nav a').forEach(e=>e.classList.toggle('on',(e.id||e.dataset.t)===t));try{localStorage.accTab=t}catch(e){}}
 let st;try{st=localStorage.accTab}catch(e){}
 tab(location.hash.slice(1)||{% if kind %}"name"{% else %}st||"view"{% endif %});
 function url(x){return '/accounts/pdf?p={{p}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}&il='+(document.getElementById('il').checked?1:0)+'&o='+document.getElementById('o').value+'&'+x}
@@ -517,6 +521,10 @@ def build(p, kind="", name="", ui=False):
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
     c["hide"] = [k[5:] for k, v in eov.items() if k.startswith("hide|") and v]
     c["tkey"] = f"title|{p}|{kind}|{name}"
+    import acc_plus
+    xm = p[:7]
+    c.update(xm=xm, xlist=[dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE substr(day,1,7)=? ORDER BY day DESC, id DESC", (xm,))],
+             exlist=sorted({f[0] for v in visits for f in v["fees"]} | set(leaves)))
     sp = shown(db, p)
     auto = default_title(p if len(p) == 7 else sp, kind, name, c["title"])
     if len(p) == 7 and sp != p and not kind:
@@ -525,6 +533,8 @@ def build(p, kind="", name="", ui=False):
     if kind:
         auto = auto.replace(p.replace("_", " إلى "), sp.replace("_", " إلى "))
     c["shown"] = sp if len(p) != 7 else p
+    if kind == "exam":
+        auto = acc_plus.doctor_title(db, p if len(p) == 7 else sp, name, c.get("leave"))
     c["full_title"] = eov.get(c["tkey"]) or auto
     sig = hashlib.sha1(apply_th(render_template_string(PAGE, **{**c, "ui": False, "today": ""}), eov, False).encode()).hexdigest()
     c.update(folder=str(folder(db)), changed=False, fname=target(db, p, kind, name).name,
@@ -534,7 +544,10 @@ def build(p, kind="", name="", ui=False):
         f = target(db, p)
         c["changed"] = f.exists() and state(db).get(f.name, sig) != sig
     db.commit()
-    return apply_th(render_template_string(PAGE, **c), eov, ui), sig
+    out = apply_th(render_template_string(PAGE, **c), eov, ui)
+    if ui:
+        out += acc_plus.UI + acc_plus.JS.replace("{{P}}", p).replace("{{K}}", kind).replace("{{N}}", quote(name))
+    return out, sig
 
 def folder(db):
     return Path(d.get_setting(db, "accounts_folder", "") or Path.home() / "Documents" / "ملفات الحسابات")
@@ -653,6 +666,8 @@ def act(action):
     elif action == "edit":
         for k, val in (request.get_json(silent=True) or {}).items():
             parts = k.split("|")
+            if len(parts) > 1 and (parts[-1] in ("paid", "exp") or parts[1] in ("sent", "fee")) and parts[0] != "x":
+                continue  # v353: مبالغ المريض مقفلة — تتعدل من بيانات الزيارة فقط
             num = parts[-1] in ("paid", "exp", "amount") or parts[1] in ("sent", "fee")
             if num and val:
                 val = val.replace(",", "")
@@ -699,6 +714,7 @@ def act(action):
 FRAME = """{% extends "base.html" %}{% block content %}<iframe id="accf" src="/accounts" title="الحسابات" style="width:100%;height:calc(100vh - 110px);border:0;display:block;background:#fff"></iframe>{% endblock %}"""
 
 def register_accounts(app):
+    import acc_plus  # v353
     app.register_blueprint(bp)
     app.after_request(pdf_in_program)
     old = app.view_functions.get("accounts_hub")

@@ -4935,3 +4935,4 @@
 [2026-12-17T15:16:56] SLOW 5.0s POST /api/tests/28/move? (v93_api_test_move)
 [2026-12-17T15:17:07] SLOW 5.0s POST /api/tests/28/move? (v93_api_test_move)
 [2026-12-17T15:17:12] SLOW 5.0s POST /api/tests/28/move? (v93_api_test_move)
+[2026-12-23T12:31:37] SLOW 2.0s GET /front-desk/new-visit? (new_visit)
