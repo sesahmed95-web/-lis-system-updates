@@ -7,7 +7,7 @@
 .compact table th{font-size:14px;text-shadow:none;padding:6px 8px}.compact table td{padding:3px 8px}.compact input,.compact select{padding:4px 8px!important;min-height:0!important;height:32px}
 </style>
 <div class="rtabs" dir="rtl">
-  <button type="button" data-tab="bm">🦴 الفلم ونخاع العظم</button>
+  <button type="button" data-tab="bm">🦴 Blood Film / BMA / BMB</button>
   <button type="button" data-tab="labs">🧪 أسعار المختبرات</button>
   <button type="button" data-tab="cmp">⚖ مقارنة المختبرات</button>
   <button type="button" data-tab="import">📥 استيراد Word / PDF</button>
@@ -49,7 +49,7 @@
     <table><thead><tr><th>التحليل</th><th>المختصر</th><th>القسم</th><th>السعر</th><th></th></tr></thead><tbody>
     {% for test in tests %}<tr{% if not test['price'] %} data-zero="1" style="background:#fef3c7"{% endif %}>
       <td><input name="name_{{ test['id'] }}" value="{{ test['name'] }}" dir="auto" style="width:100%"></td>
-      <td dir="ltr">{% if test['code'] in locked_codes() %}<span class="tcode" title="يستعمله البرنامج داخلياً">{{ test['code'] }} 🔒</span>{% else %}<input class="tcode" name="code_{{ test['id'] }}" value="{{ test['code'] }}" style="width:170px">{% endif %}</td>
+      <td dir="ltr">{% if test['code'] in locked_codes() %}<span class="tcode" title="الرمز يستعمله البرنامج داخلياً فلا يتغيّر — لكن اختصار العرض بالتقارير والحسابات تكتبه بالخانة">{{ test['code'] }} 🔒</span> <input name="short_{{ test['id'] }}" value="{{ test['short_name'] or '' }}" placeholder="اختصار العرض" title="هذا الاختصار يظهر بالتقارير والحسابات بدل الرمز" style="width:110px">{% else %}<input class="tcode" name="code_{{ test['id'] }}" value="{{ test['code'] }}" style="width:170px">{% endif %}</td>
       <td><input name="dep_{{ test['id'] }}" value="{{ test['department'] or '' }}" style="width:150px"></td>
       <td><input type="number" min="0" step="any" name="price_{{ test['id'] }}" value="{{ test['price'] or '' }}" dir="ltr" style="width:110px"></td>
       <td><button class="btn small danger" type="submit" formnovalidate formaction="{{ url_for('delete_rate_test', test_id=test['id']) }}"

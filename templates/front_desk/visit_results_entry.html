@@ -1,34 +1,35 @@
 {% extends "base.html" %}
 {% block page_title %}{{ t('enter_results') }} — {{ visit['patient_name'] }}{% endblock %}
 {% block content %}
+<style>
+.rb-cardmore{position:relative;display:inline-block}.rb-cardmore>summary{list-style:none;cursor:pointer}.rb-cardmore>summary::-webkit-details-marker{display:none}
+.rb-cm{position:absolute;inset-inline-end:0;top:100%;margin-top:4px;z-index:30;background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius,10px);box-shadow:var(--shadow,0 2px 8px #0002);padding:8px;display:flex;flex-direction:column;gap:6px;min-width:220px}
+.rb-cm .btn{text-align:start;width:100%}.rb-cm .lis-rt-wrap{display:flex;align-items:center;gap:4px}
+</style>
+<script>document.addEventListener('click',function(e){document.querySelectorAll('.rb-cardmore[open]').forEach(function(d){if(!d.contains(e.target))d.removeAttribute('open')})});</script>
 <div class="card rb-headcard" style="margin-bottom:8px;">
   <h3>{{ visit['patient_name'] }} <span class="muted mono">#{{ visit['registration_number'] }}</span></h3>
   <p class="muted rb-sub">{{ visit['gender'] }} · {{ visit['age'] }} {{ visit['age_unit'] }} · {{ visit['created_at'] }}</p>
   <a class="btn small secondary" href="{{ url_for('results_list') }}">{{ t('back') }}</a>
-  <button type="button" class="btn small danger" data-n="{{ visit['patient_name']|e }} #{{ visit['registration_number'] }}"
-     onclick="lisDelete('visit', {{ visit['id'] }}, this.dataset.n, function(){ location.href='{{ url_for('results_list') }}'; })">🗑 حذف المريض/الزيارة</button>
-  <button type="button" class="btn small secondary"
-     onclick="lisRs.open()"
-     title="اختيار أسلوب جدول النتائج للتقارير (يسري على كل المرضى)">🎨 أسلوب التقارير</button>
-  <button type="button" class="btn small secondary" style="border-color:#1d4ed8;color:#1d4ed8;"
-     onclick="lisOpenInApp('/front-desk/import-image', 'مريض جديد من صورة نتيجة')"
-     title="مريض ما عنده بيانات بالـLIS: ارفع صورة نتيجته (مطبوعة بالوورد مثلاً) فتُقرأ بياناته ونتائجه ويُنشأ له زيارة وتحليل ويظهر بسجل المرضى">📷 مريض جديد من صورة نتيجة</button>
-  <button type="button" class="btn small secondary" 
-  <button type="button" class="btn small secondary print-link" id="printAllLink"
+        <button type="button" class="btn small secondary print-link" id="printAllLink"
      onclick="lisTopPrintBtn('{{ url_for('print_visit_full_report', visit_id=visit['id']) }}?autoprint=1', 'طباعة النتائج المكتملة')"
      title="كل التحاليل المكتملة بصفحة وحدة وبنافذة طباعة وحدة (نفس تصميم كل تقرير)">🖨 طباعة النتائج المكتملة</button>
   <button type="button" class="btn small secondary"
      onclick="lisTopPrintBtn('{{ url_for('print_combined_panel', visit_id=visit['id']) }}', 'اللوحة المجمّعة')"
      title="يجمع تحاليل الكيمياء/الفايروسات/الهرمونات/الفيتامينات وأي قسم آخر بورقة A4 وحدة، مرتّبة حسب القسم">🧾 طباعة اللوحة المجمّعة</button>
-  <button type="button" class="btn small secondary"
-     onclick="lisTopPrintBtn('{{ url_for('print_combined_panel', visit_id=visit['id']) }}?headings=0', 'التقرير الشامل')"
-     title="كل تحاليل الكيمياء والهرمونات والفيتامينات والفايروسات والدلائل الورمية والتخثر بتقرير واحد بدون عناوين أقسام (ما عدا CBC وBlood film وRetic وBMA وBMP وFluid وHb.H وElectrophoresis)">📄 التقرير الشامل (بدون أقسام)</button>
-  {% if balance and balance['remaining'] > 0 %}
+    {% if balance and balance['remaining'] > 0 %}
   <button type="button" class="btn small" id="lisBalanceBtn" style="background:#B45309;border-color:#B45309;color:#fff;"
      onclick="lisPayRemaining()"
      title="يفتح نافذة تسديد المتبقي (ومنها تقدر تطبع ورقة المتبقي). بعد التسديد الكامل يختفي الزر">💵 المتبقي (<span id="lisBalanceAmt">{{ '{:,.0f}'.format(balance['remaining']) }}</span>) — تسديد</button>
   {% endif %}
-  <details class="rb-more"><summary>⋯ خيارات إضافية (باركود، واتساب، السابقة…)</summary>
+  <details class="rb-more"><summary>⋯ المزيد (أسلوب التقارير، باركود، واتساب، حذف…)</summary>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;"><button type="button" class="btn small secondary"
+     onclick="lisRs.open()"
+     title="اختيار أسلوب جدول النتائج للتقارير (يسري على كل المرضى)">🎨 أسلوب التقارير</button><button type="button" class="btn small secondary"
+     onclick="lisTopPrintBtn('{{ url_for('print_combined_panel', visit_id=visit['id']) }}?headings=0', 'التقرير الشامل')"
+     title="كل تحاليل الكيمياء والهرمونات والفيتامينات والفايروسات والدلائل الورمية والتخثر بتقرير واحد بدون عناوين أقسام (ما عدا CBC وBlood film وRetic وBMA وBMP وFluid وHb.H وElectrophoresis)">📄 التقرير الشامل (بدون أقسام)</button><button type="button" class="btn small secondary" style="border-color:#1d4ed8;color:#1d4ed8;"
+     onclick="lisOpenInApp('/front-desk/import-image', 'مريض جديد من صورة نتيجة')"
+     title="مريض ما عنده بيانات بالـLIS: ارفع صورة نتيجته (مطبوعة بالوورد مثلاً) فتُقرأ بياناته ونتائجه ويُنشأ له زيارة وتحليل ويظهر بسجل المرضى">📷 مريض جديد من صورة نتيجة</button></div>
   <span style="display:inline-flex; align-items:center; gap:3px; margin-inline-end:4px;">
     <a class="btn small secondary" target="_blank" id="lisTubeLink" href="{{ url_for('print_sample_barcodes', visit_id=visit['id']) }}?autoprint=1"
        title="طباعة باركود الأنابيب — يطلع معها باركود ورقة الطلب تلقائيًا إلا إذا ألغيت الخيار الصغير بجانبه">🧪 باركود الأنابيب</a>
@@ -76,6 +77,8 @@
     <input type="checkbox" id="showPrevToggle" checked onchange="lisApplyShowPrev()">
     إظهار النتيجة السابقة بالتقارير المطبوعة (لتحاليل الكيمياء/التخثر)
   </label>
+  <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border,#e2e8f0);"><button type="button" class="btn small danger" data-n="{{ visit['patient_name']|e }} #{{ visit['registration_number'] }}"
+     onclick="lisDelete('visit', {{ visit['id'] }}, this.dataset.n, function(){ location.href='{{ url_for('results_list') }}'; })">🗑 حذف المريض/الزيارة</button></div>
   </details>
 </div>
 
@@ -971,13 +974,13 @@
     <span style="font-size:13px; color:#92400E; background:#FEF3C7; border-radius:6px; padding:3px 8px;">معروض التحليل المختار فقط{% if only_hidden %} ({{ only_hidden }} تحليل آخر بالزيارة مخفي){% endif %}</span>
     <a href="{{ url_for('visit_results_entry', visit_id=visit['id']) }}" style="font-size:13px;">عرض كل تحاليل الزيارة</a>
     {% endif %}
-    <a href="{{ url_for('quick_entry') }}" class="btn small secondary" style="margin-inline-start:auto;">⚡ الإدخال السريع</a>
+    <span style="margin-inline-start:auto;display:inline-flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="btn small secondary" id="uniBtn">☰ عرض بالأقسام</button>
+      <button type="button" class="btn small secondary" id="rbCompactBtn" onclick="lisToggleCompact()"
+              title="عرض مضغوط: مسافات أقل وبارامترات التقارير الطويلة بعمودين حتى ما تحتاج تنزل كثير">↕ عرض مضغوط</button>
+      <a href="{{ url_for('quick_entry') }}" class="btn small secondary">⚡ الإدخال السريع</a>
+    </span>
   </div>
-  <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
-    <button type="button" class="btn small secondary" id="rbCompactBtn" onclick="lisToggleCompact()"
-            title="عرض مضغوط: مسافات أقل وبارامترات التقارير الطويلة بعمودين حتى ما تحتاج تنزل كثير">↕ عرض مضغوط</button>
-  </div>
-  <div style="margin-bottom:6px;"><button type="button" class="btn small secondary" id="uniBtn">☰ عرض بالأقسام</button></div>
   <div class="rb-grid uni-on" id="rbGrid">
     {% for box in boxes %}
     {% set ot = box.ot %}
@@ -988,11 +991,13 @@
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <button type="submit" class="btn small" title="حفظ كل نتائج هذه الصفحة (كل التحاليل الظاهرة، مو هذا التحليل بس)">💾 {{ t('save') }}</button>
           <button type="button" class="btn small secondary" onclick="lisPrintOne({{ ot['id'] }})" title="طباعة تقرير هذا التحليل (يحفظ النتيجة تلقائياً + نسخة PDF بالأرشيف). تعديل نتيجة مكتملة يحتاج مسؤول/مشرف، أما الطباعة بدون تعديل فمتاحة للجميع">🖨️</button>
+          <details class="rb-cardmore"><summary class="btn small secondary" title="تصميم، اسم/مختصر، حقل، حذف باراميتر، عنوان التقرير">⋯</summary><div class="rb-cm">
           <button type="button" class="btn small secondary" onclick="window.open('{{ url_for('print_report', order_test_id=ot['id']) }}', '_blank')" title="يفتح معاينة تقرير هذا التحليل — فيها شريط «✏️ تعديل التصميم» لتغيير الأسلوب وحجم الباراميترات وعناوين التقرير">🎨 تصميم</button>
           {% if ot['status'] != 'Verified' %}<button type="button" class="btn small secondary" onclick="lisRenameTestOpen({{ ot['id'] }})" title="تعديل اسم التحليل أو كتابة مختصره (بين قوسين) — يسري على كل المرضى الحاليين والقادمين">✏️ اسم/مختصر</button>{% endif %}
           {% if ot['status'] != 'Verified' %}<button type="button" class="btn small secondary" onclick="lisAddParamOpen({{ ot['id'] }})" title="إضافة حقل جديد لهذا التقرير بمكان تختاره مع نسبه الطبيعية">➕ حقل</button>{% endif %}
           {% if ot['status'] != 'Verified' %}<button type="button" class="btn small secondary" onclick="lisDelParamOpen({{ ot['id'] }})" data-hidden='{{ box.hidden_params|tojson }}' id="lisDelBtn_{{ ot['id'] }}" title="حذف باراميتر (أو أكثر) من تقرير هذا المريض — تختاره من قائمة">🗑 حذف باراميتر{% if box.hidden_params %} ({{ box.hidden_params|length }}){% endif %}</button>{% endif %}
           <span class="lis-rt-wrap" title="عنوان هذا التقرير عند الطباعة (فاضي = العنوان الافتراضي). يُحفظ تلقائيًا ويخص هذا المريض فقط">🏷 <input type="text" class="lis-rt" maxlength="200" data-ot="{{ ot['id'] }}" value="{{ v312_ot_title(ot['id']) }}" placeholder="عنوان التقرير" autocomplete="off" style="width:170px;font-size:12px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:6px" onchange="lisSaveRT(this)"></span>
+          </div></details>
           <span class="badge badge-{{ ot['status'] }}">{{ ot['status'] }}</span>
         </div>
       </div>
@@ -3431,6 +3436,8 @@ document.addEventListener('DOMContentLoaded', function () {
     inp.style.textAlign = e.align || ''; inp.style.fontSize = e.size ? e.size + 'px' : ''; inp.style.color = e.color || '';
     inp.style.fontFamily = e.narrow ? "'Arial Narrow',Arial" : (e.family || '');
     inp.style.lineHeight = e.lh ? String(e.lh) : '';   /* v322 */
+    inp.style.wordSpacing = e.ws != null ? e.ws + 'px' : '';   /* v324: تباعد الكلمات */
+    if (e.bg) { inp.style.backgroundColor = e.bg; inp.dataset.rfbg = '1'; } else if (inp.dataset.rfbg) { inp.style.backgroundColor = ''; delete inp.dataset.rfbg; }   /* v324: تظليل (لا يمسّ لون الحقول المحسوبة تلقائياً) */
   }
   function save(e) {
     if (busy) return; busy = true; var k = keyOf(cur);
@@ -3505,6 +3512,21 @@ document.addEventListener('DOMContentLoaded', function () {
     s.add(new Option('↕ تباعد', '')); ['1.0', '1.15', '1.5', '2.0', '2.5', '3.0'].forEach(function (x) { s.add(new Option(x, x)); });
     s.onchange = function () { setv('lh', s.value === '' ? '' : parseFloat(s.value)); }; return s;
   }
+  /* v324: التباعد بين الكلمات + التظليل لكل حقل */
+  function mkWs() {
+    var s = document.createElement('select'); s.id = 'rfWs'; s.title = 'التباعد بين الكلمات (px)';
+    [['width','78px'],['min-width','78px'],['max-width','78px'],['height','26px'],['min-height','26px'],['padding','0 4px'],['font-size','13px']].forEach(function (q) { s.style.setProperty(q[0], q[1], 'important'); });
+    s.add(new Option('↔ كلمات', '')); ['-2', '-1', '1', '2', '3', '4', '6', '8', '12'].forEach(function (x) { s.add(new Option(x + ' px', x)); });
+    s.onchange = function () { setv('ws', s.value === '' ? '' : parseFloat(s.value)); }; return s;
+  }
+  function mkBg() {
+    var w = document.createElement('span'); w.style.cssText = 'display:inline-flex;align-items:center;gap:2px;margin:0 2px';
+    var c = document.createElement('input'); c.type = 'color'; c.id = 'rfBg'; c.title = 'تظليل الحقل (لون خلفية)'; c.value = '#ffff00'; c.style.cssText = 'padding:0;vertical-align:middle';
+    [['width','28px'],['min-width','28px'],['max-width','28px'],['height','22px'],['min-height','22px']].forEach(function (q) { c.style.setProperty(q[0], q[1], 'important'); });
+    c.onchange = function () { setv('bg', c.value); };
+    w.append(c, el('button', '∅', 'إلغاء التظليل', function () { setv('bg', ''); }));
+    return w;
+  }
   /* v323: التباعد بين الباراميترات (الصفوف) بكل التقرير — للمريض الحالي، ومعه «⭐ للكل» كافتراضي لكل المرضى */
   var GAPS = [0, 2, 4, 6, 8, 10, 12, 16, 20, 24];
   function gapPreview(n) { document.documentElement.style.setProperty('--rfgap', (n == null ? 0 : n) + 'px'); }
@@ -3536,15 +3558,27 @@ document.addEventListener('DOMContentLoaded', function () {
     var sz = document.createElement('input'); sz.type = 'number'; sz.min = 8; sz.max = 40; sz.title = 'حجم الخط'; sz.style.cssText = 'margin:0 2px;box-sizing:border-box'; [['width','64px'],['min-width','64px'],['max-width','64px'],['height','26px'],['min-height','26px'],['padding','0 4px']].forEach(function (q) { sz.style.setProperty(q[0], q[1], 'important'); }); sz.onchange = function () { setv('size', sz.value ? +sz.value : ''); }; sz.id = 'rfSize';
     var ff = document.createElement('select'); ff.title = 'نوع الخط'; ff.id = 'rfFam'; [['width','150px'],['min-width','150px'],['max-width','150px'],['height','26px'],['min-height','26px'],['padding','0 6px'],['font-size','13px']].forEach(function (q) { ff.style.setProperty(q[0], q[1], 'important'); }); FONTS.forEach(function (f) { ff.add(new Option(f || 'الخط', f)); }); ff.onchange = function () { setv('family', ff.value); };
     var co = document.createElement('input'); co.type = 'color'; co.title = 'لون الخط'; co.id = 'rfCol'; co.style.cssText = 'padding:0;vertical-align:middle'; [['width','28px'],['min-width','28px'],['max-width','28px'],['height','22px'],['min-height','22px']].forEach(function (q) { co.style.setProperty(q[0], q[1], 'important'); }); co.onchange = function () { setv('color', co.value); };
-    bar.append(sz, ff, co, mkLh(), mkGap(), el('button', '⭐↕', 'احفظ التباعد بين الصفوف الحالي افتراضيًا لكل المرضى', function () { var v = bar.querySelector('#rfGap').value; postGap(0, v === '' ? '' : parseInt(v, 10)).then(function (j) { if (!j.ok) alert(j.error || 'ما انحفظ'); }); }), mkSup(), el('button', '✖', 'إلغاء تنسيق هذا الحقل (لهذا المريض)', function () { save({}); preview(cur, {}); }));
+    bar.append(sz, ff, co, mkLh(), mkWs(), mkBg(), mkGap(), el('button', '⭐↕', 'احفظ التباعد بين الصفوف الحالي افتراضيًا لكل المرضى', function () { var v = bar.querySelector('#rfGap').value; postGap(0, v === '' ? '' : parseInt(v, 10)).then(function (j) { if (!j.ok) alert(j.error || 'ما انحفظ'); }); }), mkSup(), el('button', '✖', 'إلغاء تنسيق هذا الحقل (لهذا المريض)', function () { save({}); preview(cur, {}); }));
     bar.append(el('button', '⭐', 'احفظ هذا التنسيق افتراضيًا لكل المرضى لهذا الحقل في هذا التقرير فقط (حتى تغيّره)', function () { var e = entry(); delete e._none; setDef(e); }),
       el('button', '☆', 'ألغِ التنسيق الافتراضي لهذا الحقل في هذا التقرير', function () { setDef({}); }));
     ['mousedown', 'focusin'].forEach(function (t) { bar.addEventListener(t, function (ev) { if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return; ev.preventDefault(); }); });
+    (function () {   /* فواصل بصرية بين مجموعات الأزرار فقط */
+      var kids = [].slice.call(bar.children);
+      function by(f) { return kids.filter(f)[0]; }
+      [CA, by(function (k) { return k.title === 'يسار'; }), by(function (k) { return k.title === 'علامة استفهام'; }), sz, by(function (k) { return k.id === 'rfLh'; }), by(function (k) { return k.id === 'rfWs'; }),
+       by(function (k) { return (k.title || '').indexOf('لكل المرضى') >= 0 && k.textContent === '⭐↕'; })].forEach(function (b) {
+        if (!b) return; var sp = document.createElement('span');
+        sp.style.cssText = 'display:inline-block;width:1px;height:18px;background:rgba(255,255,255,.3);margin:0 5px;vertical-align:middle';
+        bar.insertBefore(sp, b);
+      });
+    })();
     document.body.append(bar);
   }
   function show(inp) {
     var e = entry(); bar.querySelector('#rfSize').value = e.size || ''; bar.querySelector('#rfFam').value = e.family || ''; if (e.color) bar.querySelector('#rfCol').value = e.color;
     var _g = fmt['__rowgap']; bar.querySelector('#rfGap').value = _g && _g.gap != null ? String(_g.gap) : '';   /* v323 */
+    var _w = bar.querySelector('#rfWs'); if (_w) _w.value = e.ws != null ? String(e.ws) : '';   /* v324 */
+    var _b = bar.querySelector('#rfBg'); if (_b) _b.value = e.bg || '#ffff00';
     bar.querySelector('#rfLh').value = e.lh ? (e.lh === 1 || e.lh === 2 || e.lh === 3 ? e.lh.toFixed(1) : String(e.lh)) : '';   /* v322 */
     preview(inp, e);
     /* v317: لو فوق الحقل أزرار رموز/أسهم (Conclusion وأمثاله) نضع الشريط داخل الخلية مباشرة فوق مربع الكتابة (بالتدفق الطبيعي)
@@ -3652,10 +3686,15 @@ document.addEventListener('DOMContentLoaded', function () {
         if (inp && !isText) { mv = Math.max(mv, tw(inp.value || '', inp) + 34); }
       });
       var S = g.style;
-      S.setProperty('--c-name', Math.round(Math.min(Math.max(mn, 180), 340)) + 'px');
-      S.setProperty('--c-unit', Math.round(Math.min(Math.max(mu, 62), 120)) + 'px');
-      S.setProperty('--c-rng', Math.round(Math.min(Math.max(mr, 140), 230)) + 'px');
-      S.setProperty('--c-res', Math.round(Math.min(Math.max(mv, 150), 280)) + 'px');
+      /* v350: لما يكون CBC مع Blood Film (أو Blood Film+Retic) بنفس الصفحة نصغّر الحد الأدنى لعرض الأعمدة (القياس الفعلي للنص يبقى كما هو)
+         حتى يتجاورون بشاشات 1280–1366 بدون تراكب؛ بغير هذي الحالة تبقى الأرقام القديمة بدون أي تغيير. */
+      var _codes = Array.prototype.map.call(g.querySelectorAll('.rb-box'), function (b) { return b.dataset.code; });
+      var _pm = _codes.indexOf('CBC') >= 0 && (_codes.indexOf('BF') >= 0 || _codes.indexOf('BFRETIC') >= 0);
+      var _lo = _pm ? [140, 50, 100, 110] : [180, 62, 140, 150];
+      S.setProperty('--c-name', Math.round(Math.min(Math.max(mn, _lo[0]), 340)) + 'px');
+      S.setProperty('--c-unit', Math.round(Math.min(Math.max(mu, _lo[1]), 120)) + 'px');
+      S.setProperty('--c-rng', Math.round(Math.min(Math.max(mr, _lo[2]), 230)) + 'px');
+      S.setProperty('--c-res', Math.round(Math.min(Math.max(mv, _lo[3]), 280)) + 'px');
       var rowW = parseFloat(S.getPropertyValue('--c-name')) + parseFloat(S.getPropertyValue('--c-res')) + parseFloat(S.getPropertyValue('--c-unit')) + parseFloat(S.getPropertyValue('--c-rng')) + 40 + 4 * 14 + 24;
       var avail = g.clientWidth, fit = Math.max(1, Math.floor((avail + 36) / (rowW + 36)));
       var total = rows.length, done = false;
@@ -4023,4 +4062,5 @@ function lisSaveRT(inp){
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',build); else build();
 })();
 </script>
+{% include "_results_assist.html" %}
 {% endblock %}

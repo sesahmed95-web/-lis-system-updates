@@ -127,7 +127,7 @@ def apply_th(html, ov, ui):
         new = ov.get("th|" + txt, txt)
         if ui:
             attrs = (attrs.replace('class="', 'class="e ', 1) if 'class="' in attrs else attrs + ' class="e"') + f' data-k="th|{txt}"'
-        return f"<th{attrs}>{new}</th>"
+        return f'<th{attrs} data-o="{txt}">{new}</th>'
     return re.sub(r"<th([^>]*)>([^<]*)</th>", f, html)
 
 def test_table(visits):
@@ -221,6 +221,7 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 <section id="off"><form method="post" action="/accounts/holiday"><label>تاريخ يوم العطلة<input type="date" name="day" value="{{today}}" required></label><button>تأشير كعطلة</button></form>
 {% for x in off %}<form method="post" action="/accounts/holiday"><span dir="ltr">{{x}}</span><input type="hidden" name="day" value="{{x}}"><button class="alt" name="undo" value="1">إلغاء</button></form>{% endfor %}</section>
 <section id="set"><form method="post" action="/accounts/colors"><label>لون الشريط العلوي<input type="color" name="bg" value="{{hbg}}"></label><label>لون الكتابة بالشريط<input type="color" name="fg" value="{{hfg}}"></label><label>لون كتابة الأزرار<input type="color" name="btn" value="{{hbtn}}"></label><button>حفظ الألوان</button><button name="reset" value="1" class="alt">الألوان الافتراضية</button></form>
+{% if hide %}<div class="hl"><b>المحذوف من التقرير:</b> {% for k in hide %}<form method="post" action="/accounts/unhide" style="display:inline"><input type="hidden" name="k" value="hide|{{k}}"><span>{{'عمود' if k.startswith('th|') else 'سطر'}}: {{k.split('|',1)[1]}}</span> <button class="alt">استرجاع</button></form> {% endfor %}</div>{% endif %}
 <form method="post" action="/accounts/folder"><label>مجلد ملفات PDF<input name="folder" size="50" value="{{folder}}"></label><button>تغيير المجلد</button></form></section>
 </div>
 {% if changed %}<div class="warn">⚠ تغيّرت حسابات هذه الفترة بعد حفظ ملفها.
@@ -239,7 +240,7 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 {% for v in vs %}<tr><td>{{loop.index}}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td class="e" data-k="{{v.id}}|paid" data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
 <td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{al(l,n)}} — {{l}} (<span class="e" data-k="{{v.id}}|sent|{{l}}|{{n}}">{{money(c)}}</span>)<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} (<span class="e" data-k="{{v.id}}|fee|{{doc}}|{{n}}">{{money(x)}}</span>)<br>{% endfor %}</td><td class="e" data-k="{{v.id}}|exp" data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
 {% for g in gs %}<div>صرفية — <b>{{g.kind}}</b> <span class="e" data-k="x|{{g.id}}|note">{{g.note}}</span>: <span class="e" data-k="x|{{g.id}}|amount">{{money(g.amount)}}</span></div>{% endfor %}
-<table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% for doc,a in t.ex.items() %}<tr><td>أجور الطبيب الفاحص {{doc}}</td><td>{{money(a)}}</td></tr>{% endfor %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
+<table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% if t.ex %}<tr><td>أجور الطبيب الفاحص</td><td>{{money(t.ex.values()|sum)}}</td></tr>{% endif %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
 {% else %}<p>لا توجد بيانات.</p>{% endfor %}{% endif %}
 {% if p|length!=10 %}<h3>ملخص نهاية الشهر</h3>
 <div>أيام العمل: {{days|selectattr(1)|list|length}} — المرضى: {{count}} — الفحوصات: {{month.n}}</div>
@@ -259,6 +260,14 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 <div class="sm" style="font-size:9px;color:#64748b">مبلغ كل تحليل = حصته من وارد زيارته (بنسبة سعره)، لذلك مجموع هذا الجدول يطابق المجموع الكلي للوارد.</div></div>{% endif %}
 {% endif %}</div>
 <script>
+const HIDE={{hide|tojson}},PEND={};
+function dropCols(list){const by=new Map();list.forEach(th=>{const tb=th.closest('table');let i=0;for(const x of th.parentElement.cells){if(x===th)break;i+=x.colSpan}if(!by.has(tb))by.set(tb,[]);by.get(tb).push(i)});
+ by.forEach((ix,tb)=>ix.sort((a,b)=>b-a).forEach(idx=>{for(const r of tb.rows){let p=0;for(const c of [...r.cells]){const s=c.colSpan;if(idx>=p&&idx<p+s){if(s===1)c.style.display='none';else c.colSpan=s-1}p+=s}}}))}
+function dropRow(td){td.parentElement.style.display='none'}
+dropCols([...document.querySelectorAll('th[data-o]')].filter(th=>HIDE.includes('th|'+th.dataset.o)));
+document.querySelectorAll('table.sum tr').forEach(r=>{if(HIDE.includes('row|'+r.cells[0].textContent.trim()))dropRow(r.cells[0])});
+</script>
+<script>
 const money=x=>Math.round(x).toLocaleString('en-US');
 {% if ui %}
 function tab(t){document.querySelectorAll('section,nav a').forEach(e=>e.classList.toggle('on',(e.id||e.dataset.t)===t));try{localStorage.accTab=t}catch(e){}}
@@ -267,8 +276,10 @@ tab(location.hash.slice(1)||{% if kind %}"name"{% else %}st||"view"{% endif %});
 function url(x){return '/accounts/pdf?p={{p}}&kind={{kind}}&name={{name|urlencode}}&sd={{sd}}&sa={{sa}}&il='+(document.getElementById('il').checked?1:0)+'&o='+document.getElementById('o').value+'&'+x}
 let editing=false;
 function pdf(x){if(editing)return alert('احفظ التعديلات أولاً');if(x&&{{local|tojson}})fetch(url(x)+'&app=1').then(r=>{if(r.status!==204)alert('تعذّر فتح الملف ببرنامج الـPDF')});else window.open(url(x))}
-function edit(){editing=true;document.getElementById('bs').hidden=false;document.getElementById('be').hidden=true;document.querySelectorAll('.e').forEach(c=>{c.contentEditable=true;c.dataset.old=c.innerText})}
-async function save(){const d={};document.querySelectorAll('[data-old]').forEach(c=>{if(c.innerText!==c.dataset.old)d[c.dataset.k]=c.innerText.trim()});
+function addX(){document.querySelectorAll('th[data-o],table.sum td:first-child').forEach(c=>{if(c.querySelector('.x'))return;const b=document.createElement('b');b.className='x';b.textContent=' ✕';b.title='حذف من التقرير';b.contentEditable=false;b.style.cssText='color:#dc2626;cursor:pointer';
+ b.onclick=ev=>{ev.stopPropagation();ev.preventDefault();if(c.tagName==='TH'){PEND['th|'+c.dataset.o]='1';dropCols([c])}else{PEND['row|'+c.childNodes[0].textContent.trim()]='1';dropRow(c)}};c.appendChild(b)})}
+function edit(){editing=true;addX();document.getElementById('bs').hidden=false;document.getElementById('be').hidden=true;document.querySelectorAll('.e').forEach(c=>{c.contentEditable=true;c.dataset.old=c.innerText})}
+async function save(){const d={};document.querySelectorAll('[data-old]').forEach(c=>{if(c.innerText!==c.dataset.old)d[c.dataset.k]=c.innerText.replace(/ ?✕/g,'').trim()});Object.keys(PEND).forEach(k=>d['hide|'+k]='1');
  await fetch('/accounts/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});location.reload()}
 async function share(){if(editing)return alert('احفظ التعديلات أولاً');
  const b=await (await fetch(url(''))).blob(),f=new File([b],'{{fname}}',{type:'application/pdf'});
@@ -492,6 +503,7 @@ def build(p, kind="", name="", ui=False):
     c.setdefault("off", [])
     c.update(lastm=last_done_month(), years=sorted({r[0][:4] for r in db.execute("SELECT substr(created_at,1,10) FROM visits WHERE created_at IS NOT NULL")} | {str(date.today().year)}, reverse=True), quick=quick_ranges(), alerts=alerts, pays=pays, stamp=stamp)
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
+    c["hide"] = [k[5:] for k, v in eov.items() if k.startswith("hide|") and v]
     c["tkey"] = f"title|{p}|{kind}|{name}"
     sp = shown(db, p)
     auto = default_title(p if len(p) == 7 else sp, kind, name, c["title"])
@@ -658,6 +670,9 @@ def act(action):
         reset = f.get("reset") == "1"
         for k, key in (("bg", "acc_hdr_bg"), ("fg", "acc_hdr_fg"), ("btn", "acc_btn_fg")):
             d.set_setting(db, key, "" if reset else ok(f.get(k)))
+    elif action == "unhide":
+        if f["k"].startswith("hide|"):
+            db.execute("DELETE FROM acc_edit WHERE k=?", (f["k"],))
     elif action == "folder":
         d.set_setting(db, "accounts_folder", f["folder"].strip())
     elif action == "changed":

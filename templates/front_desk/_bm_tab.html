@@ -1,10 +1,11 @@
 {% set bm = bm_data() %}
 <div class="card" id="bmCard" dir="rtl">
-  <h3>🦴 فلم الدم ونخاع العظم</h3>
+  <h3>🦴 Blood Film / BMA / BMB</h3>
   <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-    <button type="button" class="btn small" data-bm="BF">فلم الدم</button>
-    <button type="button" class="btn small" data-bm="BMA">اسبريت</button>
-    <button type="button" class="btn small" data-bm="BMBIOPSY">بايوبسي</button>
+    <button type="button" class="btn small" data-bm="BF">Blood Film</button>
+    <button type="button" class="btn small" data-bm="BFRETIC">Blood Film + Retic</button>
+    <button type="button" class="btn small" data-bm="BMA">BMA</button>
+    <button type="button" class="btn small" data-bm="BMBIOPSY">BMB</button>
     <label>مكان السحب <select name="bm_where" id="bm_where"><option value="">مختبرنا</option><option value="other">مسحوب بمختبر آخر</option></select></label>
     <label>الطبيب الساحب <select name="bm_drawer" id="bm_drawer"><option value="">— اختر —</option>
       {% for d in bm.drawers %}<option {{ "selected" if loop.first }}>{{ d.name }}</option>{% endfor %}</select></label>
@@ -21,9 +22,9 @@
   window.bmPrice = function (id, referred, labPrice) {
     const code = IDS[id]; if (!code) return undefined;
     const both = on('BMA') && on('BMBIOPSY');
-    const col = code === 'BF' ? 'bf' : code === 'BMA' ? (both ? 'ab' : 'a') : (both ? 'ab' : null);
+    const col = code === 'BF' ? 'bf' : code === 'BFRETIC' ? 'bfr' : code === 'BMA' ? (both ? 'ab' : 'a') : (both ? 'ab' : null);
     if (!col) return undefined;
-    const other = col !== 'bf' && $('bm_where').value === 'other';
+    const other = col !== 'bf' && col !== 'bfr' && $('bm_where').value === 'other';
     if (referred && !other && labPrice !== undefined) return undefined;
     const v = R[(other ? 'po' : referred ? 'pl' : 'pd') + '_' + col];
     if (v === undefined) return undefined;

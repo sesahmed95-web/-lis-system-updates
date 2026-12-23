@@ -3267,14 +3267,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v325", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v351", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v325", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v351", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")

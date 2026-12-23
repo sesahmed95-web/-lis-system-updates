@@ -14,7 +14,12 @@
   /* ت = تسلسل الصف (1،2،3...) عمود ضيّق */
   .report-table th[data-col="reg"], .report-table td[data-col="reg"] { width: 40px; text-align: center; padding-left: 4px; padding-right: 4px; }
   /* التحاليل: عرض مناسب، الأسماء جنب بعض وتنزل لسطر جديد عند الفاصلة فقط */
-  .report-table th[data-col="tests"], .report-table td[data-col="tests"] { min-width: 220px; width: 22%; white-space: normal; word-break: keep-all; overflow-wrap: normal; }
+  .report-table th[data-col="tests"], .report-table td[data-col="tests"] { width: 20%; white-space: normal; word-break: keep-all; overflow-wrap: normal; }
+  /* v326: عرض مناسب لكل عمود حتى لا تنكسر العناوين حرفاً حرفاً */
+  .report-table th { vertical-align: middle; line-height: 1.35; }
+  .report-table th[data-col="name"] { width: 14%; } .report-table th[data-col="gender"], .report-table th[data-col="age"] { width: 5%; }
+  .report-table th[data-col="referring_doctor"] { width: 9%; } .report-table th[data-col="examining_doctor"], .report-table th[data-col="forwarded"] { width: 11%; }
+  .report-table th[data-col="general_expenses"], .report-table th[data-col="total"], .report-table th[data-col="net"] { width: 7%; } .report-table th[data-col="notes"] { width: 9%; }
   .report-toolbar { margin-bottom: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .report-toolbar a.pill { text-decoration:none; background:#F3F6F8; color:#205072; padding:6px 12px; border-radius:6px; font-size:12px; border:1px solid #E2E8F0; }
   .report-heading { font-size: 18px; color: #205072; margin-bottom: 2px; }
@@ -29,13 +34,15 @@
   .cols-toolbar label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
   .cols-toolbar .extra-col { color: #64748B; }
   @media print {
-    .report-toolbar, .cols-toolbar, .no-print { display: none; }
+    .report-toolbar, .cols-toolbar, .no-print, #waBox, .acct-tools { display: none !important; }
+    .report-rtl { padding: 10mm; }   /* هوامش الورقة هنا بدل @page حتى لا يطبع المتصفح الرأس/التذييل (التاريخ والرابط) */
+    .report-table th, .report-table td { padding: 4px 5px; font-size: 11px; }
   }
   /* اتجاه الطباعة (عمودي/أفقي) -- افتراضيًا "أفقي" لأن أعمدة هذا
      التقرير كثيرة وما تكفيها A4 عمودية بكامل الأعمدة. */
   #printOrientationStyle { display: none; }
 </style>
-<style id="printOrientationStyle">@page { size: A4 landscape; margin: 10mm; }</style>
+<style id="printOrientationStyle">@page { size: A4 landscape; margin: 0; }</style>
 
 <div class="report-rtl" dir="rtl">
 {% set acct_kind = "daily" %}{% set acct_key = "_" %}{% set acct_period = "all" %}{% include "management/_acct_tools.html" %}
@@ -87,7 +94,7 @@
   رقم مدير المختبر <input id="waPhone" dir="ltr" placeholder="07xxxxxxxxx" value="{{ wa_phone or '' }}" style="width:140px">
   من <input type="date" id="waFrom" value="{{ report_date }}"> إلى <input type="date" id="waTo" value="{{ report_date }}">
   <button type="button" class="btn small" id="waDay">اليوم المعروض</button>
-  <button type="button" class="btn small secondary" id="waMonth">الشهر كامل (PDF لكل يوم)</button>
+  <button type="button" class="btn small secondary" id="waMonth" title="ملف PDF واحد مرتب: جدول كل أيام الشهر + عدد التحاليل ومبالغها">📅 الشهر كامل (ملخص PDF مرتب)</button>
   <button type="button" class="btn small" id="waSend">📤 إرسال الحسابات</button>
   <span id="waMsg" style="font-size:12px"></span>
 </div>
@@ -147,7 +154,7 @@
   // اتجاه الطباعة (عمودي/أفقي)
   function applyOrientation(landscape) {
     document.getElementById('printOrientationStyle').textContent =
-      '@page { size: A4 ' + (landscape ? 'landscape' : 'portrait') + '; margin: 10mm; }';
+      '@page { size: A4 ' + (landscape ? 'landscape' : 'portrait') + '; margin: 0; }';
     document.getElementById('orientationBtn').textContent = '📄 اتجاه الطباعة: ' + (landscape ? 'أفقي' : 'عمودي');
     localStorage.setItem('daily_report_landscape', landscape ? '1' : '0');
   }
@@ -251,8 +258,10 @@ table.querySelectorAll('tbody tr[data-vid]').forEach(function(tr){
   var base='{{ report_date }}';
   $('waDay').onclick=function(){$('waFrom').value=base;$('waTo').value=base;};
   $('waMonth').onclick=function(){
-    var y=+base.slice(0,4),m=+base.slice(5,7),last=new Date(y,m,0).getDate(),mm=('0'+m).slice(-2);
-    $('waFrom').value=y+'-'+mm+'-01';$('waTo').value=y+'-'+mm+'-'+('0'+last).slice(-2);
+    var m=base.slice(0,7);
+    var w=window.open('/accounts/pdf?view=1&o=p&p='+m,'_blank');
+    if(!w){location.href='/accounts/pdf?view=1&o=p&p='+m;}
+    var msg=$('waMsg');msg.style.color='#0a7a3b';msg.textContent='فُتح ملف PDF الشهر كامل: جدول بكل أيام الشهر (وارد/صرفيات/مختبرات/أجور/صافي) + عدد التحاليل ومبالغها. للإرسال واتساب: افتح «الحسابات ← لوحة الحسابات» واضغط واتساب.';
   };
   $('waSend').onclick=function(){
     var msg=$('waMsg');msg.style.color='#444';msg.textContent='جاري تجهيز ملفات PDF… انتظر';

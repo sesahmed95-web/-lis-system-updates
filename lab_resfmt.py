@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v308: تنسيق نتيجة (غامق/ناعم/خط تحت/محاذاة/؟ !/حجم/خط/لون) لكل زيارة ولكل حقل — جدول result_fmt جديد، لا يمس أي جدول قديم."""
+"""v308: تنسيق نتيجة (غامق/ناعم/خط تحت/محاذاة/؟ !/حجم/خط/لون/تباعد أسطر/تباعد كلمات/تظليل) لكل زيارة ولكل حقل — جدول result_fmt جديد، لا يمس أي جدول قديم."""
 import json, re
 from flask import request, jsonify
 from markupsafe import Markup
@@ -31,6 +31,14 @@ def clean_entry(d):
             out["lh"] = lh
     except (TypeError, ValueError):
         pass
+    try:   # v324: التباعد بين الكلمات (px) — سالب يضيّق، موجب يوسّع
+        ws = round(float(d.get("ws")), 1)
+        if -5 <= ws <= 30:
+            out["ws"] = ws
+    except (TypeError, ValueError):
+        pass
+    if isinstance(d.get("bg"), str) and re.match(r"^#[0-9a-fA-F]{6}$", d["bg"]):   # v324: تظليل الحقل (لون الخلفية)
+        out["bg"] = d["bg"].lower()
     try:
         sz = int(float(d.get("size")))
         if 8 <= sz <= 40:

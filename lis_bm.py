@@ -5,7 +5,7 @@ from datetime import date
 from flask import request, redirect, url_for, flash, render_template_string
 from database import get_db
 
-COLS = [("bf", "فلم الدم"), ("a", "اسبريت"), ("ab", "اسبريت + بايوبسي")]
+COLS = [("bf", "Blood Film"), ("bfr", "Blood Film and Retic Count"), ("a", "BMA"), ("ab", "BMA + BMB")]
 ROWS = [("pd", "سعر المريض المباشر"), ("pl", "سعر المرسل من مختبر آخر"), ("po", "سعر النخاع المسحوب بمختبر آخر"),
         ("ed", "أجر الفاحص — مباشر"), ("el", "أجر الفاحص — مرسل من مختبر")]
 READY = False
@@ -32,7 +32,7 @@ def rates(db):
 def test_ids(db):
     """{id(str): BF / BMA / BMBIOPSY}"""
     return {str(r[0]): r[1].upper() for r in db.execute(
-        "SELECT id, code FROM test_definitions WHERE UPPER(code) IN ('BF','BMA','BMBIOPSY')")}
+        "SELECT id, code FROM test_definitions WHERE UPPER(code) IN ('BF','BFRETIC','BMA','BMBIOPSY')")}
 
 
 def column(db, tid, chosen):
@@ -42,6 +42,8 @@ def column(db, tid, chosen):
     code = ids.get(str(tid))
     if code == "BF":
         return "bf", False
+    if code == "BFRETIC":
+        return "bfr", False
     both = {"BMA", "BMBIOPSY"} <= codes
     if code == "BMA":
         return ("ab" if both else "a"), False
@@ -62,7 +64,7 @@ def price(db, tid, chosen, form, center_id, current):
     col, _ = column(db, tid, chosen)
     if not col:
         return current
-    other = col != "bf" and form.get("bm_where") == "other"
+    other = col not in ("bf", "bfr") and form.get("bm_where") == "other"
     if center_id and not other and db.execute(
             "SELECT 1 FROM center_test_prices WHERE center_id=? AND test_definition_id=?", (center_id, tid)).fetchone():
         return current  # سعر خاص لهذا المختبر من «أسعار المختبرات» له الأولوية
@@ -108,7 +110,7 @@ def _num(x):
 PAGE = """{% extends "base.html" %}{% block page_title %}أجور سحب نخاع العظم{% endblock %}{% block content %}
 <div class="card" dir="rtl"><form><label>الشهر <input type="month" name="m" value="{{m}}" onchange="this.form.submit()"></label></form>
 {% for name, rows in groups.items() %}<h3>{{name}}</h3><table><thead><tr><th>التاريخ</th><th>المريض</th><th>نوع السحب</th><th>الأجر</th><th>التسديد</th></tr></thead><tbody>
-{% for r in rows %}<tr><td>{{r['day']}}</td><td>{{r['full_name']}}</td><td>{{'اسبريت + بايوبسي' if r['kind']=='ab' else 'اسبريت'}}</td><td>{{'{:,.0f}'.format(r['fee'])}}</td>
+{% for r in rows %}<tr><td>{{r['day']}}</td><td>{{r['full_name']}}</td><td>{{'BMA + BMB' if r['kind']=='ab' else 'BMA'}}</td><td>{{'{:,.0f}'.format(r['fee'])}}</td>
 <td><form method="post"><input type="hidden" name="m" value="{{m}}"><input type="hidden" name="visit_id" value="{{r['visit_id']}}">
 {% if r['paid_on'] %}✓ {{r['paid_on']}} <button class="btn small" name="undo" value="1">تراجع</button>{% else %}<button class="btn small">تم التسديد</button>{% endif %}</form></td></tr>{% endfor %}
 </tbody></table><p><b>المجموع: {{'{:,.0f}'.format(rows|sum(attribute='fee'))}} — الباقي: {{'{:,.0f}'.format(rows|rejectattr('paid_on')|sum(attribute='fee'))}}</b></p>

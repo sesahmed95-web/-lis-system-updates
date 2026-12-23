@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block page_title %}{{ t('rates') }}{% endblock %}
+{% block content %}
+<style>
+.rtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.rtabs button{border:1px solid #205072;background:#fff;color:#205072;border-radius:20px;padding:7px 18px;font:inherit;cursor:pointer}
+.rtabs button.on{background:#205072;color:#fff}.rtab{display:none}.rtab.on{display:block}
+.compact table th{font-size:14px;text-shadow:none;padding:6px 8px}.compact table td{padding:3px 8px}.compact input,.compact select{padding:4px 8px!important;min-height:0!important;height:32px}
+</style>
+<div class="rtabs" dir="rtl">
+  <button type="button" data-tab="bm">🦴 الفلم ونخاع العظم</button>
+  <button type="button" data-tab="labs">🧪 أسعار المختبرات</button>
+  <button type="button" data-tab="cmp">⚖ مقارنة المختبرات</button>
+  <button type="button" data-tab="import">📥 استيراد Word / PDF</button>
+  <button type="button" data-tab="catalog">📋 التحاليل والأسعار</button>
+  <button type="button" data-tab="add">➕ إضافة تحليل</button>
+</div>
+<div class="rtab compact" id="tab-bm">{% include "billing/_bm_rates.html" %}</div>
+<div class="rtab compact" id="tab-labs">{% include "billing/_lab_prices_tab.html" %}</div>
+<div class="rtab compact" id="tab-cmp">{% include "billing/_lab_compare_tab.html" %}</div>
+<div class="rtab" id="tab-import">
+  <div class="card" dir="rtl"><h3>استيراد قائمة أسعار من ملف Word أو PDF</h3>
+    <p class="muted">ترفع الملف، تشوف معاينة وتعدّلها، وبعدين «تطبيق». اسم التحليل كما بالملف ينحفظ للمختبر.</p>
+    {% if 'v322_price_import' in config.RATES_ENDPOINTS %}
+    <a class="btn" href="{{ url_for('v322_price_import', kind='partner') }}">📤 ملف مختبر نرسل له</a>
+    <a class="btn" href="{{ url_for('v322_price_import', kind='center') }}">🧪 ملف مختبر يرسل لنا</a>
+    {% else %}<p class="muted">⚠ صفحة الاستيراد (ملف lis_v322.py) ما محمّلة بالبرنامج.</p>{% endif %}
+  </div>
+</div>
+<div class="rtab compact" id="tab-catalog">
+  <form method="post" action="{{ url_for('walkin_discount_save') }}" class="card" dir="rtl" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <b>خصم عام للمريض المباشر %</b>
+    <input type="number" name="pct" min="0" max="100" step="any" value="{{ '%g'|format(walkin_discount()) }}" dir="ltr" style="width:90px">
+    <button class="btn small">حفظ الخصم</button>
+    <span class="muted">للزيارات الجديدة فقط. 0 = بدون خصم.</span>
+  </form>
+  <form method="post" action="{{ url_for('reprice_save') }}" class="card" dir="rtl">
+    <label><input type="checkbox" name="on" value="1" onchange="this.form.submit()" {{ 'checked' if reprice_on_change() }}>
+      أعد تسعير الزيارة المسجلة إذا تغيّر طبيبها أو مختبرها</label>
+    <span class="muted">بدون تأشير تبقى أسعارها القديمة.</span>
+  </form>
+  <div class="card" dir="rtl">
+    {% set zero = tests|rejectattr('price')|list|length %}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <input type="search" id="rq" placeholder="🔎 ابحث باسم التحليل" style="flex:1;min-width:200px">
+      <label><input type="checkbox" id="rz"> ⚠ بدون سعر فقط ({{ zero }})</label>
+      <button class="btn" type="submit" form="catForm">💾 حفظ كل التعديلات</button>
+    </div>
+    <form method="POST" id="catForm" action="{{ url_for('catalog_save') }}">
+    <table><thead><tr><th>التحليل</th><th>المختصر</th><th>القسم</th><th>السعر</th><th></th></tr></thead><tbody>
+    {% for test in tests %}<tr{% if not test['price'] %} data-zero="1" style="background:#fef3c7"{% endif %}>
+      <td><input name="name_{{ test['id'] }}" value="{{ test['name'] }}" dir="auto" style="width:100%"></td>
+      <td dir="ltr">{% if test['code'] in locked_codes() %}<span class="tcode" title="يستعمله البرنامج داخلياً">{{ test['code'] }} 🔒</span>{% else %}<input class="tcode" name="code_{{ test['id'] }}" value="{{ test['code'] }}" style="width:170px">{% endif %}</td>
+      <td><input name="dep_{{ test['id'] }}" value="{{ test['department'] or '' }}" style="width:150px"></td>
+      <td><input type="number" min="0" step="any" name="price_{{ test['id'] }}" value="{{ test['price'] or '' }}" dir="ltr" style="width:110px"></td>
+      <td><button class="btn small danger" type="submit" formnovalidate formaction="{{ url_for('delete_rate_test', test_id=test['id']) }}"
+            onclick="return confirm('حذف هذا التحليل من الكتالوج؟')">حذف</button></td></tr>{% endfor %}
+    </tbody></table></form>
+  </div>
+</div>
+<div class="rtab" id="tab-add">
+<div class="card" dir="rtl">
+  <h3>نقل أسماء التحاليل والمختصرات (بدون أسعار)</h3>
+  <a class="btn" href="{{ url_for('test_names_export') }}">📤 تصدير الأسماء والمختصرات</a>
+  <form method="post" action="{{ url_for('test_names_import') }}" enctype="multipart/form-data" style="margin-top:10px">
+    <input type="file" name="file" accept=".json" required>
+    <button class="btn">📥 استيراد الناقص</button>
+  </form>
+</div>
+<div class="card">
+  <h3>إضافة تحليل</h3>
+  <form method="POST" class="form-grid">
+    <input type="hidden" name="add_test_form" value="1">
+    <div class="form-field">
+      <label>الرمز</label>
+      <input type="text" name="new_code" required dir="ltr">
+    </div>
+    <div class="form-field">
+      <label>اسم التحليل</label>
+      <input type="text" name="new_name" required>
+    </div>
+    <div class="form-field">
+      <label>القسم</label>
+      <input type="text" name="new_department">
+    </div>
+    <div class="form-field">
+      <label>السعر</label>
+      <input type="number" step="0.01" name="new_price" lang="en" dir="ltr">
+    </div>
+    <div class="form-field">
+      <button class="btn" type="submit">إضافة</button>
+    </div>
+  </form>
+</div>
+
+</div>
+<script>
+(function () {
+  function show(t) {
+    if (!document.getElementById('tab-' + t)) t = 'bm';
+    document.querySelectorAll('.rtab').forEach(function (d) { d.classList.toggle('on', d.id === 'tab-' + t); });
+    document.querySelectorAll('.rtabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+    try { sessionStorage.ratesTab = t; } catch (e) {}
+  }
+  document.querySelectorAll('.rtabs button').forEach(function (b) { b.onclick = function () { show(b.dataset.tab); }; });
+  var t = new URLSearchParams(location.search).get('tab');
+  if (!t) { try { t = sessionStorage.ratesTab; } catch (e) {} }
+  show(t || 'bm');
+  var rq = document.getElementById('rq'), rz = document.getElementById('rz'), dirty = false;
+  function filter() {
+    var q = rq.value.trim().toLowerCase();
+    document.querySelectorAll('#catForm tbody tr').forEach(function (tr) {
+      var hit = (tr.querySelector('input').value + ' ' + (tr.querySelector('.tcode').value || tr.querySelector('.tcode').textContent)).toLowerCase().indexOf(q) >= 0 && (!rz.checked || tr.dataset.zero);
+      tr.style.display = hit ? '' : 'none';
+    });
+  }
+  rq.oninput = rz.onchange = filter;
+  // تنبيه قبل ضياع تعديلات أسعار المختبرات أو الفلم
+  document.querySelectorAll('#tab-labs form[method=post], #tab-bm form').forEach(function (f) {
+    f.addEventListener('input', function () { dirty = true; });
+    f.addEventListener('submit', function () { dirty = false; });
+  });
+  rq.onkeydown = function (e) { if (e.key === 'Enter') e.preventDefault(); };
+  var cat = document.getElementById('catForm');
+  cat.oninput = function () { dirty = true; };
+  cat.onsubmit = function () { dirty = false; };
+  window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+{% endblock %}

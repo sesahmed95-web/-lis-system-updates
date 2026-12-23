@@ -314,8 +314,13 @@ def register(app, roles_required):
     def catalog_save():
         db, f = get_db(), request.form
         saved, bad = 0, []
-        for t in db.execute("SELECT id, code, name, department, price FROM test_definitions").fetchall():
+        for t in db.execute("SELECT id, code, name, department, price, short_name FROM test_definitions").fetchall():
             i = str(t["id"])
+            if "short_" + i in f:      # اختصار العرض (يعمل حتى للرموز المقفلة)
+                sn = f["short_" + i].strip()[:30]
+                if sn != (t["short_name"] or ""):
+                    db.execute("UPDATE test_definitions SET short_name=? WHERE id=?", (sn, t["id"]))
+                    saved += 1
             if "name_" + i not in f:
                 continue
             name, dep = f["name_" + i].strip() or t["name"], f.get("dep_" + i, "").strip()
