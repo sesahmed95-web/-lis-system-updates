@@ -3435,10 +3435,10 @@ document.addEventListener('DOMContentLoaded', function () {
     /* v353: !important حتى لا يلغي ستايل الصفحة اللون/الخط/التظليل */
     function css(n, v) { if (v) { inp.style.setProperty(n, v, 'important'); inp.dataset['rf' + n.replace(/-/g, '')] = '1'; } else if (inp.dataset['rf' + n.replace(/-/g, '')]) { inp.style.removeProperty(n); delete inp.dataset['rf' + n.replace(/-/g, '')]; } }
     css('font-weight', e.bold ? '700' : ''); css('text-decoration', e.under ? 'underline' : '');
-    css('text-align', e.align || ''); css('font-size', e.size ? e.size + 'px' : ''); css('color', e.color || '');
+    css('text-align', e.align || ''); css('font-size', e.size ? e.size + 'px' : ''); css('color', e.color || ''); css('-webkit-text-fill-color', e.color || '');
     css('font-family', e.narrow ? "'Arial Narrow',Arial" : (e.family || ''));
     css('line-height', e.lh ? String(e.lh) : ''); css('word-spacing', e.ws != null ? e.ws + 'px' : '');
-    css('background-color', e.bg || '');
+    css('background-color', e.bg || ''); css('background-image', e.bg ? 'linear-gradient(' + e.bg + ',' + e.bg + ')' : '');
   }
   /* v353: كتابة علامة مكان المؤشر داخل الحقل */
   function typeAt(ch) {
@@ -3582,6 +3582,8 @@ document.addEventListener('DOMContentLoaded', function () {
         bar.insertBefore(sp, b);
       });
     })();
+    bar.append(swatches('color', 'لون الخط', ['#000000', '#d00000', '#0047ab', '#0a7d32', '#7b2cbf', '#c25a00', '#8b4513']),
+      swatches('bg', 'التظليل', ['#ffff00', '#9dfca0', '#8ee8ff', '#ffc0d9', '#ffd59e', '#d9d9d9']));
     document.body.append(bar);
   }
   function show(inp) {
@@ -3600,18 +3602,26 @@ document.addEventListener('DOMContentLoaded', function () {
       if (bar.nextSibling !== inp || bar.parentNode !== inp.parentNode) inp.parentNode.insertBefore(bar, inp);
       return;
     }
-    /* v317b: الشريط العائم يلتصق بالحقل نفسه (داخل أقرب عنصر موضوع) — حتى لو الصفحة تنزل بمنطقة تمرير داخلية يتحرك وياه ولا يبقى واقف بمكانه */
-    var host = inp.offsetParent;
-    if (host && host !== document.body && host !== document.documentElement) {
-      if (bar.parentNode !== host) host.appendChild(bar);
-      bar.style.position = 'absolute'; bar.style.margin = '0'; bar.style.width = ''; bar.style.maxWidth = ''; bar.style.whiteSpace = 'nowrap'; bar.style.flexWrap = 'nowrap'; bar.style.zIndex = '99998'; bar.style.display = 'flex';
-      bar.style.left = inp.offsetLeft + 'px'; bar.style.top = (inp.offsetTop - bar.offsetHeight - 3) + 'px';
-      return;
-    }
+    /* v355: نفس الصندوق المرتّب لكل الحقول (أرقام أو كتابة) — عائم فوق الحقل، وإذا ما أكو مكان فوقه ينزل جوّه */
     if (bar.parentNode !== document.body) document.body.append(bar);
-    bar.style.position = 'absolute'; bar.style.margin = '0'; bar.style.width = ''; bar.style.maxWidth = ''; bar.style.whiteSpace = 'nowrap'; bar.style.flexWrap = 'nowrap'; bar.style.zIndex = '99998';
-    var r = inp.getBoundingClientRect(); bar.style.display = 'flex';
-    bar.style.top = (window.scrollY + r.top - bar.offsetHeight - 3) + 'px'; bar.style.left = (window.scrollX + r.left) + 'px';
+    bar.style.position = 'absolute'; bar.style.margin = '0'; bar.style.display = 'flex'; bar.style.flexWrap = 'wrap'; bar.style.whiteSpace = 'normal';
+    bar.style.width = '450px'; bar.style.maxWidth = 'calc(100vw - 16px)'; bar.style.zIndex = '99998';
+    var r = inp.getBoundingClientRect(), h = bar.offsetHeight, w = bar.offsetWidth;
+    var top = r.top - h - 4; if (top < 60) top = r.bottom + 4;
+    var left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8));
+    bar.style.top = (window.scrollY + top) + 'px'; bar.style.left = (window.scrollX + left) + 'px';
+  }
+  function follow() { if (bar && cur && bar.style.display !== 'none' && bar.parentNode === document.body) show(cur); }
+  /* v355: مربعات ألوان تنضغط مباشرة — لا تعتمد على نافذة الألوان */
+  function swatches(key, label, colors) {
+    var w = document.createElement('span'); w.className = 'rf-sw-' + key; w.style.cssText = 'display:flex;align-items:center;gap:3px;width:100%;margin-top:3px;direction:rtl;font-size:12px';
+    var t = document.createElement('span'); t.textContent = label; w.append(t);
+    colors.concat(['']).forEach(function (c) {
+      var x = el('button', c ? '' : '∅', c ? label + ' ' + c : 'إلغاء ' + label, function () { setv(key, c); });
+      x.dataset.c = c; x.style.cssText = 'width:24px;height:22px;min-width:24px;min-height:22px;padding:0;margin:0;border:1px solid #fff;border-radius:4px;cursor:pointer';
+      if (c) x.style.setProperty('background', c, 'important'); w.append(x);
+    });
+    return w;
   }
   document.addEventListener('DOMContentLoaded', function () {
     if (!VID || !document.querySelector(inputs)) return; build();
@@ -3623,6 +3633,7 @@ document.addEventListener('DOMContentLoaded', function () {
       cur = t; load().then(function () { if (cur === t && keyOf(t)) show(t); });
     });
     document.addEventListener('mousedown', function (ev) { if (!ev.target.closest('.rs-np') && !(ev.target.matches && ev.target.matches(inputs))) bar.style.display = 'none'; });
+    window.addEventListener('resize', follow);
     load().then(function () { var _g = fmt['__rowgap']; if (_g && _g.gap != null) gapPreview(_g.gap); document.querySelectorAll(inputs).forEach(function (i) { var e = fmt[keyOf(i)]; if (e) preview(i, e); }); });
   });
 })();
@@ -3961,6 +3972,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (ta.dataset.lisTx) return; ta.dataset.lisTx = '1'; ta.classList.add('lis-txt-ed');
     var bar = document.createElement('div'); bar.className = 'lis-txbar';
     bar.innerHTML = '<label title="أول حرف بالسطر الجديد يصير كابيتال"><input type="checkbox" class="c-cap"> Aa كابيتال</label>' +
+      '<label title="للكتابة بأحرف كبيرة كلها بهذا الحقل — ينطفي لوحده عند إعادة فتح الصفحة"><input type="checkbox" class="c-all"> ABC كلها كابيتال</label>' +
       '<label title="Enter ينزل سطر جديد بدل الانتقال للحقل التالي (Ctrl+Enter = التالي)"><input type="checkbox" class="c-nl"> Enter = سطر</label>' +
       '<label>علامة السطر: <select class="s-mk"><option value="">بدون</option>' + MARKS.map(function (m) { return '<option>' + m + '</option>'; }).join('') + '</select></label>' +
       '<button type="button" class="b-add" title="إدراج سهم متفرع عند المؤشر">➤ سهم متفرع</button>' +
@@ -4010,6 +4022,16 @@ document.addEventListener('DOMContentLoaded', function () {
     pvEl.addEventListener('click', function (ev) { if (ev.target.classList.contains('pv-h')) { var off = !pvEl.classList.contains('pv-off'); pvEl.classList.toggle('pv-off', off); setPref('lisArwPrevOff', off ? '1' : '0'); } });
     ta.addEventListener('input', refresh);
     ta.addEventListener('keyup', refresh); ta.addEventListener('click', refresh);
+    ta.addEventListener('click', function () {
+      var p = ta.selectionStart, v = ta.value;
+      if (ta.readOnly || p !== ta.selectionEnd || (p > 0 && v[p - 1] !== '\n') || tokAt(v, p)) return;
+      var line = v.slice(p).split('\n')[0];
+      if (!/^[a-z]/i.test(line)) return;      // فيه سهم أو رقم أو فاضي → ما نلمسه
+      var head = (mk.value ? mk.value + ' ' : '') + (cap.checked ? line[0].toUpperCase() : line[0]);
+      if (head === line[0]) return;
+      ta.setSelectionRange(p, p + 1); insertAt(ta, head);
+      ta.setSelectionRange(p + head.length - 1, p + head.length - 1);
+    });
     ta.addEventListener('dblclick', function () { var r = tokAt(ta.value, ta.selectionStart); if (r) openDlg(ta, r); });
     ta.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && nl.checked) {
@@ -4020,6 +4042,9 @@ document.addEventListener('DOMContentLoaded', function () {
     ta.addEventListener('beforeinput', function (e) {
       if (e.inputType !== 'insertText' || !e.data || e.data.length !== 1 || ta.selectionStart !== ta.selectionEnd) return;
       var pos = ta.selectionStart; if (tokAt(ta.value, pos)) return;
+      if (bar.querySelector('.c-all').checked && /^[a-z]$/i.test(e.data)) {
+        e.preventDefault(); insertAt(ta, (mk.value && ta.value.slice(ta.value.lastIndexOf('\n', pos - 1) + 1, pos) === '' ? mk.value + ' ' : '') + e.data.toUpperCase()); return;
+      }
       var line = ta.value.slice(ta.value.lastIndexOf('\n', pos - 1) + 1, pos), isLat = /^[a-z]$/.test(e.data), isLetter = /^\p{L}$/u.test(e.data);
       if (line === '' && mk.value && isLetter) {            // v316: أول سطر بالحقل (أو سطر فاضي) يبدي بالعلامة تلقائياً + كابيتال
         e.preventDefault(); insertAt(ta, mk.value + ' ' + (cap.checked && isLat ? e.data.toUpperCase() : e.data)); return;
@@ -4028,6 +4053,23 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     refresh();
   }
+  /* v357: Caps Lock مضغوط بالغلط → أول حرف بأول السطر كابيتال والباقي صغير */
+  var capsTyped = null;
+  function isField(t) { return t && t.matches && t.matches('input[type="text"][name*="_param_"], textarea[name*="_param_"]'); }
+  document.addEventListener('keydown', function (e) {
+    capsTyped = (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && e.getModifierState && e.getModifierState('CapsLock')) ? e.key : null;
+  }, true);
+  document.addEventListener('beforeinput', function (e) {
+    var t = e.target, k = capsTyped; capsTyped = null;
+    if (!k || k !== e.data || e.inputType !== 'insertText' || !/^[a-z]$/i.test(k) || !isField(t) || t.readOnly) return;
+    var box = t.parentNode, all = box && box.querySelector('.c-all'), cap = box && box.querySelector('.c-cap'), mk = box && box.querySelector('.s-mk');
+    if ((all && all.checked) || (cap && !cap.checked)) return;
+    var pos = t.selectionStart, line = t.value.slice(t.value.lastIndexOf('\n', pos - 1) + 1, pos);
+    var ch = startOfLine(t.value, pos) ? k.toUpperCase() : k.toLowerCase();
+    if (mk && mk.value && line === '') ch = mk.value + ' ' + ch;
+    e.preventDefault(); e.stopImmediatePropagation();
+    insertAt(t, ch);
+  }, true);
   function init() {
     document.querySelectorAll('textarea.lis-autoresize[data-param-name][name^="ot"]').forEach(enhance);
     var f = window.lisCleanupText;       // «تدقيق الكتابة» لا يلمس رموز الأسهم

@@ -130,6 +130,15 @@ def doctor_files():
         return jsonify(ok=False, error=str(e))
 
 
+@A.bp.route("/accounts/people")
+def people_list():
+    p = A.args()[0]
+    db = A.db_open()
+    visits, _ = A.load(db, p)
+    db.close()
+    return jsonify({k: sorted({n for v in visits for n in A.people(v)[k] if n}) for k in ("exam", "ref", "lab")})
+
+
 @A.bp.route("/accounts/xlsx")
 def xlsx():
     from openpyxl import Workbook
@@ -187,7 +196,8 @@ def xlsx():
             leave = sum(r)
         if leave:
             rows.append(["", "أجور الإجازة", "", "", float(leave)])
-        title = doctor_title(db, p, name, leave) if kind == "exam" else f"كشف {name} — {p.replace('_', ' إلى ')}"
+        sp = A.shown(db, p)
+        title = doctor_title(db, sp if len(p) != 7 else p, name, leave) if kind == "exam" else f"كشف {name} — {sp.replace('_', ' إلى ')}"
         ws.title = "الكشف"
         sheet(ws, title, ["التاريخ", "اسم المريض", "العمر", "التحاليل", "المبلغ"], rows, ["", "المجموع", "", "", float(total + leave)])
     else:
@@ -196,7 +206,7 @@ def xlsx():
                  " | ".join(f"{a}: {c:,.0f}" for a, _, c in v["sent"]), " | ".join(f"{a}: {c:,.0f}" for a, _, c in v["fees"]),
                  float(v["exp"]), v["notes"] or ""] for v in visits]
         t = A.totals(visits, general)
-        sheet(ws, A.default_title(p, "", "", "الحسابات"), ["التاريخ", "اسم المريض", "الجنس", "العمر", "المرسل", "التحاليل", "الوارد", "مرسلة لمختبرات", "الفاحص وأجره", "صرفيات المريض", "الملاحظات"],
+        sheet(ws, A.default_title(A.shown(db, p) if len(p) != 7 else p, "", "", "الحسابات"), ["التاريخ", "اسم المريض", "الجنس", "العمر", "المرسل", "التحاليل", "الوارد", "مرسلة لمختبرات", "الفاحص وأجره", "صرفيات المريض", "الملاحظات"],
               rows, ["", "المجموع", "", "", "", "", float(t["paid"]), float(t["sent"]), float(t["fees"]), float(t["vexp"]), ""])
         sheet(wb.create_sheet("الصرفيات"), "الصرفيات العامة", ["التاريخ", "النوع", "المبلغ", "البيان"],
               [[g["day"], g["kind"], float(g["amount"]), g["note"]] for g in general], ["", "المجموع", float(t["gexp"]), ""])
@@ -325,7 +335,13 @@ JS = """
 <label>اسم المختبر الصحيح<input id="vdl" list="vdll"></label><datalist id="vdll"></datalist>
 </fieldset>
 <p style="color:#64748b">مبلغ المريض وأسعار التحاليل مقفلة هنا. <a id="vdlink" target="_top">تعديل المبلغ من بيانات الزيارة</a></p>
-<button type="button" class="ok" id="vdsave">حفظ</button> <button type="button" class="alt" onclick="document.getElementById('vd').close()">إلغاء</button></dialog>
+<button type="button" class="ok" id="vdsave">حفظ</button> <button type="button" class="alt" onclick="document.getElementById('vd').close()">إلغاء</button>
+<div style="border-top:1px solid #ddd;margin-top:12px;padding-top:8px"><label>حذف هذه الزيارة نهائياً (مع تحاليلها ونتائجها وفاتورتها) — كلمة مرور الحذف<input type="password" id="vddp" autocomplete="new-password"></label><button type="button" id="vddel" style="background:#b91c1c;color:#fff">حذف الزيارة</button></div></dialog>
+<dialog id="cx_xd" style="border:2px solid #205072;border-radius:12px;width:min(460px,92vw);direction:rtl"><h3>تصدير مخصص</h3>
+<label style="display:block;margin:6px 0">من <input type="date" id="cx_xf"></label><label style="display:block;margin:6px 0">إلى <input type="date" id="cx_xt"></label>
+<label style="display:block;margin:6px 0">نوع الكشف <select id="cx_xk"><option value="">كل الحسابات</option><option value="exam">طبيب فاحص</option><option value="ref">مختبر / جهة مرسلة لنا</option><option value="lab">مختبر أرسلنا له</option></select></label>
+<label style="display:block;margin:6px 0">الاسم <select id="cx_xn" disabled></select></label>
+<button type="button" onclick="xgo('view')">عرض</button> <button type="button" onclick="xgo('pdf')">PDF</button> <button type="button" onclick="xgo('xlsx')">Excel</button> <button type="button" class="alt" onclick="document.getElementById('cx_xd').close()">إغلاق</button></dialog>
 <script>
 var VID=0;
 function $v(i){return document.getElementById(i)}
@@ -336,11 +352,23 @@ async function vd(id){
  VID=id;$v('vdn').textContent=j.name;$v('vdc').value=j.center;opts($v('vdcl'),j.centers);opts($v('vdll'),j.labs);
  const s=$v('vde');s.innerHTML='';s.add(new Option('— بدون تغيير —',''));j.examiners.forEach(x=>s.add(new Option(x,x)));s.value=j.examiners.includes(j.examiner)?j.examiner:'';
  $v('vdt').innerHTML='';j.tests.filter(t=>t.lab).forEach(t=>{const l=document.createElement('label');l.className='ck';const c=document.createElement('input');c.type='checkbox';c.value=t.id;l.append(c,' '+t.name+(t.lab?' ← '+t.lab:''));$v('vdt').append(l)});
- $v('vdl').value='';$v('vdf').hidden=!j.tests.some(t=>t.lab);$v('vdlink').href='/front-desk/visits/'+id+'/edit';$v('vd').showModal()}
+ $v('vddp').value='';$v('vdl').value='';$v('vdf').hidden=!j.tests.some(t=>t.lab);$v('vdlink').href='/front-desk/visits/'+id+'/edit';$v('vd').showModal()}
 $v('vdsave').onclick=async()=>{
  const body={center:$v('vdc').value,examiner:$v('vde').value,lab:$v('vdl').value,lab_tests:[...document.querySelectorAll('#vdt input:checked')].map(x=>+x.value)};
  const j=await (await fetch('/accounts/visit/'+VID,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json().catch(()=>({ok:false,error:'تعذّر الحفظ'}));
  if(!j.ok)return alert(j.error);location.reload()};
+$v('vddel').onclick=async()=>{if(!confirm('حذف الزيارة نهائياً؟ '+$v('vdn').textContent))return;
+ const r=await (await fetch('/api/delete/visit/'+VID,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$v('vddp').value})})).json().catch(()=>({ok:false,error:'تعذّر الحذف'}));
+ if(!r.ok)return alert(r.error);location.reload()};
+function xp(){let a=$v('cx_xf').value,b=$v('cx_xt').value||a;if(!a)return '';if(b<a)[a,b]=[b,a];return a===b?a:a+'_'+b}
+async function xnames(){const k=$v('cx_xk').value,s=$v('cx_xn');s.innerHTML='';s.disabled=!k;if(!k||!xp())return;
+ const j=await (await fetch('/accounts/people?p='+xp())).json();j[k].forEach(n=>s.add(new Option(n,n)));if(!j[k].length)s.add(new Option('ماكو أسماء بهذه الفترة',''))}
+function xopen(){const x='{{P}}';if(!$v('cx_xf').value){const d=x.split('_');$v('cx_xf').value=x.length===7?x+'-01':d[0];$v('cx_xt').value=x.length===7?x+'-'+String(new Date(+x.slice(0,4),+x.slice(5),0).getDate()).padStart(2,'0'):(d[1]||d[0])}xnames();$v('cx_xd').showModal()}
+['cx_xf','cx_xt','cx_xk'].forEach(i=>$v(i).onchange=xnames);
+function xgo(t){const p=xp(),k=$v('cx_xk').value,n=$v('cx_xn').value;if(!p)return alert('حدد التاريخ');if(k&&!n)return alert('اختر الاسم');
+ const u='p='+p+'&kind='+k+'&name='+encodeURIComponent(n)+'&il='+($v('il').checked?1:0)+'&o='+$v('o').value;
+ if(t==='view')location.href='/accounts?'+u;else if(t==='pdf')window.open('/accounts/pdf?view=1&'+u);
+ else fetch('/accounts/xlsx?save=1&'+u).then(r=>r.json()).then(j=>{if(!j.ok)alert(j.error);else if(!j.opened)alert('انحفظ الملف:\\n'+j.path)}).catch(()=>alert('تعذّر إنشاء الملف'))}
 function q(){return 'p={{P}}&kind={{K}}&name={{N}}&il='+($v('il').checked?1:0)+'&o='+$v('o').value}
 async function xl(){const j=await (await fetch('/accounts/xlsx?save=1&'+q())).json().catch(()=>({ok:false,error:'تعذّر إنشاء الملف'}));
  if(!j.ok)return alert(j.error);if(!j.opened)alert('انحفظ الملف:\\n'+j.path)}

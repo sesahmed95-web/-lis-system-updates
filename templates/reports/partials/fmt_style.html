@@ -53,7 +53,7 @@
     if (e.under) s.setProperty('text-decoration', 'underline', 'important');
     if (e.align) { s.setProperty('text-align', e.align, 'important'); if (getComputedStyle(el).display === 'inline') s.setProperty('display', 'inline-block', 'important'); }
     if (e.size) s.setProperty('font-size', e.size + 'px', 'important');
-    if (e.color) s.setProperty('color', e.color, 'important');
+    if (e.color) { s.setProperty('color', e.color, 'important'); s.setProperty('-webkit-text-fill-color', e.color, 'important'); }
     if (e.lh) s.setProperty('line-height', String(e.lh), 'important');   /* v322: تباعد الأسطر */
     if (e.ws != null) s.setProperty('word-spacing', e.ws + 'px', 'important');   /* v324: التباعد بين الكلمات */
     if (e.bg) s.setProperty('background-color', e.bg, 'important');   /* v324: تظليل الحقل */
@@ -65,7 +65,7 @@
       if (e.bold) c.style.setProperty('font-weight', '700', 'important'); if (e.size) c.style.setProperty('font-size', e.size + 'px', 'important');
       if (e.lh) c.style.setProperty('line-height', String(e.lh), 'important');
       if (e.ws != null) c.style.setProperty('word-spacing', e.ws + 'px', 'important');
-      if (e.color) c.style.setProperty('color', e.color, 'important'); if (e.under) c.style.setProperty('text-decoration', 'underline', 'important');
+      if (e.color) (c.style.setProperty('color', e.color, 'important'), c.style.setProperty('-webkit-text-fill-color', e.color, 'important')); if (e.under) c.style.setProperty('text-decoration', 'underline', 'important');
       if (e.narrow) { c.style.setProperty('font-family', "'Arial Narrow',Arial,sans-serif", 'important'); c.style.setProperty('font-stretch', 'condensed', 'important'); }
     });
     if (e.mark) { var m = document.createElement('span'); m.className = 'rf-mark'; m.textContent = ' ' + e.mark; m.style.cssText = 'font-weight:700;color:#b91c1c'; el.appendChild(m); }
