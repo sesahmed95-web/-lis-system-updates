@@ -1,0 +1,35 @@
+{% set d = lab_price_data() %}
+<div class="card" dir="rtl">
+  <form method="get" action="{{ url_for('rates') }}" style="display:flex;gap:8px;flex-wrap:wrap">
+    <input type="hidden" name="tab" value="labs">
+    <select name="kind" onchange="this.form.lab.value='';this.form.submit()">
+      <option value="partner" {{ 'selected' if d.kind=='partner' }}>مختبرات نرسل لها</option>
+      <option value="center" {{ 'selected' if d.kind=='center' }}>مختبرات ترسل لنا</option></select>
+    <select name="lab" onchange="this.form.submit()">{% for l in d.labs %}<option value="{{ l.id }}" {{ 'selected' if l.id==d.lab }}>{{ l.name }}</option>{% else %}<option value="">لا يوجد مختبر بعد</option>{% endfor %}</select>
+  </form>
+  <form method="post" action="{{ url_for('lab_add') }}" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <input type="hidden" name="kind" value="{{ d.kind }}">
+    <input name="name" required placeholder="اسم مختبر جديد ({{ 'يرسل لنا' if d.kind=='center' else 'نرسل له' }})" dir="auto" style="min-width:260px">
+    <button class="btn small">➕ إضافة مختبر</button>
+  </form>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center">
+    <b>تصدير قائمة هذا المختبر:</b>
+    {% for f, n in [('pdf','PDF'),('docx','Word'),('xlsx','Excel')] %}<a class="btn small" href="{{ url_for('lab_price_export', kind=d.kind, lab=d.lab, fmt=f) }}">{{ n }}</a>{% endfor %}
+    <b>أسعارنا العامة:</b>
+    {% for f, n in [('pdf','PDF'),('docx','Word'),('xlsx','Excel')] %}<a class="btn small secondary" href="{{ url_for('lab_price_export', lab=0, fmt=f) }}">{{ n }}</a>{% endfor %}
+    {% if d.kind == 'center' and d.lab %}<form method="post" action="{{ url_for('lab_price_copy') }}"><input type="hidden" name="kind" value="center"><input type="hidden" name="lab" value="{{ d.lab }}"><button class="btn small secondary">نسخ أسعارنا للناقص</button></form>{% endif %}
+  </div>
+  <input type="search" placeholder="🔎 ابحث بهذي القائمة" oninput="var q=this.value.toLowerCase();document.querySelectorAll('#labRows tr[data-n]').forEach(function(r){r.style.display=r.dataset.n.toLowerCase().indexOf(q)<0?'none':''})">
+  <form method="post" action="{{ url_for('lab_price_save') }}">
+    <input type="hidden" name="kind" value="{{ d.kind }}"><input type="hidden" name="lab" value="{{ d.lab }}">
+    <table><thead><tr><th>التحليل عندنا</th><th>اسمه مثل ما يكتبه المختبر</th><th>السعر</th></tr></thead><tbody id="labRows">
+    {% for r in d.rows %}<tr data-n="{{ r.name }} {{ r.alias or '' }}"><td>{{ r.name }}<input type="hidden" name="tid" value="{{ r.id }}"></td>
+      <td><input name="alias_{{ r.id }}" value="{{ r.alias or '' }}" dir="auto" style="width:100%"></td>
+      <td><input type="number" min="0" step="any" name="price_{{ r.id }}" value="{% if r.price is not none %}{{ r.price|int if r.price == r.price|int else r.price }}{% endif %}" dir="ltr" style="width:120px"></td></tr>{% endfor %}
+    <tr><td><select name="new_tid"><option value="">➕ إضافة تحليل…</option>{% for t in d.tests if t.id not in d.rows|map(attribute='id') %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select></td>
+      <td><input name="new_alias" dir="auto" style="width:100%"></td><td><input type="number" min="0" step="any" name="new_price" dir="ltr" style="width:120px"></td></tr>
+    </tbody></table>
+    <p class="muted">لحذف تحليل من قائمة المختبر امسح سعره واحفظ.</p>
+    <button class="btn" type="submit">حفظ</button>
+  </form>
+</div>

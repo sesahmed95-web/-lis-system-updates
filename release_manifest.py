@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 # يُولَّد تلقائياً بـ verify_release.py --write — لا تعدّله يدوياً
 RELEASE = {
-    "version": 'v351',
+    "version": 'v352',
     "files": {
-        'accounts_daily.py': '6389c2b2ae8e8f2af8cd097515c5ab33f5e7a7d7be974a35c3782f19ceae137d',
+        'accounts_daily.py': 'e854bf20d92b2a2bee7ccb32e929f73a5d69c6cfbe2066f703b9f2014d3eae44',
         'accounts_search.py': '9ad36128d73c6fc44f8935a54bb83c74f5abf8ce048f9cc365ce3d44207b5b69',
-        'app.py': 'b8ee72b76431f7d61d2c7fcfa877034d064072c767a0f5f0068c7e9249f0d994',
+        'app.py': '283da42de4c205e3221d530bc838323f813c3a0cf60774515f14bdb52151d058',
         'astm_host.py': '4a8e048694685b76e6c4e945081efe3acd231387ade196c44b10d857d553b278',
         'barcode_gen.py': '9d3412014069f539c3ef5f92ded62db8c2474b9a651f222c3952f13ffcdc4fb8',
         'catalog_sync.py': 'a750e7921f983582faa70ac5255cb3c5bb4b5a9f61d4494cca2ddb8dbe898b82',
@@ -176,7 +176,7 @@ RELEASE = {
         'templates/front_desk/recent_visits.html': 'a00af96010f7461e926c55fb8873f97c4ba6f21d3f6e736a97faf285d13bdbf0',
         'templates/front_desk/results.html': 'e88e363a8b1077b5899b9c077fd6eaabf402400c0dc9b61a5f37d1ba2f2f444c',
         'templates/front_desk/visit_edit.html': '26e329eac2ccf5b34a4842d9e7f38aaf8c96a557da45fe0b252bdfb47ec05533',
-        'templates/front_desk/visit_results_entry.html': '6c6f58db6b873e1d85893c687c5ee08b74e3df215e9c453e1ab3fbd382b37005',
+        'templates/front_desk/visit_results_entry.html': '43096d2afcd46340f7d88af8aca6588cb928cccc280cd985392c41769a1857e1',
         'templates/front_desk/visits.html': 'b69de6c7e2ea6834991211a26a99592f1a34bac4766a978ee7836e522aa09b45',
         'templates/designer/generated.html': '3abdf73df69d18a64eb8269f1829741af6ed06b2eed7467649ed83ea21900ac2',
         'templates/designer/layout.html': '7bfc1fb527f689c4d182ff2402030cd3b606703cbe0e83ccc3bb29a2ed13fb6e',

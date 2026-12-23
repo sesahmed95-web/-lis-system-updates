@@ -1,0 +1,15 @@
+{% set d = lab_price_data() %}
+<div class="card" dir="rtl">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+    <a class="btn small {{ '' if d.kind=='partner' else 'secondary' }}" href="{{ url_for('rates', tab='cmp', kind='partner') }}">مختبرات نرسل لها</a>
+    <a class="btn small {{ '' if d.kind=='center' else 'secondary' }}" href="{{ url_for('rates', tab='cmp', kind='center') }}">مختبرات ترسل لنا</a>
+    <a class="btn small" href="{{ url_for('lab_price_compare_export', kind=d.kind) }}">تصدير المقارنة Excel</a>
+  </div>
+  {% if d.cmp.rows %}
+  <p class="muted">{% if d.kind=='partner' %}الأخضر = أرخص مختبر. الأحمر = كلفته أعلى من سعرنا (خسارة).{% else %}«بدون سعر» = يطلع فارغ مع تنبيه عند تسجيل زيارة من ذاك المختبر.{% endif %}</p>
+  <div style="overflow-x:auto"><table><thead><tr><th>التحليل</th><th>سعرنا</th>{% for n in d.cmp.labs %}<th>{{ n }}</th>{% endfor %}</tr></thead><tbody>
+  {% for r in d.cmp.rows %}<tr><td dir="auto">{{ r.name }}</td><td>{{ '{:,.0f}'.format(r.our) if r.our else '⚠ 0' }}</td>
+    {% for p in r.prices %}<td style="{% if p is not none and d.kind=='partner' and r.our and p > r.our %}background:#fecaca;color:#111{% elif p is not none and p == r.low %}background:#bbf7d0;color:#111{% endif %}">{{ '{:,.0f}'.format(p) if p is not none else 'بدون سعر' }}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="muted">ماكو أسعار مختبرات بعد. أضفها من تبويب «أسعار المختبرات» أو من الاستيراد.</p>{% endif %}
+</div>

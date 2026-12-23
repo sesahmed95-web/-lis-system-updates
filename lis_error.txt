@@ -101,3 +101,24 @@ Traceback (most recent call last):
   File "/tmp/r51/accounts_daily.py", line 552, in browser
     raise RuntimeError("لم أجد متصفح Edge أو Chrome لتوليد PDF")
 RuntimeError: لم أجد متصفح Edge أو Chrome لتوليد PDF
+
+--- 2026-12-23 /accounts/pdf
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/r51/accounts_daily.py", line 644, in pdf
+    return send_file(save_pdf(*args()), as_attachment=not request.args.get("view"))
+                     ~~~~~~~~^^^^^^^^^
+  File "/tmp/r51/accounts_daily.py", line 578, in save_pdf
+    subprocess.run([browser(), "--headless", "--disable-gpu", "--no-sandbox", "--no-pdf-header-footer",
+                    ~~~~~~~^^
+  File "/tmp/r51/accounts_daily.py", line 564, in browser
+    raise RuntimeError("لم أجد متصفح Edge أو Chrome لتوليد PDF")
+RuntimeError: لم أجد متصفح Edge أو Chrome لتوليد PDF

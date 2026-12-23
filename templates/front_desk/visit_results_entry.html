@@ -3669,12 +3669,12 @@ document.addEventListener('DOMContentLoaded', function () {
   function apply() {
     if (busy || !g.classList.contains('uni-on')) { return; } busy = true;
     try {
-      g.classList.remove('uni-many');
+      var _many = false;   /* v351: لا نحذف ثم نضيف الأصناف كل مرة (كان يسبب حلقة تحديث لا تنتهي تُغلق القوائم المنسدلة) */
       Array.prototype.forEach.call(g.querySelectorAll('tr.uni-hdr'), function (r) { r.remove(); });
       var rows = visRows(), mn = 150, mu = 40, mr = 70, mv = 90;
       Array.prototype.forEach.call(g.querySelectorAll('tr > .lis-inr-bar'), function (bar) { var tr = bar.parentNode; if (tr.lastElementChild !== bar) tr.appendChild(bar); });
       var vb = Array.prototype.slice.call(g.querySelectorAll('.rb-box')).filter(function (b) { return b.offsetParent !== null && b.querySelector('thead'); });
-      vb.forEach(function (b, i) { b.classList.toggle('uni-nohd', i > 0); var th = b.querySelector('thead'); if (th) th.style.display = ''; });
+      vb.forEach(function (b, i) { var th = b.querySelector('thead'); if (th) th.style.display = ''; });
       rows.forEach(function (r) {
         var n = r.cells[0], u = r.cells[1], rg = r.cells[2], rs = r.cells[3];
         if (n) { var t = (n.firstChild && n.firstChild.nodeType === 3 ? n.firstChild.textContent : n.textContent).trim(); mn = Math.max(mn, tw(t, n) + 40); }
@@ -3700,7 +3700,7 @@ document.addEventListener('DOMContentLoaded', function () {
       var total = rows.length, done = false;
       /* v320: لو العرض يكفي لعمودين+ والكروت المعروضة 2 أو أكثر: نوزّعها بأعمدة على حدود الكروت (الفلم الدموي بجانب CBC مثلاً) بدل ما يبقى فراغ على الجنب.
          التوزيع الأمثل حسب الارتفاع التقريبي (سطر نص = 1.8)، وإذا كرت واحد ياخذ أكثر من 75% من المحتوى نرجع للتوزيع القديم (بالأسطر). */
-      Array.prototype.forEach.call(g.querySelectorAll('.uni-colbreak'), function (x) { x.classList.remove('uni-colbreak'); });
+      var _oldBr = Array.prototype.slice.call(g.querySelectorAll('.uni-colbreak')); _oldBr.forEach(function (x) { x.__keep = 0; });
       var bxs = Array.prototype.slice.call(g.querySelectorAll('.rb-box')).filter(function (b) { return b.offsetParent !== null; });
       if (fit > 1 && bxs.length >= 2) {
         var wts = bxs.map(function (b) {
@@ -3713,14 +3713,14 @@ document.addEventListener('DOMContentLoaded', function () {
           for (var i = start; i <= bxs.length - left; i++) { acc += wts[i]; cuts.push(i + 1); part(i + 1, left - 1, cuts, Math.max(cur, acc)); cuts.pop(); }
         })(0, nc, [], 0);
         if (best && Math.max.apply(null, wts) <= tot * 0.75 && best.mx <= tot * 0.8) {
-          g.style.setProperty('--n-cols', nc); g.classList.add('uni-many');
-          best.cuts.forEach(function (ci) { var bx = bxs[ci]; if (bx) { bx.classList.add('uni-colbreak'); bx.classList.remove('uni-nohd'); } });
+          g.style.setProperty('--n-cols', nc); if (!g.classList.contains('uni-many')) g.classList.add('uni-many'); _many = true;
+          best.cuts.forEach(function (ci) { var bx = bxs[ci]; if (bx) { if (!bx.classList.contains('uni-colbreak')) bx.classList.add('uni-colbreak'); bx.__keep = 1; if (bx.classList.contains('uni-nohd')) bx.classList.remove('uni-nohd'); } });
           done = true;
         }
       }
       if (!done && total > ROWS_PER_COL && fit > 1) {
         var ncol = Math.min(fit, Math.ceil(total / ROWS_PER_COL)), per = Math.max(ROWS_PER_COL, Math.ceil(total / ncol));
-        g.style.setProperty('--n-cols', ncol); g.classList.add('uni-many');
+        g.style.setProperty('--n-cols', ncol); if (!g.classList.contains('uni-many')) g.classList.add('uni-many'); _many = true;
         var hd = g.querySelector('thead tr');
         for (var k = per; k < total; k += per) {
           var at = rows[k]; if (!at || !hd) break;
@@ -3729,6 +3729,9 @@ document.addEventListener('DOMContentLoaded', function () {
           at.parentNode.insertBefore(c, at);
         }
       }
+      _oldBr.forEach(function (x) { if (!x.__keep) x.classList.remove('uni-colbreak'); });
+      if (!_many && g.classList.contains('uni-many')) g.classList.remove('uni-many');
+      vb.forEach(function (b, i) { var w = i > 0 && !b.classList.contains('uni-colbreak'); if (b.classList.contains('uni-nohd') !== w) b.classList.toggle('uni-nohd', w); });
     } finally { busy = false; }
   }
   window.lisUni312 = apply;

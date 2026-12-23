@@ -1,0 +1,44 @@
+<style>
+  .acct-note-print { display:none; border:1.5px solid #205072; background:#F8FAFC; border-radius:6px; padding:8px 12px; margin:0 0 12px; white-space:pre-wrap; font-size:14px; }
+  @media print { .acct-tools { display:none !important; } .acct-note-print.has { display:block !important; } }
+</style>
+<div class="card acct-tools no-print" dir="rtl">
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    {% if acct_phone_url %}
+    <form method="POST" action="{{ acct_phone_url }}" style="display:flex; gap:6px; align-items:center; margin:0;">
+      <label>📱 رقم واتساب:</label>
+      <input name="phone" dir="ltr" value="{{ acct_phone or '' }}" placeholder="07xxxxxxxxx" style="width:150px;">
+      <input type="hidden" name="month" value="{{ acct_period }}">
+      <button class="btn small secondary" type="submit">حفظ الرقم</button>
+    </form>
+    {% endif %}
+    {% if acct_print_url %}<a class="btn small secondary" target="_blank" href="{{ acct_print_url }}">🖨 طباعة</a>{% endif %}
+    {% if acct_pdf_url %}<a class="btn small secondary" href="{{ acct_pdf_url }}">⬇️ PDF</a>{% endif %}
+    {% if acct_wa_url %}
+    <form method="POST" action="{{ acct_wa_url }}" style="margin:0;" onsubmit="return confirm('إرسال الكشف عبر واتساب؟');">
+      <button class="btn small" type="submit">📤 إرسال واتساب</button>
+    </form>
+    {% endif %}
+  </div>
+  <div style="margin-top:10px;">
+    <label style="font-weight:600;">📝 ملاحظة أعلى الكشف (تظهر بالطباعة وبملف الـPDF):</label>
+    <textarea id="acctNote" rows="2" style="width:100%; box-sizing:border-box;" placeholder="اكتب ملاحظة...">{{ acct_note or '' }}</textarea>
+    <span id="acctNoteMsg" class="muted" style="font-size:12px;"></span>
+  </div>
+</div>
+<div class="acct-note-print {{ 'has' if acct_note }}" dir="rtl">{{ acct_note or '' }}</div>
+<script>
+(function () {
+  var t = document.getElementById('acctNote'), m = document.getElementById('acctNoteMsg'), pr = document.querySelector('.acct-note-print');
+  if (!t) return;
+  function save() {
+    fetch('/accounts/note', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: {{ acct_kind|tojson }}, key: {{ (acct_key|string)|tojson }}, period: {{ (acct_period|string)|tojson }}, text: t.value }) })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        m.textContent = j.ok ? '✓ تم حفظ الملاحظة' : '⚠ تعذّر الحفظ';
+        if (j.ok && pr) { pr.textContent = t.value; pr.classList.toggle('has', !!t.value.trim()); }
+      }).catch(function () { m.textContent = '⚠ خطأ اتصال'; });
+  }
+  t.addEventListener('blur', save);
+})();
+</script>

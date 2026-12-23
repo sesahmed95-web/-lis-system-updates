@@ -34,6 +34,17 @@ def short_names(db):
     return {r["name"]: (r["short_name"] or "").strip() or NICE.get((r["code"] or "").upper(), r["code"] or r["name"])
             for r in db.execute("SELECT name, code, short_name FROM test_definitions")}
 
+_TITLE = re.compile(r"^\s*(الدكتورة|الدكتور|دكتورة|دكتور|د\s*[.\-]?|dr\.?)\s*", re.I)
+_COMPOUND = {"عبد", "ابو", "أبو", "ام", "أم", "بنت", "ابن"}
+
+def sd(n):
+    """اسم الطبيب بشكل مختصر للعرض فقط: د.خليل / د.هدى / د.اسراء (الاسم الكامل يبقى بقاعدة البيانات)."""
+    n = _TITLE.sub("", (n or "").strip()).strip()
+    if not n: return (n or "")
+    w = n.split()
+    first = " ".join(w[:2]) if len(w) > 1 and w[0] in _COMPOUND else w[0]
+    return "د." + first
+
 def short_lab(n):
     """مختبر الكرامه -> م.الكرامه"""
     return re.sub(r"^\s*(المختبر|مختبر)\s+", "م.", n or "")
@@ -64,7 +75,7 @@ def load(db, p):
         v["tl"] = [(sn.get(t["name"], t["name"]), float(t["pr"] or 0)) for t in tests if not t["hid"]]
         v["tests"] = ", ".join(sn.get(t["name"], t["name"]) for t in tests if not t["hid"])
         v["sent"] = [(short_lab(t["lab"]), sn.get(t["name"], t["name"]), t["cost"] or 0) for t in tests if t["lab"]]
-        v["fees"] = [(a, sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
+        v["fees"] = [(sd(a), sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
         # visits.expenses تشمل كلفة المرسَل، فنطرحها حتى لا تنحسب مرتين
         v["exp"] = max((v["expenses"] or 0) - sum(s[2] for s in v["sent"]), 0)
         v["ref"] = short_lab(v["center"] or v["doc"])
@@ -372,6 +383,7 @@ def build(p, kind="", name="", ui=False):
     lo, hi = span(p)
     leaves = {}
     for r in db.execute("SELECT * FROM acc_leave"):
+        r = {**dict(r), "doctor": sd(r["doctor"])}
         y, m = map(int, r["month"].split("-"))
         if lo <= f'{r["month"]}-01' and hi >= f'{r["month"]}-{monthrange(y, m)[1]}':
             leaves[r["doctor"]] = leaves.get(r["doctor"], 0) + r["amount"]
@@ -452,7 +464,7 @@ def build(p, kind="", name="", ui=False):
     c.update(tiles=[("الوارد", t["paid"]), ("الصرفيات", t["vexp"] + t["gexp"]), ("المختبرات المرسل لها", t["sent"]),
                     ("أجور الفاحصين", t["fees"] + sum(leaves.values())),
                     ("الصافي", t["net"] - sum(leaves.values()))],
-             doctors=[r[0] for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order")])
+             doctors=[sd(r[0]) for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order")])
     c["xkinds"] = sorted({"نقل", "مواد وكتات", "رواتب", "إيجار", "كهرباء", "صيانة", "أخرى"} | {r[0] for r in db.execute("SELECT kind FROM acc_expense") if r[0]})
     alerts, spell = [], {}
     for v in visits:
@@ -470,7 +482,7 @@ def build(p, kind="", name="", ui=False):
             for l, _, cost in v["sent"]: due[("lab", l)] = due.get(("lab", l), 0) + cost
             for doc, _, fee in v["fees"]: due[("exam", doc)] = due.get(("exam", doc), 0) + fee
         for doc, amount in leaves.items(): due[("exam", doc)] = due.get(("exam", doc), 0) + amount
-        done = {(r["kind"], r["name"]): r for r in db.execute("SELECT * FROM acc_paid WHERE month=?", (p,))}
+        done = {(r["kind"], sd(r["name"]) if r["kind"] == "exam" else r["name"]): r for r in db.execute("SELECT * FROM acc_paid WHERE month=?", (p,))}
         for (kd, nm), amount in sorted(due.items()):
             r = done.get((kd, nm))
             pays.append(dict(kind=kd, name=nm, due=amount, paid=r["amount"] if r else 0, on=r["paid_on"] if r else ""))
@@ -483,16 +495,16 @@ def build(p, kind="", name="", ui=False):
         q = lambda sql: sorted({short_lab(r[0]) for r in db.execute(sql) if r[0]})
         c["parties"] = [("ref", "مختبرات ترسل لنا", q("SELECT name FROM referral_centers")),
                         ("lab", "مختبرات نرسل لها", q("SELECT DISTINCT forwarded_lab_name FROM order_tests")),
-                        ("exam", "الأطباء الفاحصون", sorted(set(c["doctors"]) | {f[0] for v in visits for f in v["fees"]}))]
+                        ("exam", "الأطباء الفاحصون", sorted({sd(x) for x in c["doctors"]} | {f[0] for v in visits for f in v["fees"]}))]
     if ui and len(p) == 10:
         mv, mg = load(db, p[:7])
-        lv = {r["doctor"]: r["amount"] for r in db.execute("SELECT * FROM acc_leave WHERE month=?", (p[:7],))} if il else {}
+        lv = {sd(r["doctor"]): r["amount"] for r in db.execute("SELECT * FROM acc_leave WHERE month=?", (p[:7],))} if il else {}
         mt, owe = totals(mv, mg), {}
         for v in mv:
             for l, _, cost in v["sent"]: owe[("lab", l)] = owe.get(("lab", l), 0) + cost
             for doc, _, fee in v["fees"]: owe[("exam", doc)] = owe.get(("exam", doc), 0) + fee
         for doc, amount in lv.items(): owe[("exam", doc)] = owe.get(("exam", doc), 0) + amount
-        got = {(r["kind"], r["name"]): r["amount"] for r in db.execute("SELECT * FROM acc_paid WHERE month=?", (p[:7],))}
+        got = {(r["kind"], sd(r["name"]) if r["kind"] == "exam" else r["name"]): r["amount"] for r in db.execute("SELECT * FROM acc_paid WHERE month=?", (p[:7],))}
         c["mtiles"] = [("الوارد", mt["paid"]), ("الصرفيات", mt["vexp"] + mt["gexp"]), ("المختبرات المرسل لها", mt["sent"]),
                        ("أجور الفاحصين", mt["fees"] + sum(lv.values())), ("الصافي", mt["net"] - sum(lv.values())),
                        ("بعد بذمتك", sum(max(a - got.get(k, 0), 0) for k, a in owe.items()))]
@@ -657,9 +669,9 @@ def act(action):
     elif action == "expense":
         db.execute("INSERT INTO acc_expense(day,amount,note,kind) VALUES(?,?,?,?)", (f["day"], float(f["amount"]), f.get("note", ""), f.get("kind_x", "")))
     elif action == "leave":
-        db.execute("INSERT OR REPLACE INTO acc_leave VALUES(?,?,?)", (f["month"], f["doctor"].strip(), float(f["amount"])))
+        db.execute("INSERT OR REPLACE INTO acc_leave VALUES(?,?,?)", (f["month"], sd(f["doctor"]), float(f["amount"])))
         db.commit()
-        who = f["doctor"].strip()
+        who = sd(f["doctor"])
         try:
             save_pdf(f["month"], "exam", who)
         except Exception as e:

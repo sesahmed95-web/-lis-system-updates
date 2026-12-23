@@ -1,0 +1,103 @@
+
+--- 2026-12-22 /front-desk/visits/1/results
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/r47/app.py", line 2016, in wrapped
+    return view(*args, **kwargs)
+  File "/tmp/r47/app.py", line 11294, in visit_results_entry
+    return render_template("front_desk/visit_results_entry.html", visit=visit, boxes=boxes,
+                            prev_visits_count=effective_prev_count(db, visit_id, _pv_cfg, _pv_has_merge),
+    ...<6 lines>...
+                            balance=_visit_balance(db, visit_id),
+                            only_mode=only_mode, only_hidden=only_hidden)
+  File "/usr/local/lib/python3.13/site-packages/flask/templating.py", line 151, in render_template
+    return _render(app, template, context)
+  File "/usr/local/lib/python3.13/site-packages/flask/templating.py", line 132, in _render
+    rv = template.render(context)
+  File "/root/.local/lib/python3.13/site-packages/jinja2/environment.py", line 1295, in render
+    self.environment.handle_exception()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/root/.local/lib/python3.13/site-packages/jinja2/environment.py", line 942, in handle_exception
+    raise rewrite_traceback_stack(source=source)
+  File "/tmp/r47/templates/front_desk/visit_results_entry.html", line 1, in top-level template code
+    {% extends "base.html" %}
+  File "/tmp/r47/templates/base.html", line 311, in top-level template code
+    {% block content %}{% endblock %}
+    ^^^^^^^^^^^^^^^^^^^
+  File "/tmp/r47/templates/front_desk/visit_results_entry.html", line 4026, in block 'content'
+    {% include "_results_assist.html" %}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/lib/python3.13/site-packages/jinja2/environment.py", line 942, in handle_exception
+    raise rewrite_traceback_stack(source=source)
+  File "<unknown>", line 19, in template
+jinja2.exceptions.TemplateSyntaxError: Missing end of comment tag
+
+--- 2026-12-22 /front-desk/visits/1/results
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/r47/app.py", line 2016, in wrapped
+    return view(*args, **kwargs)
+  File "/tmp/r47/app.py", line 11294, in visit_results_entry
+    return render_template("front_desk/visit_results_entry.html", visit=visit, boxes=boxes,
+                            prev_visits_count=effective_prev_count(db, visit_id, _pv_cfg, _pv_has_merge),
+    ...<6 lines>...
+                            balance=_visit_balance(db, visit_id),
+                            only_mode=only_mode, only_hidden=only_hidden)
+  File "/usr/local/lib/python3.13/site-packages/flask/templating.py", line 151, in render_template
+    return _render(app, template, context)
+  File "/usr/local/lib/python3.13/site-packages/flask/templating.py", line 132, in _render
+    rv = template.render(context)
+  File "/root/.local/lib/python3.13/site-packages/jinja2/environment.py", line 1295, in render
+    self.environment.handle_exception()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/root/.local/lib/python3.13/site-packages/jinja2/environment.py", line 942, in handle_exception
+    raise rewrite_traceback_stack(source=source)
+  File "/tmp/r47/templates/front_desk/visit_results_entry.html", line 1, in top-level template code
+    {% extends "base.html" %}
+  File "/tmp/r47/templates/base.html", line 311, in top-level template code
+    {% block content %}{% endblock %}
+    ^^^^^^^^^^^^^^^^^^^
+  File "/tmp/r47/templates/front_desk/visit_results_entry.html", line 4026, in block 'content'
+    {% include "_results_assist.html" %}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/lib/python3.13/site-packages/jinja2/environment.py", line 942, in handle_exception
+    raise rewrite_traceback_stack(source=source)
+  File "<unknown>", line 19, in template
+jinja2.exceptions.TemplateSyntaxError: Missing end of comment tag
+
+--- 2026-12-23 /accounts/pdf
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 919, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 917, in full_dispatch_request
+    rv = self.dispatch_request()
+  File "/usr/local/lib/python3.13/site-packages/flask/app.py", line 902, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)  # type: ignore[no-any-return]
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/r51/accounts_daily.py", line 632, in pdf
+    return send_file(save_pdf(*args()), as_attachment=not request.args.get("view"))
+                     ~~~~~~~~^^^^^^^^^
+  File "/tmp/r51/accounts_daily.py", line 566, in save_pdf
+    subprocess.run([browser(), "--headless", "--disable-gpu", "--no-sandbox", "--no-pdf-header-footer",
+                    ~~~~~~~^^
+  File "/tmp/r51/accounts_daily.py", line 552, in browser
+    raise RuntimeError("لم أجد متصفح Edge أو Chrome لتوليد PDF")
+RuntimeError: لم أجد متصفح Edge أو Chrome لتوليد PDF
