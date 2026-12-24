@@ -3363,6 +3363,13 @@ def new_visit():
             _edt = parse_expected_text(expected_ready_text)
             if _edt:
                 expected_ready_at = _edt.strftime("%Y-%m-%dT%H:%M")
+        if not expected_ready_text and not expected_ready_at and request.form.getlist("tests"):
+            _ids = [int(x) for x in request.form.getlist("tests") if x.isdigit()]
+            if _ids and any(_BM_RE.search(f"{r[0]} {r[1]}") for r in db.execute(
+                    "SELECT code, name FROM test_definitions WHERE id IN (%s)" % ",".join("?" * len(_ids)), _ids)):
+                _set = get_setting(db, "portal_tat_overrides", "") or ""
+                if "BM" not in _set.upper():   # إذا محدد وقت للنخاع بالإعدادات فهو اللي ينعرض
+                    expected_ready_text = "عدة أيام"
         fasting = request.form.get("fasting", "Undefined")
         notes = request.form.get("notes", "")
         # المعلومات الصحية (Health Information) — خاصة بهذي الزيارة تحديداً.
@@ -3615,7 +3622,6 @@ def new_visit():
                 cloud_sync.trigger()
         except Exception:
             pass  # فشل البوابة ما لازم يفشّل حفظ الزيارة نفسها
-        flash(f"Visit #{reg_number} created successfully.")
 
         # موافقة الموظف على دمج نتائج تحاليل قديمة (من آخر زيارة سابقة
         # لنفس المريض) بتقرير هذي الزيارة الجديدة — تُسجَّل هنا بس عند
@@ -3742,7 +3748,7 @@ def sections_manage():
                 flash("تم حذف القسم.")
         elif act == "move_tests":
             sid = request.form.get("section_id", type=int)
-            ids = [int(x) for x in request.form.getlist("test_ids") if x.isdigit()]
+            ids = [int(x) for x in request.form.getlist("tests") if x.isdigit()]
             sec = db.execute("SELECT * FROM sections WHERE id=?", (sid,)).fetchone()
             if not sec or not ids:
                 flash("اختر القسم الهدف وتحليلاً واحدًا على الأقل.")
@@ -12015,6 +12021,22 @@ def parse_expected_text(text, now=None):
     if minutes <= 0 or left:
         return None
     return (now + timedelta(minutes=minutes)).replace(second=0, microsecond=0)
+
+
+@app.route("/api/open-pdf", methods=["POST"])
+@login_required
+def api_open_pdf():
+    """يحوّل الورقة (بتعديلاتها) إلى PDF ويفتحها ببرنامج الـPDF بالحاسبة."""
+    try:
+        folder = os.path.join(app.root_path, "pdf_out")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "paper_%s.pdf" % datetime.now().strftime("%Y%m%d_%H%M%S"))
+        _v86_html_to_pdf((request.get_json() or {}).get("html", ""), request.url_root, path)
+        os.startfile(path)                  # noqa: S606
+        return jsonify(ok=True)
+    except Exception as e:
+        app.logger.exception("open pdf")
+        return jsonify(ok=False, error=str(e)), 500
 
 
 @app.route("/api/expected/parse")
@@ -20518,76 +20540,6 @@ def _portal_make_pdf(visit_id):
 
 
 cloud_sync.set_pdf_maker(_portal_make_pdf)
-
-
-# ---------------- v376: صفحة البوابة عند المريض = نفس تقرير الـPDF (ترويسة + شعار + ترتيب) ----------------
-# بدل الجدول البسيط (اسم المختبر فوق اسم المريض). لو فشل أي شي نرجع للجدول القديم كما هو (لا يتأثر الرفع).
-_v376_cache = {}
-
-
-def _v376_portal_doc(db, visit_id):
-    try:
-        import portal_doc as _pd
-        try:
-            import ledger_sync as _ls
-            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u376"
-        except Exception:
-            _h = ""
-        _hit = _v376_cache.get(visit_id)
-        if _h and _hit and _hit[0] == _h:
-            return _hit[1]
-        from flask import has_request_context as _hrc
-
-        def _work():
-            _d = get_db()
-            _prev = {r["id"]: r["printed_at"] for r in _d.execute(
-                "SELECT ot.id, ot.printed_at FROM order_tests ot JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=?",
-                (visit_id,)).fetchall()}
-            try:
-                _html = _build_combined_designed_reports_html(visit_id)
-            finally:
-                _d2 = get_db()
-                for _o, _pa in _prev.items():
-                    _d2.execute("UPDATE order_tests SET printed_at=? WHERE id=?", (_pa, _o))
-                _d2.commit()
-            if not _html:
-                return None
-            return _pd.pack(_v187_enhance_html(_html), app.static_folder, app.static_url_path or "/static")
-        if _hrc():
-            doc = _work()
-        else:
-            with app.test_request_context("/", base_url=f"http://127.0.0.1:{os.environ.get('LIS_PORT', '9090')}/"):
-                session["interface"] = "both"
-                doc = _work()
-        if doc and _h:
-            if len(_v376_cache) > 60:
-                _v376_cache.clear()
-            _v376_cache[visit_id] = (_h, doc)
-        return doc
-    except Exception:
-        try:
-            _v74_log_exc("v376 portal doc failed")
-        except Exception:
-            pass
-        return None
-
-
-_v376_orig_build_payload = cloud_sync.build_payload
-
-
-def _v376_build_payload(*a, **k):
-    p = _v376_orig_build_payload(*a, **k)
-    try:
-        if p and p.get("status") == "ready" and p.get("results_html") and len(a) >= 2:
-            doc = _v376_portal_doc(a[0], int(a[1]))
-            if doc:
-                p["results_html"] = doc
-    except Exception:
-        pass
-    return p
-
-
-cloud_sync.build_payload = _v376_build_payload
 
 
 @app.route("/front-desk/visits/<int:visit_id>/portal-qr.png")

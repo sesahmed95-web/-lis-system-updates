@@ -178,6 +178,9 @@ def _eta_text(cfg, data):
         h_txt = {1: "ساعة", 2: "ساعتين"}.get(int(hours), f"{int(hours)} ساعات")
     else:
         h_txt = f"{hours:g} ساعة"
+    if hhmm and (hours >= 24 or eta_at.date() != start.date()):
+        # النتيجة بيوم ثاني: نعرض التاريخ بدل الساعة وحدها
+        return f"الوقت المتوقع: {eta_at.strftime('%Y-%m-%d')} الساعة {hhmm}"
     return f"الوقت المتوقع: حوالي {h_txt}" + (f" (قرابة الساعة {hhmm})" if hhmm else "")
 
 

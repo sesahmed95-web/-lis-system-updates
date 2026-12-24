@@ -50,7 +50,7 @@
   {% if key == 'NRBC' %}{% set un = (units.get(key) or '/100 WBC') %}{% else %}{% set un = (units.get(key) or '%') %}{% endif %}
   {% if (lbl|lower) not in _hid %}{% set _ = L.append({'label': lbl ~ ' :', 'val': val, 'unit': un, 'ex': false, 'rg': ((rng_show or {}).get(key) or '')}) %}{% endif %}
 {% endfor %}
-{% if not fr %}{% for lbl, key in left_extra %}{% if params.get(key) and (lbl|lower) not in _hid %}{% set _ = L.append({'label': lbl ~ ' :', 'val': params.get(key), 'unit': (units.get(key) or '%'), 'ex': false, 'rg': ((rng_show or {}).get(key) or '')}) %}{% endif %}{% endfor %}{% endif %}
+{% if not fr %}{% for lbl, key in left_extra %}{% if key != 'Blast' and params.get(key) and (lbl|lower) not in _hid %}{% set _ = L.append({'label': lbl ~ ' :', 'val': params.get(key), 'unit': (units.get(key) or '%'), 'ex': false, 'rg': ((rng_show or {}).get(key) or '')}) %}{% endif %}{% endfor %}{% endif %}
 
 {% if fr %}
 {# المؤطّر المرن: العمود الأيمن = Band / Metamyelocytes / Myelocytes / Promyelocytes / NRBCs / Blast (+ Coomb's لو أُرجع)، والريتك + Corrected أسفل Conclusion #}
@@ -58,13 +58,14 @@
                ('Metamyelocytes :', 'Metamyelocytes', units.get('Metamyelocytes') or '%'),
                ('Myelocytes :', 'Myelocytes', units.get('Myelocytes') or '%'),
                ('Promyelocytes :', 'Promyelocytes', units.get('Promyelocytes') or '%'),
-               ('NRBCs :', 'NRBC', units.get('NRBC') or '/100 WBC'),
                ('Blast :', 'Blast', units.get('Blast') or '%'),
+               ('NRBCs :', 'NRBC', units.get('NRBC') or '/100 WBC'),
                ("Coomb's test :", "Coomb's test", '')] %}
 {% else %}
 {% set rdef = [("Retic count :", 'Reticulocyte count', units.get('Reticulocyte count') or '%'),
                ("Corrected retic count:", 'Corrected Retic count', units.get('Corrected Retic count') or '%'),
                ("Coomb's test :", "Coomb's test", ''),
+               ("Blast :", 'Blast', units.get('Blast') or '%'),
                ("NRBCs:", 'NRBC', units.get('NRBC') or '/100 WBC')] %}
 {% endif %}
 {% set R = [] %}
@@ -259,18 +260,18 @@ window.addEventListener('load', function () {
   </tr>
   <tr>
     <td class="field-name">Basophils :</td><td class="pct-val">{{ params.get('Basophils', '') }}</td><td class="unit-val">{{ units.get('Basophils') or '%' }}{% set _rg = ((rng_show or {}).get('Basophils') or '') %}{% if _rg %}<span class="rng-x" style="display:block;font-size:.8em;font-weight:400;color:#555">{{ _rg }}</span>{% endif %}</td>
-    <td class="field-name">NRBC :</td><td class="pct-val">{{ params.get('NRBC', '') }}</td><td class="unit-val">{{ units.get('NRBC') or '/100 WBC' }}{% set _rg = ((rng_show or {}).get('NRBC') or '') %}{% if _rg %}<span class="rng-x" style="display:block;font-size:.8em;font-weight:400;color:#555">{{ _rg }}</span>{% endif %}</td>
-  </tr>
-  <tr>
-    <td class="field-name">{% if params.get('Reactive lymphocytes') %}Reactive lymphocytes{% else %}Atypical lymphocytes{% endif %} :</td>
-    <td class="pct-val">{{ params.get('Reactive lymphocytes') or params.get('Atypical lymphocytes', '') }}</td>
-    <td class="unit-val">{{ units.get('Reactive lymphocytes') or units.get('Atypical lymphocytes') or '%' }}{% set _rg = ((rng_show or {}).get('Reactive lymphocytes') or (rng_show or {}).get('Atypical lymphocytes') or '') %}{% if _rg %}<span class="rng-x" style="display:block;font-size:.8em;font-weight:400;color:#555">{{ _rg }}</span>{% endif %}</td>
     <td class="field-name">Blast :</td>
     <td class="pct-val">
       {% set blast_val = params.get('Blast', '') %}
       {% if blast_val %}<span style="color:#D40000; font-weight:bold;">{{ blast_val }}</span>{% else %}{{ blast_val }}{% endif %}
     </td>
     <td class="unit-val">{{ units.get('Blast') or '%' }}{% set _rg = ((rng_show or {}).get('Blast') or '') %}{% if _rg %}<span class="rng-x" style="display:block;font-size:.8em;font-weight:400;color:#555">{{ _rg }}</span>{% endif %}</td>
+  </tr>
+  <tr>
+    <td class="field-name">{% if params.get('Reactive lymphocytes') %}Reactive lymphocytes{% else %}Atypical lymphocytes{% endif %} :</td>
+    <td class="pct-val">{{ params.get('Reactive lymphocytes') or params.get('Atypical lymphocytes', '') }}</td>
+    <td class="unit-val">{{ units.get('Reactive lymphocytes') or units.get('Atypical lymphocytes') or '%' }}{% set _rg = ((rng_show or {}).get('Reactive lymphocytes') or (rng_show or {}).get('Atypical lymphocytes') or '') %}{% if _rg %}<span class="rng-x" style="display:block;font-size:.8em;font-weight:400;color:#555">{{ _rg }}</span>{% endif %}</td>
+    <td class="field-name">NRBC :</td><td class="pct-val">{{ params.get('NRBC', '') }}</td><td class="unit-val">{{ units.get('NRBC') or '/100 WBC' }}{% set _rg = ((rng_show or {}).get('NRBC') or '') %}{% if _rg %}<span class="rng-x" style="display:block;font-size:.8em;font-weight:400;color:#555">{{ _rg }}</span>{% endif %}</td>
   </tr>
 </table>
 

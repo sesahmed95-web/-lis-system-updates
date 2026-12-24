@@ -271,7 +271,10 @@ def visit_people(vid):
         return jsonify(ok=False, error="الزيارة غير موجودة (ربما انمسحت)"), 404
     exam_now = (v["examining_doctor"] or "").strip()
     if request.method == "GET":
-        out = dict(ok=True, name=v["full_name"], center=v["center"] or "", examiner=exam_now, tests=_tests(db, vid),
+        out = dict(ok=True, name=v["full_name"], age=db.execute("SELECT age FROM patients WHERE id=?", (v["patient_id"],)).fetchone()[0] or "",
+                   ref=(db.execute("SELECT name FROM doctors WHERE id=?", (v["doctor_id"],)).fetchone() or [""])[0],
+                   expected=v["expected_ready_text"] or "",
+                   doctors=[r[0] for r in db.execute("SELECT name FROM doctors ORDER BY name")], center=v["center"] or "", examiner=exam_now, tests=_tests(db, vid),
                    examiners=[r[0] for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order")],
                    centers=[r[0] for r in db.execute("SELECT name FROM referral_centers ORDER BY name")],
                    labs=sorted({r[0] for r in db.execute("SELECT DISTINCT forwarded_lab_name FROM order_tests") if r[0]}))
@@ -279,6 +282,21 @@ def visit_people(vid):
         return jsonify(out)
     j = request.get_json(silent=True) or {}
     try:
+        for key, col in (("name", "full_name"), ("age", "age")):
+            val = str(j.get(key) or "").strip()
+            if val:
+                db.execute(f"UPDATE patients SET {col}=? WHERE id=?", (val, v["patient_id"]))
+        ref = str(j.get("ref") or "").strip()
+        if ref:   # الأسعار ما تتغير
+            row = db.execute("SELECT id FROM doctors WHERE name=?", (ref,)).fetchone()
+            did = row[0] if row else db.execute("INSERT INTO doctors(name) VALUES(?)", (ref,)).lastrowid
+            db.execute("UPDATE visits SET doctor_id=? WHERE id=?", (did, vid))
+            db.execute("UPDATE order_tests SET doctor_id=? WHERE order_id IN (SELECT id FROM orders WHERE visit_id=?)", (did, vid))
+        exp = str(j.get("expected") or "").strip()[:60]
+        if exp != (v["expected_ready_text"] or ""):
+            when = A.lis("parse_expected_text")(exp) if exp else None
+            db.execute("UPDATE visits SET expected_ready_text=?, expected_ready_at=? WHERE id=?",
+                       (exp or None, when.strftime("%Y-%m-%dT%H:%M") if when else None, vid))
         exam = (j.get("examiner") or "").strip()
         if exam and exam != exam_now:
             db.execute("UPDATE visits SET examining_doctor=? WHERE id=?", (exam, vid))
@@ -303,6 +321,11 @@ def visit_people(vid):
                     db.execute("DELETE FROM acc_edit WHERE k=?", (head,))
                     db.execute("INSERT OR REPLACE INTO acc_edit VALUES(?,?)", (f"{vid}|sent|{A.short_lab(lab)}|{t['name']}", r[0]))
         db.commit()
+        try:
+            import cloud_sync
+            cloud_sync.trigger()   # حتى يتحدث وقت النتيجة بصفحة المريض
+        except Exception:
+            pass
     except Exception as e:
         current_app.logger.exception("accounts visit edit")
         db.close()
@@ -332,6 +355,9 @@ dialog#vd{border:2px solid #205072;border-radius:12px;width:min(520px,92vw);dire
 
 JS = """
 <dialog id="vd"><h3 id="vdn"></h3>
+<label>اسم المريض<input id="vdpn"></label><label>العمر<input id="vdage"></label>
+<label>الطبيب المرسل<input id="vdref" list="vdrefl"></label><datalist id="vdrefl"></datalist>
+<label>وقت النتيجة المتوقع (مثلاً: 3 أيام)<input id="vdexp"></label>
 <label>المختبر / الجهة المرسِلة لنا<input id="vdc" list="vdcl"></label><datalist id="vdcl"></datalist>
 <label>الطبيب الفاحص<select id="vde"></select></label>
 <fieldset id="vdf"><legend>تغيير اسم المختبر الذي أرسلنا له (أشّر التحليل)</legend><div id="vdt"></div>
@@ -352,12 +378,12 @@ function opts(l,a){l.innerHTML='';a.forEach(x=>l.append(new Option(x,x)))}
 async function vd(id){
  if(typeof editing!=='undefined'&&editing)return alert('احفظ التعديلات أولاً');
  const j=await (await fetch('/accounts/visit/'+id)).json(); if(!j.ok)return alert(j.error);
- VID=id;$v('vdn').textContent=j.name;$v('vdc').value=j.center;opts($v('vdcl'),j.centers);opts($v('vdll'),j.labs);
+ VID=id;$v('vdn').textContent=j.name;$v('vdc').value=j.center;$v('vdpn').value=j.name;$v('vdage').value=j.age;$v('vdref').value=j.ref;$v('vdexp').value=j.expected;opts($v('vdrefl'),j.doctors);opts($v('vdcl'),j.centers);opts($v('vdll'),j.labs);
  const s=$v('vde');s.innerHTML='';s.add(new Option('— بدون تغيير —',''));j.examiners.forEach(x=>s.add(new Option(x,x)));s.value=j.examiners.includes(j.examiner)?j.examiner:'';
  $v('vdt').innerHTML='';j.tests.filter(t=>t.lab).forEach(t=>{const l=document.createElement('label');l.className='ck';const c=document.createElement('input');c.type='checkbox';c.value=t.id;l.append(c,' '+t.name+(t.lab?' ← '+t.lab:''));$v('vdt').append(l)});
  $v('vddp').value='';$v('vdl').value='';$v('vdf').hidden=!j.tests.some(t=>t.lab);$v('vdlink').href='/front-desk/visits/'+id+'/edit';$v('vd').showModal()}
 $v('vdsave').onclick=async()=>{
- const body={center:$v('vdc').value,examiner:$v('vde').value,lab:$v('vdl').value,lab_tests:[...document.querySelectorAll('#vdt input:checked')].map(x=>+x.value)};
+ const body={name:$v('vdpn').value,age:$v('vdage').value,ref:$v('vdref').value,expected:$v('vdexp').value,center:$v('vdc').value,examiner:$v('vde').value,lab:$v('vdl').value,lab_tests:[...document.querySelectorAll('#vdt input:checked')].map(x=>+x.value)};
  const j=await (await fetch('/accounts/visit/'+VID,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json().catch(()=>({ok:false,error:'تعذّر الحفظ'}));
  if(!j.ok)return alert(j.error);location.reload()};
 $v('vddel').onclick=async()=>{if(!confirm('حذف الزيارة نهائياً؟ '+$v('vdn').textContent))return;
