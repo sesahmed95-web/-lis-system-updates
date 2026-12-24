@@ -5006,3 +5006,4 @@
 
 [2026-12-24T12:53:21] SLOW 12.6s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
 [2026-12-24T12:57:42] SLOW 4.6s GET /front-desk/visits/68/results? (visit_results_entry)
+[2026-12-24T13:44:51] SLOW 3.2s POST /designer/update/check-now? (designer_update_check_now)
