@@ -21,13 +21,19 @@
   th, td { border: 1px solid #333; text-align: center; font-size: 10.5pt; padding: .6mm; }
   td { height: 7mm; font-weight: 800; font-size: 12pt; }
   .bc { display: flex; justify-content: center; align-items: center; gap: 6mm; } figure { margin: 0; text-align: center; font-size: 7pt; font-weight: 700; } .bc img.c128 { height: 11mm; max-width: 58mm; image-rendering: pixelated; } .bc img.qr { height: 24mm; display: block; margin: auto; } 
+  [contenteditable]:hover, [contenteditable]:focus { background: #FEF9C3; outline: none; }
+  @media print { [contenteditable]:hover { background: none; } }
+  .f.rdy span { min-height: 1em; }
+  .f > span[contenteditable] { white-space: nowrap; }
+  .f > span#tests { white-space: normal; }
+  .rdybar input[type=datetime-local] { width: 190px; } .rdybar input[type=text] { width: 170px; }
   .ad { text-align: center; font-size: 8pt; font-weight: 700; line-height: 1.35; }
   .ad b { color: #b3122e; font-size: 11pt; direction: ltr; unicode-bidi: isolate; }
   @media print { body { background: #fff; } .bar { display: none; } #sheet { margin: 0; } }
 </style>
 </head>
 <body>
-<!-- v374 -->
+<!-- v374 --><!-- v381 receipt: ready-time + optional pickup field + editable -->
 <div class="bar">
   <button type="button" id="pr">🖨️ طباعة الوصل</button>
   {% if bm %}<a href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}" target="_blank">📝 تعهد النخاع</a>{% endif %}
@@ -44,21 +50,30 @@
   {% for a in abbrs %}<label><input type="checkbox" class="tk" value="{{ a }}" {% if saved_tests is none or a in saved_tests.split(' ، ') %}checked{% endif %}> {{ a }}</label>{% endfor %}
   <span>(وتقدر تكتب على السطر نفسه)</span>
 </div>
+<div class="bar rdybar">🕒 موعد استلام النتيجة:
+  <input type="datetime-local" id="rdAt" value="{{ ready_at }}">
+  <input type="text" id="rdTx" value="{{ ready_text }}" placeholder="أو اكتبه: بعد ساعتين / غداً 5 مساء">
+  <button type="button" id="rdSave">حفظ الموعد</button>
+  <span id="rdMsg" style="color:#166534"></span>
+  <span style="color:#64748B">(يظهر ببوابة المريض عند مسح الـQR، وبملصق Ready by)</span>
+  <label><input type="checkbox" id="rdShow" {% if show_ready %}checked{% endif %}> إضافة حقل «تاريخ استلام النتيجة» على الوصل</label>
+</div>
 {% if not qr %}<div class="bar">⚠️ بوابة النتائج غير مفعّلة على هذا الجهاز، لذلك لا يظهر QR المريض.</div>{% endif %}
 <div id="sheet"><div class="slip"><div class="in">
   <h1 id="title" contenteditable="true">{{ slip_title }}</h1>
-  <div class="f">اسم المريض: <span>{{ visit['full_name'] }}</span></div>
-  <div class="f">الفحوصات: <span dir="auto" id="tests" contenteditable="true">{{ saved_tests if saved_tests is not none else abbrs|join(' ، ') }}</span></div>
+  <div class="f"><b contenteditable="true">اسم المريض:</b> <span contenteditable="true">{{ visit['full_name'] }}</span></div>
+  <div class="f"><b contenteditable="true">الفحوصات:</b> <span dir="auto" id="tests" contenteditable="true">{{ saved_tests if saved_tests is not none else abbrs|join(' ، ') }}</span></div>
+  <div class="f rdy" id="rdyRow" style="display:{{ 'flex' if show_ready else 'none' }}"><b id="rdyLbl" contenteditable="true">{{ ready_label }}</b> <span id="rdyVal" dir="auto" contenteditable="true">{{ ready_text or (ready_at|replace('T', ' ')) }}</span></div>
   <table>
-    <tr><th colspan="2">الحساب</th></tr>
-    <tr><th>الواصل</th><th>الباقي</th></tr>
+    <tr><th colspan="2" contenteditable="true">الحساب</th></tr>
+    <tr><th contenteditable="true">الواصل</th><th contenteditable="true">الباقي</th></tr>
     <tr>
-      <td>{% if bal['has_invoice'] %}{{ '{:,.0f}'.format(bal['paid']) }}{% endif %}</td>
-      <td>{% if bal['has_invoice'] %}{% if bal['remaining'] > 0 %}{{ '{:,.0f}'.format(bal['remaining']) }}{% else %}لا يوجد{% endif %}{% endif %}</td>
+      <td contenteditable="true">{% if bal['has_invoice'] %}{{ '{:,.0f}'.format(bal['paid']) }}{% endif %}</td>
+      <td contenteditable="true">{% if bal['has_invoice'] %}{% if bal['remaining'] > 0 %}{{ '{:,.0f}'.format(bal['remaining']) }}{% else %}لا يوجد{% endif %}{% endif %}</td>
     </tr>
   </table>
-  <div class="bc">{% if qr %}<figure><img class="qr" src="{{ qr }}" alt="QR"><figcaption>امسح لعرض النتيجة</figcaption></figure>{% endif %}</div>
-  <div class="ad">{% if slip_address %}العنوان: {{ slip_address }}<br>{% endif %}{% if slip_phone %}للاستفسار: <b>{{ slip_phone }}</b>{% endif %}</div>
+  <div class="bc">{% if qr %}<figure><img class="qr" src="{{ qr }}" alt="QR"><figcaption contenteditable="true">امسح لعرض النتيجة</figcaption></figure>{% endif %}</div>
+  <div class="ad" contenteditable="true">{% if slip_address %}العنوان: {{ slip_address }}<br>{% endif %}{% if slip_phone %}للاستفسار: <b>{{ slip_phone }}</b>{% endif %}</div>
 </div></div></div>
 <script>
   var w = document.getElementById('w'), h = document.getElementById('h'), t = document.getElementById('t');
@@ -107,6 +122,24 @@
   title.oninput = function () { t.value = title.innerText.trim(); };
   title.onblur = function () { t.onchange(); };
   document.getElementById('pr').onclick = function () { window.print(); };
+  /* v381: موعد استلام النتيجة + الحقل الاختياري على الوصل */
+  (function () {
+    var at = document.getElementById('rdAt'), tx = document.getElementById('rdTx'), msg = document.getElementById('rdMsg');
+    var row = document.getElementById('rdyRow'), val = document.getElementById('rdyVal'), lbl = document.getElementById('rdyLbl'), sh = document.getElementById('rdShow');
+    function post(u, b) { return fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify(b) }).then(function (r) { return r.json(); }); }
+    function saveSlip() { return post('/api/visits/{{ visit['id'] }}/slip-save', { show_ready: sh.checked, ready_label: lbl.innerText.trim() }); }
+    document.getElementById('rdSave').onclick = function () {
+      msg.textContent = '...';
+      post('/api/visits/{{ visit['id'] }}/ready-time', { at: tx.value.trim() ? '' : at.value, text: tx.value.trim() }).then(function (j) {
+        if (!j.ok) { msg.style.color = '#b91c1c'; msg.textContent = j.error || 'تعذّر الحفظ'; return; }
+        msg.style.color = '#166534'; msg.textContent = 'تم الحفظ ✓ — ' + (j.display || 'بدون موعد');
+        at.value = j.at || ''; tx.value = j.text || ''; val.textContent = j.display || '';
+      }).catch(function () { msg.style.color = '#b91c1c'; msg.textContent = 'تعذّر الحفظ'; });
+    };
+    at.onchange = function () { tx.value = ''; val.textContent = at.value.replace('T', ' '); };
+    sh.onchange = function () { row.style.display = sh.checked ? 'flex' : 'none'; saveSlip(); };
+    lbl.onblur = saveSlip;
+  })();
   t.oninput = function () { document.getElementById('title').textContent = t.value; };
   t.onchange = function () { fetch('/api/slip-title', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ title: t.value }) }); };
 </script>

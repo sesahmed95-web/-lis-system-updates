@@ -8,6 +8,10 @@
         var p = b.parentElement, n = 0, s = parseFloat(getComputedStyle(b).fontSize);
         while (b.scrollWidth > (p.clientWidth * 0.96) && s > 12 && n++ < 40) { s -= 1; b.style.fontSize = s + 'px'; }
       }
+      document.querySelectorAll('.lh:not(.lh-h5) .lh-line1').forEach(function (l) {
+        l.style.fontSize = ''; var z = 100;
+        while (l.scrollWidth > l.parentElement.clientWidth + 1 && z > 55) { z -= 5; l.style.fontSize = z + '%'; }
+      });
       var m = document.querySelector('.lh-h5 .h5-mid');
       if (m) {
         var box = m.closest('.lh-h5') || m.parentElement, nm = m.querySelector('.h5-name'), sb = m.querySelector('.h5-sub');

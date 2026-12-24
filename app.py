@@ -3748,7 +3748,7 @@ def sections_manage():
                 flash("تم حذف القسم.")
         elif act == "move_tests":
             sid = request.form.get("section_id", type=int)
-            ids = [int(x) for x in request.form.getlist("tests") if x.isdigit()]
+            ids = [int(x) for x in (request.form.getlist("test_ids") or request.form.getlist("tests")) if x.isdigit()]
             sec = db.execute("SELECT * FROM sections WHERE id=?", (sid,)).fetchone()
             if not sec or not ids:
                 flash("اختر القسم الهدف وتحليلاً واحدًا على الأقل.")
@@ -7483,7 +7483,7 @@ _CONSENT_LINES = {
     "att_l": "اسم المرافق للمريض:", "rel_l": "صلة القرابة:", "doc_l": "اسم الطبيب المرسل:",
     "statement": "إني الموقع أدناه أوافق على إجراء عملية سحب نخاع العظم تحت التخدير الموضعي\nوأتحمل جميع الأعراض الجانبية الأخرى",
     "sig_l": "توقيع المرافق للمريض:",
-    "clin_l": "Clinical notes:-", "clin_pos": "name", "clin_show": "1", "mob_l": "رقم الموبايل:", "op_l": "توقيع الطبيب الذي يجري العملية:"}
+    "clin_l": "Clinical notes:-", "clin_pos": "name", "clin_show": "1", "pmeta_show": "1", "mob_l": "رقم الموبايل:", "op_l": "توقيع الطبيب الذي يجري العملية:"}
 
 
 def _slip_portal_qr(db, visit_id):
@@ -7517,9 +7517,47 @@ def _slip_portal_qr(db, visit_id):
 def api_slip_save(visit_id):
     j = request.get_json(silent=True) or {}
     db = get_db()
-    set_setting(db, "slip_v_%d" % visit_id, json.dumps({"tests": str(j.get("tests", "")).strip()[:400]}, ensure_ascii=False))
+    cur = _json_setting(db, "slip_v_%d" % visit_id)   # v381: دمج بدل الاستبدال حتى لا يضيع خيار حقل تاريخ الاستلام
+    if "tests" in j:
+        cur["tests"] = str(j.get("tests", "")).strip()[:400]
+    if "show_ready" in j:
+        cur["show_ready"] = "1" if j.get("show_ready") else "0"
+    if "ready_label" in j:
+        cur["ready_label"] = str(j.get("ready_label", "")).strip()[:60]
+    set_setting(db, "slip_v_%d" % visit_id, json.dumps(cur, ensure_ascii=False))
     db.commit()
     return jsonify({"ok": True})
+
+
+@app.route("/api/visits/<int:visit_id>/ready-time", methods=["POST"])
+@login_required
+def api_visit_ready_time(visit_id):
+    """v381: موعد استلام النتيجة من شاشة وصل الاستلام — يُحفظ بنفس حقول «زيارة جديدة» (expected_ready_at/text)
+    فيظهر ببوابة المريض (QR) وبملصق Ready by، ويُدفع للبوابة فوراً."""
+    j = request.get_json(silent=True) or {}
+    db = get_db()
+    if not db.execute("SELECT 1 FROM visits WHERE id=?", (visit_id,)).fetchone():
+        return jsonify({"ok": False, "error": "الزيارة غير موجودة"}), 404
+    at = str(j.get("at") or "").strip()[:16]
+    txt = str(j.get("text") or "").strip()[:60]
+    if at:
+        try:
+            _dt = datetime.fromisoformat(at)
+        except ValueError:
+            return jsonify({"ok": False, "error": "تاريخ/وقت غير صالح"}), 400
+        at, txt = _dt.strftime("%Y-%m-%dT%H:%M"), _v382_day_text(_dt)
+    elif txt:
+        _dt, _timed = _v382_parse_when(txt)
+        if _dt:
+            at = _dt.strftime("%Y-%m-%dT%H:%M") if _timed else ""
+            txt = _v382_day_text(_dt, _timed)
+    db.execute("UPDATE visits SET expected_ready_at=?, expected_ready_text=? WHERE id=?", (at or None, txt or None, visit_id))
+    db.commit()
+    try:
+        cloud_sync.trigger()
+    except Exception:
+        pass
+    return jsonify({"ok": True, "at": at, "text": txt, "display": txt or _fmt_dt(at)})
 
 
 @app.route("/api/visits/<int:visit_id>/consent-save", methods=["POST"])
@@ -7530,7 +7568,9 @@ def api_consent_save(visit_id):
     lines = {k: str(v).strip()[:600] for k, v in (j.get("lines") or {}).items() if k in _CONSENT_LINES}
     vals = _json_setting(db, "consent_v_%d" % visit_id)   # يحافظ على خيار الموافقة الاختيارية
     vals.update({k: str(v).strip()[:600 if k == "clinical" else 120] for k, v in (j.get("values") or {}).items()
-                 if k in ("name", "date", "attendant", "relation", "doctor", "phone", "clinical")})
+                 if k in ("name", "date", "attendant", "relation", "doctor", "phone", "clinical") or str(k).startswith("pm_")})
+    for _k in [k for k, x in vals.items() if str(k).startswith("pm_") and x == "__reset__"]:   # v381: رجوع حقل بيانات المريض للأصل
+        vals.pop(_k, None)
     set_setting(db, "consent_lines", json.dumps(lines, ensure_ascii=False))
     set_setting(db, "consent_v_%d" % visit_id, json.dumps(vals, ensure_ascii=False))
     db.commit()
@@ -7560,7 +7600,11 @@ def print_result_receipt(visit_id):
         qr=_slip_portal_qr(db, visit_id),
         slip_title=get_setting(db, "slip_title", "") or default_title,
         slip_address=get_setting(db, "lab_address", ""), slip_phone=phone,
-        bm=needs_bm_consent(visit_id))
+        bm=needs_bm_consent(visit_id),
+        ready_at=(visit["expected_ready_at"] if "expected_ready_at" in visit.keys() else "") or "",
+        ready_text=(visit["expected_ready_text"] if "expected_ready_text" in visit.keys() else "") or "",
+        show_ready=(_json_setting(db, "slip_v_%d" % visit_id).get("show_ready") == "1"),
+        ready_label=_json_setting(db, "slip_v_%d" % visit_id).get("ready_label") or "تاريخ استلام النتيجة:")
 
 
 @app.route("/api/slip-title", methods=["POST"])
@@ -7587,8 +7631,76 @@ def print_bm_consent(visit_id):
     saved.pop("phone", None)   # الرقم دائماً من ملف المريض
     vals.update(saved)
     lines = dict(_CONSENT_LINES)
-    lines.update(_json_setting(db, "consent_lines"))
-    return render_template("front_desk/print_bm_consent.html", visit=visit, v=vals, t=lines)
+    lines.update({k: x for k, x in _json_setting(db, "consent_lines").items() if x or k not in ("att_l", "sig_l")})
+    return render_template("front_desk/print_bm_consent.html", visit=visit, v=vals, t=lines,
+                           patient_meta_html=_v381_consent_patient_meta(db, visit_id, visit),
+                           pm_over={k[3:]: x for k, x in saved.items() if str(k).startswith("pm_")},
+                           patient_info_font_size=get_setting(db, "patient_info_font_size", "12"))
+
+
+def _v381_consent_patient_meta(db, visit_id, visit):
+    """v381: بيانات المريض بورقة الموافقة = نفس بلوك بيانات المريض بكل التقارير (ماكرو patient_meta_v2 المشترك).
+    المتغيرات نفس التي تمررها اللوحة المجمّعة؛ لو تعذّر الماكرو لأي سبب يُرسم جدول بسيط بنفس الكلاسات (الورقة ما تتعطل أبداً)."""
+    try:
+        row = db.execute(
+            "SELECT v.*, p.full_name AS patient_name, p.full_name_en AS pname_en, p.age, p.age_unit, p.gender, "
+            "d.full_name AS referring_doctor_name, rc.name AS referral_center_name "
+            "FROM visits v JOIN patients p ON p.id=v.patient_id "
+            "LEFT JOIN doctors d ON d.id=v.doctor_id LEFT JOIN referral_centers rc ON rc.id=v.referral_center_id WHERE v.id=?",
+            (visit_id,)).fetchone()
+        if not row:
+            return ""
+        try:
+            dt = datetime.fromisoformat(row["created_at"])
+            visit_date = f"{dt.day}/{dt.month}/{dt.year}"
+        except (TypeError, ValueError):
+            visit_date = row["created_at"] or ""
+        name_en = (row["pname_en"] or "").strip()
+        if not name_en and (row["patient_name"] or "").strip():
+            try:
+                name_en = transliterate_arabic_name(row["patient_name"], db) or ""
+            except Exception:
+                name_en = ""
+        ots = db.execute("SELECT * FROM order_tests WHERE order_id IN (SELECT id FROM orders WHERE visit_id=?) ORDER BY id", (visit_id,)).fetchall()
+        sample_time, number_of = "", ""
+        if ots:
+            k0 = ots[0].keys()
+            sample_time = _fmt_hhmm((ots[0]["collected_at"] if "collected_at" in k0 and ots[0]["collected_at"] else "")
+                                    or (ots[0]["accessioned_at"] if "accessioned_at" in k0 and ots[0]["accessioned_at"] else "") or "")
+            try:
+                number_of = get_patient_number_of_day(db, ots[0]["id"])
+            except Exception:
+                number_of = ""
+        age_display = format_age_display(row["age"], row["age_unit"])
+        sample_no = (row["sample_no"] if "sample_no" in row.keys() else "") or ""
+        ctx = dict(
+            visit_date=visit_date, sex=row["gender"] or "", age=age_display, patient_name=row["patient_name"],
+            patient_name_en=name_en, patient_id=row["registration_number"],
+            referring_doctor_name=row["referring_doctor_name"] or "", referral_center_name=row["referral_center_name"] or "",
+            sample_no=sample_no, sample_time=sample_time, number_of=number_of,
+            from_other_lab=bool(row["referral_center_id"]) and row["referral_center_name"] not in (None, "", "Walk-in"),
+            other_lab_visit_id=visit_id, report_layout={}, report_layout_has_patient_override=False,
+            is_design_preview=False, order_test_id=0, patient_info_font_size=get_setting(db, "patient_info_font_size", "12"))
+        g.v241_show_ref_lab = (str(get_setting(db, "report_show_ref_lab", "1")) == "1")
+        g.v241_hide_ref_lab = not g.v241_show_ref_lab
+        try:
+            return render_template_string(
+                '{% import "reports/partials/exam_report_shared.html" as shared with context %}{{ shared.patient_meta_v2() }}', **ctx)
+        except Exception:
+            app.logger.exception("v381 consent patient_meta macro failed — using fallback table")
+        def _row(k, lab, val):
+            return ('<div class="info-row editable-meta-row"><span class="info-label">%s</span><span class="info-colon">:</span>'
+                    '<span class="info-val" data-meta-key="%s" data-meta-real="%s">%s</span></div>') % (lab, k, escape(str(val or "")), escape(str(val or "")))
+        sx = {"ذكر": "Male", "أنثى": "Female", "انثى": "Female"}.get(ctx["sex"], ctx["sex"])
+        return ('<div class="patient-info-v2"><div class="info-col">%s%s%s%s</div><div class="info-col">%s%s%s%s</div></div>' % (
+            _row("name_ar", "Patient Name", ctx["patient_name"]), _row("name_en", "Patient Name", name_en),
+            _row("age_sex", "Age / Sex", ("%s / %s" % (age_display, sx)) if age_display and sx else (age_display or sx)),
+            _row("consultant", "Referred from", ctx["referring_doctor_name"]),
+            _row("sample_no", "Sample No.", sample_no), _row("patient_no", "Patient No.", ctx["patient_id"]),
+            _row("sample_date", "Sample Date", visit_date), _row("sample_time", "Sample Time", sample_time)))
+    except Exception:
+        app.logger.exception("v381 consent patient_meta failed")
+        return ""
 
 
 @app.route("/api/barcode/<code>")
@@ -28711,6 +28823,257 @@ def _v321_send_invoice(visit_id, with_results, args=None):
 def v321_whatsapp_send_invoice(visit_id):
     ok, msg = _v321_send_invoice(visit_id, request.values.get("results") == "1", request.values)
     return jsonify({"ok": ok, "message": msg})
+
+
+# ---------------- v382: موعد بيوم وتاريخ + اسم المريض بسطر واحد ----------------
+_V382_DAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
+
+
+def _v382_day_text(dt, timed=True):
+    s = f"{_V382_DAYS[dt.weekday()]} {dt.day}/{dt.month}/{dt.year}"
+    if timed:
+        s += f" الساعة {dt.hour % 12 or 12}:{dt.minute:02d} {'صباحاً' if dt.hour < 12 else 'ظهراً' if dt.hour == 12 else 'مساءً'}"
+    return s
+
+
+def _v382_parse_when(text, now=None):
+    """(datetime, فيه_ساعة): غداً/باجر/اسم اليوم/28/12 مع ساعة، أو مدة (بعد ساعتين). (None, False) إذا ما انفهم."""
+    now = now or datetime.now()
+    t = _norm_ar(re.sub("[\u064B-\u0652]", "", text or ""))
+    day = None
+    m = re.search(r"(\d{1,2})\s*[/-]\s*(\d{1,2})(?:\s*[/-]\s*(\d{4}))?", t)
+    if m:
+        try:
+            day = now.replace(year=int(m.group(3) or now.year), month=int(m.group(2)), day=int(m.group(1)))
+            if not m.group(3) and day.date() < now.date():
+                day = day.replace(year=day.year + 1)
+        except ValueError:
+            return None, False
+        t = t[:m.start()] + " " + t[m.end():]
+    for pat, add in ((r"بعد غد|بعد باجر|عكب باجر", 2), (r"غدا|باجر|بكره", 1), (r"اليوم", 0)):
+        if re.search(pat, t):
+            day = day or now + timedelta(days=add)
+            t = re.sub(pat, " ", t)
+    for i, name in enumerate(_V382_DAYS):
+        n = _norm_ar(name)
+        if n in t:
+            day = day or now + timedelta(days=(i - now.weekday()) % 7 or 7)
+            t = t.replace(n, " ")
+    if day is None:
+        dt = parse_expected_text(text, now)
+        return dt, bool(dt)
+    t = re.sub(r"(?<!\w)(?:يوم|الساعه|ساعه|بعد|في)(?!\w)", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return day, False
+    m = re.fullmatch(r"(\d{1,2})(?:[:.](\d{2}))?\s*(صباحا|الصباح|ص|ظهرا|الظهر|عصرا|العصر|مساء|المساء|م|ليلا|الليل)?", t)
+    if not m or int(m.group(1)) > 23 or int(m.group(2) or 0) > 59:
+        return None, False
+    h, per = int(m.group(1)), m.group(3) or ""
+    if h < 12 and per and per not in ("صباحا", "الصباح", "ص"):
+        h += 12
+    elif not per and 1 <= h <= 6:      # "غداً 5" = 5 مساءً
+        h += 12
+    elif h == 12 and per in ("صباحا", "الصباح", "ص"):
+        h = 0
+    return day.replace(hour=h, minute=int(m.group(2) or 0), second=0, microsecond=0), True
+
+
+_V382_CSS = ("<style id=\"v382name\">.patient-info-v2 .info-col:first-child{flex:1 0 auto!important}"
+             ".patient-info-v2 .info-col:last-child{flex:1 1 0!important;min-width:0}"
+             ".patient-info-v2 .info-row{grid-template-columns:108px 12px auto!important}"
+             ".patient-info-v2 .info-val{white-space:nowrap!important}"
+             ".patient-info-v2 .info-col:last-child{flex:0 0 auto!important}</style>"
+             "<script>(function(){function f(){document.querySelectorAll('.patient-info-v2').forEach(function(b){"
+             "var v=b.querySelectorAll('.info-col:first-child .info-row:nth-child(-n+2) .info-val'),s=14.5;"
+             "while(b.scrollWidth>b.clientWidth+1&&s>9){s-=.5;v.forEach(function(e){e.style.fontSize=s+'px'})}})}"
+             "f();addEventListener('load',f);addEventListener('beforeprint',f)})();</script>")
+
+
+# ---------------- v383: اسم المختبر بسطر واحد + الوحدات بحرف أول كبير + إخفاء عمود Flag بالتقرير ----------------
+_V383_JS = r"""<script id="v383fix">(function(){
+var NAME=__NAME__,SUB=__SUB__,SHOWFLAG=__SHOWFLAG__;
+function norm(s){return (s||'').replace(/\s+/g,' ').trim()}
+function skip(e){return !!e.closest('script,style,.patient-info-v2,.footer-address,.v187-foot')}
+function one(n){
+  n.querySelectorAll('br').forEach(function(b){b.replaceWith(' ')});
+  n.querySelectorAll('*').forEach(function(c){c.style.setProperty('display','inline','important')});
+  n.style.setProperty('white-space','nowrap','important');
+}
+function join(n,s){
+  if(!s||s===n||n.contains(s)||s.hasAttribute('data-v383'))return;
+  var sp=document.createElement('span');sp.textContent=' '+norm(s.textContent);
+  n.appendChild(sp);s.style.setProperty('display','none','important');s.setAttribute('data-v383','1');
+}
+function fit(n){
+  var p=n.parentElement;if(!p||!n.getClientRects().length)return;
+  var s=parseFloat(getComputedStyle(n).fontSize);
+  while(n.scrollWidth>p.clientWidth+1&&s>11){s-=.5;n.style.setProperty('font-size',s+'px','important')}
+}
+function lab(){
+  var all=[].slice.call(document.body.querySelectorAll('div,h1,h2,h3,h4,p,span,td')).filter(function(e){return !skip(e)&&!e.closest('[data-v383]')});
+  var full=norm(NAME+' '+SUB);
+  var hit=all.filter(function(e){var t=norm(e.textContent);return NAME&&(t===norm(NAME)||t===full)});
+  hit=hit.filter(function(e){return !hit.some(function(o){return o!==e&&e.contains(o)&&norm(o.textContent)===norm(e.textContent)})});
+  all.forEach(function(e){
+    var t=norm(e.textContent),q=e.previousElementSibling;
+    if(t.indexOf('للتحليلات')===0&&t.length<60&&q&&norm(q.textContent).indexOf('مختبر')===0&&hit.indexOf(q)<0)hit.push(q);
+  });
+  hit.forEach(function(n){
+    if(n.closest('.lh-line1'))return;
+    one(n);
+    var s=n.nextElementSibling,t=s?norm(s.textContent):'';
+    if(t&&t.length<60&&((SUB&&t===norm(SUB))||t.indexOf('للتحليلات')===0))join(n,s);
+    fit(n);
+  });
+}
+var U={sec:'Sec',secs:'Sec',second:'Sec',seconds:'Sec',min:'Min',mins:'Min',minute:'Min',minutes:'Min',ratio:'Ratio',index:'Index',titer:'Titer'};
+function units(){
+  var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),n;
+  while((n=w.nextNode())){
+    if(n.parentElement.closest('script,style,th,textarea'))continue;
+    var k=norm(n.nodeValue).toLowerCase().replace(/\.$/,'');
+    if(U.hasOwnProperty(k)&&norm(n.nodeValue)!==U[k])n.nodeValue=U[k];
+  }
+}
+function flag(){
+  document.querySelectorAll('table').forEach(function(t){
+    [].forEach.call(t.rows,function(r){
+      [].forEach.call(r.cells,function(c){
+        if(!/^flags?$/i.test(norm(c.textContent)))return;
+        var i=c.cellIndex;
+        [].forEach.call(t.rows,function(x){if(x.cells[i]&&x.cells[i].colSpan===1)x.cells[i].style.setProperty('display','none','important')});
+      });
+    });
+  });
+}
+function run(){try{units();if(!SHOWFLAG)flag();lab()}catch(e){}}
+run();addEventListener('load',run);addEventListener('beforeprint',run);
+})();</script>"""
+
+
+def _v383_js():
+    name, sub, flag_on = "", "", False
+    try:
+        db = get_db()
+        name = get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")
+        sub = get_setting(db, "report_header_subtitle", "")
+        flag_on = get_setting(db, "show_result_flag", "0") == "1"
+        db.close()
+    except Exception:
+        pass
+    q = lambda v: json.dumps(v or "", ensure_ascii=False).replace("<", "\\u003c")
+    return _V383_JS.replace("__NAME__", q(name)).replace("__SUB__", q(sub)).replace("__SHOWFLAG__", "true" if flag_on else "false")
+
+
+def _v382_css(html):
+    if not isinstance(html, str) or "patient-info-v2" not in html or 'id="v382name"' in html:
+        return html
+    # الوحدات النصية تتوحد من السيرفر أيضاً (البوابة تحذف السكربتات). رموز مثل mg/dL وfL تبقى كما هي.
+    html = re.sub(r"(<td\b[^>]*>\s*)(sec|secs|seconds?|min|mins|minutes?|ratio|index|titer)\.?(?=\s*<)",
+                  lambda m: m.group(1) + {"s": "Sec", "m": "Min", "r": "Ratio", "i": "Index", "t": "Titer"}[m.group(2)[0].lower()],
+                  html, flags=re.I)
+    add = _V382_CSS + _v383_js()
+    i = html.rfind("</body>")
+    return html + add if i < 0 else html[:i] + add + html[i:]
+
+
+@app.after_request
+def _v382_after(resp):
+    try:
+        if resp.mimetype == "text/html" and not resp.direct_passthrough and not resp.is_streamed:
+            h = resp.get_data(as_text=True)
+            n = _v382_css(h)
+            if n != h:
+                resp.set_data(n)
+    except Exception:
+        app.logger.exception("v382 css")
+    return resp
+
+
+_v382_pdf0 = _v86_html_to_pdf
+
+
+def _v86_html_to_pdf(html_content, url_root, pdf_path):   # noqa: F811
+    return _v382_pdf0(_v382_css(html_content), url_root, pdf_path)
+
+
+_v382_enh0 = _v187_enhance_html
+
+
+def _v187_enhance_html(html_content):                     # noqa: F811
+    return _v382_css(_v382_enh0(html_content))
+
+
+# ---------------- v376: صفحة البوابة عند المريض = نفس تقرير الـPDF (ترويسة + شعار + ترتيب) ----------------
+# بدل الجدول البسيط (اسم المختبر فوق اسم المريض). لو فشل أي شي نرجع للجدول القديم كما هو (لا يتأثر الرفع).
+_v376_cache = {}
+
+
+def _v376_portal_doc(db, visit_id):
+    try:
+        import portal_doc as _pd
+        try:
+            import ledger_sync as _ls
+            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u376"
+        except Exception:
+            _h = ""
+        _hit = _v376_cache.get(visit_id)
+        if _h and _hit and _hit[0] == _h:
+            return _hit[1]
+        from flask import has_request_context as _hrc
+
+        def _work():
+            _d = get_db()
+            _prev = {r["id"]: r["printed_at"] for r in _d.execute(
+                "SELECT ot.id, ot.printed_at FROM order_tests ot JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=?",
+                (visit_id,)).fetchall()}
+            try:
+                _html = _build_combined_designed_reports_html(visit_id)
+            finally:
+                _d2 = get_db()
+                for _o, _pa in _prev.items():
+                    _d2.execute("UPDATE order_tests SET printed_at=? WHERE id=?", (_pa, _o))
+                _d2.commit()
+            if not _html:
+                return None
+            return _pd.pack(_v187_enhance_html(_html), app.static_folder, app.static_url_path or "/static")
+        if _hrc():
+            doc = _work()
+        else:
+            with app.test_request_context("/", base_url=f"http://127.0.0.1:{os.environ.get('LIS_PORT', '9090')}/"):
+                session["interface"] = "both"
+                doc = _work()
+        if doc and _h:
+            if len(_v376_cache) > 60:
+                _v376_cache.clear()
+            _v376_cache[visit_id] = (_h, doc)
+        return doc
+    except Exception:
+        try:
+            _v74_log_exc("v382 portal doc failed")
+        except Exception:
+            pass
+        return None
+
+
+_v376_orig_build_payload = cloud_sync.build_payload
+
+
+def _v376_build_payload(*a, **k):
+    p = _v376_orig_build_payload(*a, **k)
+    try:
+        if p and p.get("status") == "ready" and p.get("results_html") and len(a) >= 2:
+            doc = _v376_portal_doc(a[0], int(a[1]))
+            if doc:
+                p["results_html"] = doc
+    except Exception:
+        pass
+    return p
+
+
+cloud_sync.build_payload = _v376_build_payload
+
 
 
 if __name__ == "__main__":

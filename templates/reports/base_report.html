@@ -31,6 +31,7 @@
   .logo-center-row img { width: {{ logo_width|default(100) }}px; height: auto; }
 
   .lab-title-box {
+    white-space: nowrap;
     text-align: center;
     margin: 0 auto 4px auto;
     border: 2px solid #26529C;
@@ -543,19 +544,20 @@
             <div class="doc-title">{{ doc['title'] or 'الدكتور' }}</div><div class="doc-name">{{ (doc['name']|trim)[2:]|trim if (doc['name']|trim).startswith('د.') else doc['name'] }}</div>
             {% if doc['degree_ar'] %}<div class="doc-degree">{{ doc['degree_ar']|replace('\n', '<br>')|safe }}</div>{% endif %}
             {% if doc['degree_en'] %}<div class="doc-eng">{{ doc['degree_en']|replace('\n', '<br>')|safe }}</div>{% endif %}</div>{% endmacro %}
+          <style>.lh .lh-line1{white-space:nowrap}.lh .lh-line1>div{display:inline!important;margin-top:0}.lh .lh-line1>div+div{margin-inline-start:.4em}</style>
           {% if _hs == 'h1' %}
           <div class="lh lh-h1"><div class="lh-bar"></div>
             <div class="lh-top">{% if logo_url %}<img class="lh-logo" src="{{ logo_url }}" alt="logo">{% endif %}
-              <div class="lh-mid"><div class="lh-name">{{ _lhname }}</div>{% if report_header_subtitle %}<div class="lh-sub">{{ report_header_subtitle }}</div>{% endif %}</div></div>
+              <div class="lh-mid"><div class="lh-line1"><div class="lh-name">{{ _lhname }}</div> {% if report_header_subtitle %}<div class="lh-sub">{{ report_header_subtitle }}</div>{% endif %}</div></div></div>
             <div class="lh-docs">{% for doc in letterhead_doctors %}{{ lh_doc(doc) }}{% endfor %}</div></div>
           {% elif _hs == 'h2' %}
           <div class="lh lh-h2"><div class="lh-row">
             <div class="lh-docs">{% for doc in letterhead_doctors %}{{ lh_doc(doc) }}{% endfor %}</div>
-            <div class="lh-brand">{% if logo_url %}<img class="lh-logo" src="{{ logo_url }}" alt="logo">{% endif %}<div class="lh-name">{{ _lhname }}</div>{% if report_header_subtitle %}<div class="lh-sub">{{ report_header_subtitle }}</div>{% endif %}</div>
+            <div class="lh-brand">{% if logo_url %}<img class="lh-logo" src="{{ logo_url }}" alt="logo">{% endif %}<div class="lh-line1"><div class="lh-name">{{ _lhname }}</div> {% if report_header_subtitle %}<div class="lh-sub">{{ report_header_subtitle }}</div>{% endif %}</div></div>
           </div></div>
           {% elif _hs == 'h3' %}
           <div class="lh lh-h3">{% if logo_url %}<div><img class="lh-logo" src="{{ logo_url }}" alt="logo"></div>{% endif %}
-            <div class="lh-name">{{ _lhname }}</div>{% if report_header_subtitle %}<div class="lh-sub">{{ report_header_subtitle }}</div>{% endif %}
+            <div class="lh-line1"><div class="lh-name">{{ _lhname }}</div> {% if report_header_subtitle %}<div class="lh-sub">{{ report_header_subtitle }}</div>{% endif %}</div>
             <div class="lh-docs">{% for doc in letterhead_doctors %}{{ lh_doc(doc) }}{% endfor %}</div></div>
           {% elif _hs == 'h5' %}
           <div class="lh lh-h5">
@@ -563,8 +565,8 @@
               {% if h5.h5_accred_show == '1' and h5.h5_accred_url %}<div class="h5-accred"><img src="{{ h5.h5_accred_url }}" alt="accreditation"></div>{% endif %}
               {% if logo_url %}<div class="h5-logo"><img src="{{ logo_url }}" alt="logo"></div>{% endif %}
               <div class="h5-mid">
-                <div class="h5-name">{{ _lhname or 'مختبر أمراض الدم التخصصي' }}</div>
-                <div class="h5-sub">{{ report_header_subtitle or 'للتحليلات المرضية' }}</div>
+                <div class="lh-line1"><div class="h5-name">{{ _lhname or 'مختبر أمراض الدم التخصصي' }}</div>
+                <div class="h5-sub">{{ report_header_subtitle or 'للتحليلات المرضية' }}</div></div>
                 {% if h5.h5_band_show == '1' and h5.h5_band_text %}<div><span class="h5-band">{{ h5.h5_band_text }}</span></div>{% endif %}
               </div>
             </div>
@@ -582,7 +584,7 @@
           </div>
           {% else %}
           <div class="lh lh-h4"><div class="lh-top">{% if logo_url %}<img class="lh-logo" src="{{ logo_url }}" alt="logo" style="width:{{ ((logo_width|default(100))|int * 0.7)|int }}px;">{% endif %}
-            <div class="lh-mid"><div class="lh-name">{{ _lhname }}</div><div class="lh-sub">{{ report_header_subtitle or ((lab_address or '') ~ (' - ' if lab_address and lab_phone else '') ~ (lab_phone or '')) }}</div></div></div>
+            <div class="lh-mid"><div{% if report_header_subtitle %} class="lh-line1"{% endif %}><div class="lh-name">{{ _lhname }}</div><div class="lh-sub">{{ report_header_subtitle or ((lab_address or '') ~ (' - ' if lab_address and lab_phone else '') ~ (lab_phone or '')) }}</div></div></div></div>
             <div class="lh-line">{% for doc in letterhead_doctors %}<span>{{ doc['title'] or 'الدكتور' }} {{ (doc['name']|trim)[2:]|trim if (doc['name']|trim).startswith('د.') else doc['name'] }}{% if doc['degree_en'] %} ({{ doc['degree_en']|replace('\n', ' ') }}){% endif %}</span>{% endfor %}</div></div>
           {% endif %}
           {% endif %}

@@ -22,16 +22,29 @@
   .ed { outline: none; } .ed:hover, .ed:focus { background: #FEF9C3; } .pre { white-space: pre-line; }
   @media print { .ed:hover, .ed:focus { background: none; } }
   .fill { display: inline-block; min-width: 80mm; outline: none; border-bottom: 1px dotted #555; line-height: 1.5; }
+  /* v381: بلوك بيانات المريض = نفس ستايل بقية التقارير (patient_meta_v2) */
+  .patient-info-v2 { display: flex; justify-content: space-between; margin: 4px 0 8px; direction: ltr; line-height: 1.35; padding: 0 18px; box-sizing: border-box; font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 14.5px; font-weight: 400; }
+  .patient-info-v2 .info-col { flex: 1; }
+  .patient-info-v2 .info-col:first-child { margin-inline-end: 36px; }
+  .patient-info-v2 .info-row { display: grid; grid-template-columns: 108px 12px 1fr; padding: 5px 0; align-items: baseline; line-height: 1.35; position: relative; }
+  .patient-info-v2 .info-label { font-weight: 700; color: #111; }
+  .patient-info-v2 .info-val { color: #1E3A8A; font-weight: 600; outline: none; min-height: 1em; }
+  .patient-info-v2 .info-val.ar-name { color: #7A1F1F; direction: rtl; unicode-bidi: isolate; text-align: left; }
+  .patient-info-v2 .info-val:hover, .patient-info-v2 .info-val:focus { background: #FEF9C3; }
+  .patient-info-v2 .meta-edit-btn { display: none; }
+  @media print { .patient-info-v2 .info-val:hover { background: none; } }
+  #pmeta { margin-bottom: 2mm; }
   .op { margin-top: 22mm; font-size: 14pt; font-weight: 700; padding-right: 8mm; }
   @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .fill:empty { border-bottom-style: dotted; } }
 </style>
 </head>
 <body>
-<!-- v374 -->
+<!-- v374 --><!-- v381 patient data block -->
 <div class="bar">
   <button type="button" id="pr">🖨️ حفظ وطباعة</button>
   <button type="button" id="sv">💾 حفظ</button>
   <label>قياس الورق <select id="sz"><option value="A4" selected>A4</option><option value="A5">A5</option></select></label>
+  <label><input type="checkbox" id="pshow" {% if t.pmeta_show != '0' %}checked{% endif %}> بيانات المريض</label>
   <label><input type="checkbox" id="cshow" {% if t.clin_show == '1' %}checked{% endif %}> Clinical notes</label>
   <label>مكانها تحت <select id="cpos">{% for k, n in [('name','اسم المريض'),('att','المرافق'),('rel','صلة القرابة'),('doc','الطبيب المرسل'),('statement','نص الموافقة'),('sig','التوقيع'),('mob','الموبايل')] %}<option value="{{ k }}" {% if t.clin_pos == k %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
   <span id="msg">اضغط على أي سطر لتعديله</span>
@@ -40,6 +53,7 @@
   {% set h5 = h5|default({}) %}
   {% include "reports/partials/lh_header.html" %}
   {% include "reports/partials/hdr_fit.html" %}
+  <div id="pmeta">{{ patient_meta_html|safe }}</div>
   <h2 class="ed " contenteditable="true" data-k="title">{{ t.title }}</h2>
   <div class="box">
     <div class="top" data-row="name"><div><span class="ed " contenteditable="true" data-k="name_l">{{ t.name_l }}</span> <span class="ed " contenteditable="true" data-v="name">{{ v.name }}</span></div><div><span class="ed " contenteditable="true" data-k="date_l">{{ t.date_l }}</span> <span class="ed " contenteditable="true" data-v="date">{{ v.date }}</span></div></div>
@@ -47,7 +61,7 @@
     <div data-row="rel"><span class="ed " contenteditable="true" data-k="rel_l">{{ t.rel_l }}</span> <span class="ed fill" contenteditable="true" data-v="relation">{{ v.relation }}</span></div>
     <div data-row="doc"><span class="ed " contenteditable="true" data-k="doc_l">{{ t.doc_l }}</span> <span class="ed fill" contenteditable="true" data-v="doctor">{{ v.doctor }}</span></div>
     <div class="ed pre" data-row="statement" contenteditable="true" data-k="statement">{{ t.statement }}</div>
-    <div data-row="sig" style="margin-top:8mm"><span class="ed " contenteditable="true" data-k="sig_l">{{ t.sig_l }}</span></div>
+    <div data-row="sig" style="margin-top:8mm"><span class="ed " contenteditable="true" data-k="sig_l">{{ t.sig_l }}</span> <span class="fill"></span></div>
     <div data-row="mob" style="margin-top:8mm"><span class="ed " contenteditable="true" data-k="mob_l">{{ t.mob_l }}</span> <span class="ed fill" contenteditable="true" data-v="phone" dir="ltr">{{ v.phone }}</span></div>
     <div id="clin" dir="ltr" style="text-align:left;"><span class="ed" contenteditable="true" data-k="clin_l">{{ t.clin_l }}</span> <span class="ed fill pre" contenteditable="true" data-v="clinical" dir="auto">{{ v.clinical }}</span></div>
   </div>
@@ -58,8 +72,12 @@
     var lines = {}, values = {};
     document.querySelectorAll('[data-k]').forEach(function (e) { lines[e.dataset.k] = e.innerText.trim(); });
     document.querySelectorAll('[data-v]').forEach(function (e) { values[e.dataset.v] = e.innerText.trim(); });
+    document.querySelectorAll('#pmeta .info-val[data-meta-key]').forEach(function (e) {
+      values['pm_' + e.dataset.metaKey] = (e.innerText.trim() !== (e.dataset.metaReal || '').trim()) ? e.innerText.trim() : '__reset__';
+    });
     lines.clin_pos = document.getElementById('cpos').value;
     lines.clin_show = document.getElementById('cshow').checked ? '1' : '0';
+    lines.pmeta_show = document.getElementById('pshow').checked ? '1' : '0';
     return fetch('/api/visits/{{ visit['id'] }}/consent-save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ lines: lines, values: values }) })
       .then(function (r) { if (!r.ok) throw 0; document.getElementById('msg').textContent = 'تم الحفظ ✓'; })
       .catch(function () { document.getElementById('msg').textContent = 'لم يتم الحفظ'; alert('لم يتم حفظ التعديلات'); });
@@ -71,6 +89,13 @@
   }
   document.getElementById('cpos').onchange = document.getElementById('cshow').onchange = place;
   place();
+  var PMO = {{ (pm_over|default({}))|tojson }};
+  document.querySelectorAll('#pmeta .info-val[data-meta-key]').forEach(function (e) {
+    e.contentEditable = 'true';
+    if (Object.prototype.hasOwnProperty.call(PMO, e.dataset.metaKey)) e.textContent = PMO[e.dataset.metaKey];
+  });
+  function pm() { document.getElementById('pmeta').style.display = document.getElementById('pshow').checked ? '' : 'none'; }
+  document.getElementById('pshow').onchange = pm; pm();
   document.getElementById('sv').onclick = save;
   document.getElementById('pr').onclick = function () { save().then(function () { window.print(); }); };
   document.getElementById('sz').onchange = function () {

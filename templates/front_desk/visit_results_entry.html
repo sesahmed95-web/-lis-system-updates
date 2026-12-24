@@ -983,7 +983,16 @@
       <a href="{{ url_for('quick_entry') }}" class="btn small secondary">⚡ الإدخال السريع</a>
     </span>
   </div>
-  <div class="rb-grid uni-on" id="rbGrid">
+  <style id="v383flag">
+body:not(.lis-showflag) #rbGrid .lis-flagcol,body:not(.lis-showflag) #rbGrid tr.uni-hdr>td:nth-child(5){display:none!important}
+body:not(.lis-showflag) #rbGrid.uni-on{--c-flag:0px!important}
+</style>
+<button type="button" id="v383flagBtn" class="btn small secondary no-print" style="margin:4px 0"></button>
+<script>(function(){var b=document.getElementById('v383flagBtn'),k='lisShowFlag',on=false;
+try{on=localStorage.getItem(k)==='1'}catch(e){}
+function set(){document.body.classList.toggle('lis-showflag',on);b.textContent=on?'إخفاء عمود Flag':'إظهار عمود Flag'}
+set();b.onclick=function(){on=!on;try{localStorage.setItem(k,on?'1':'0')}catch(e){}set();if(window.lisUni312)window.lisUni312()};})();</script>
+<div class="rb-grid uni-on" id="rbGrid">
     {% for box in boxes %}
     {% set ot = box.ot %}
     {% set _txt_cnt = box.parameters|selectattr('result_type', 'equalto', 'Text')|list|length %}
@@ -1101,7 +1110,7 @@
 
       <table>
         <thead><tr>
-          <th>{{ t('parameter') }}</th><th>{{ t('unit') }}</th><th>{{ t('range') }}</th><th>{{ t('result') }}</th><th>{{ t('flag') }}</th>
+          <th>{{ t('parameter') }}</th><th>{{ t('unit') }}</th><th>{{ t('range') }}</th><th>{{ t('result') }}</th><th class="lis-flagcol">{{ t('flag') }}</th>
         </tr></thead>
         <tbody>
           {% for p in box.parameters %}
@@ -1212,7 +1221,7 @@
               </div>
               {% endif %}
             </td>
-            <td>{% if existing %}<span class="badge badge-{{ existing['flag'] }}">{{ existing['flag'] }}</span>{% endif %}</td>
+            <td class="lis-flagcol">{% if existing %}<span class="badge badge-{{ existing['flag'] }}">{{ existing['flag'] }}</span>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>
