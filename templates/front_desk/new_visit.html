@@ -631,6 +631,32 @@
     </div>
   </div>
 
+  <!-- v374 موافقة النخاع -->
+  <div id="nvBmBox" style="display:none; border:2px solid #b4453f; border-radius:8px; padding:8px 10px; margin:8px 0;">
+    <b>📝 موافقة سحب نخاع العظم</b>
+    <div id="nvBmDirect" style="font-size:12.5px;">مريض مباشر: الموافقة تظهر زرها بعد حفظ الزيارة.</div>
+    <label id="nvBmOptRow" style="font-size:12.5px;"><input type="checkbox" name="bm_consent_opt" value="1"> العينة من مختبر آخر: أريد ورقة موافقة (اختياري)</label>
+    <textarea name="bm_clinical" rows="2" maxlength="600" dir="auto" style="width:100%;" placeholder="Clinical notes (اختياري): العلامات السريرية من الطبيب المرسل"></textarea>
+  </div>
+  <script>
+  (function () {
+    var re = /\bBMA\b|\bBMB\b|bone\s*marrow|BM[\s_]*(biopsy|aspirat)|نخاع/i;
+    function tick() {
+      var box = document.getElementById('nvBmBox'), on = false;
+      document.querySelectorAll('.test-check:checked').forEach(function (c) {
+        var l = document.getElementById('test_label_' + c.value);
+        var s = [c.getAttribute('data-code'), l && l.getAttribute('data-short'), l && l.getAttribute('data-full'), l && l.textContent].join(' | ');
+        if (re.test(s)) on = true;
+      });
+      var lab = ((document.getElementById('referral_lab_name') || {}).value || '').trim();
+      box.style.display = on ? '' : 'none';
+      document.getElementById('nvBmDirect').style.display = lab ? 'none' : '';
+      document.getElementById('nvBmOptRow').style.display = lab ? '' : 'none';
+    }
+    setInterval(tick, 500);
+  })();
+  </script>
+
   <div class="nv-bottombar">
     <div class="nv-bottombar-left">
       <button class="btn" type="submit" id="createVisitBtn">💾 {{ t('create_visit') }}</button>
@@ -641,6 +667,8 @@
       <button type="button" class="btn small secondary" id="nvCancelFormBtn" onclick="nvCancelForm()"
               style="padding:4px 10px; font-size:12.5px; white-space:nowrap; color:#B91C1C;"
               title="مسح كل معلومات المراجع وتحاليله والمبالغ والبدء من جديد (للمراجع المنسحب قبل حفظ الزيارة)">🗑 مسح الاستمارة</button>
+      <a class="btn small secondary" id="receiptBtn" href="#" target="_blank" style="padding:4px 10px; font-size:12.5px; white-space:nowrap; pointer-events:none; opacity:.5;" title="يفعّل بعد حفظ الزيارة">📋 وصل الاستلام</a>
+      <a class="btn small" id="createdConsentBtn" href="#" target="_blank" style="display:none; padding:4px 10px; font-size:12.5px; white-space:nowrap;">📝 موافقة النخاع</a>
       <a class="btn small secondary" id="printBarcodeBtn" href="#" target="_blank"
          style="padding:4px 10px; font-size:12.5px; white-space:nowrap; pointer-events:none; opacity:.5;"
          title="يفعّل بعد حفظ الزيارة">🖨️ طباعة الباركود</a>
@@ -2255,6 +2283,18 @@
         try {
           visitAlreadySaved = true;   // الزر يبقى معطّلاً بعد النجاح حتى "زيارة جديدة أخرى"
           lastCreatedVisitId = data.visit_id;
+          window.lisNewVid = data.visit_id;
+          try {
+            var rb = document.getElementById('receiptBtn');
+            rb.href = '/front-desk/visits/' + data.visit_id + '/print/receipt';
+            rb.style.pointerEvents = 'auto'; rb.style.opacity = '1'; rb.title = '';
+            document.getElementById('createdConsentBtn').href = '/front-desk/visits/' + data.visit_id + '/print/bm-consent';
+          } catch (e) {}
+          try {
+            var cb = document.getElementById('createdConsentBtn'); cb.style.display = 'none';
+            fetch('/api/visits/' + data.visit_id + '/bm-consent').then(function (r) { return r.json(); })
+              .then(function (j) { if (j.needed && window.lisNewVid === data.visit_id) cb.style.display = ''; });
+          } catch (e) {}
           try { if (window.nvReqAfterSave) window.nvReqAfterSave(data.visit_id); } catch (e) {}
           document.getElementById('createdRegNumber').textContent = data.registration_number;
           document.getElementById('goToVisitsBtn').href = data.redirect_url;

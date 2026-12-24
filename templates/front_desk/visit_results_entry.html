@@ -17,6 +17,8 @@
   <button type="button" class="btn small secondary"
      onclick="lisTopPrintBtn('{{ url_for('print_combined_panel', visit_id=visit['id']) }}', 'اللوحة المجمّعة')"
      title="يجمع تحاليل الكيمياء/الفايروسات/الهرمونات/الفيتامينات وأي قسم آخر بورقة A4 وحدة، مرتّبة حسب القسم">🧾 طباعة اللوحة المجمّعة</button>
+    <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=visit['id']) }}">📋 وصل الاستلام</a>
+    {% if needs_bm_consent(visit['id']) %}<a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}">📝 تعهد النخاع</a>{% endif %}
     {% if balance and balance['remaining'] > 0 %}
   <button type="button" class="btn small" id="lisBalanceBtn" style="background:#B45309;border-color:#B45309;color:#fff;"
      onclick="lisPayRemaining()"

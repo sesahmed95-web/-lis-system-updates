@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>وصل استلام #{{ visit['registration_number'] }}</title>
+<style id="pg">@page { size: 105mm 99mm; margin: 0; }</style>
+<style>
+  :root { --w: 105mm; --h: 99mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, Tahoma, sans-serif; background: #E5E7EB; color: #111; }
+  .bar { background: #fff; border-bottom: 1px solid #CBD5E1; padding: 8px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  .bar button, .bar a { padding: 6px 12px; border-radius: 6px; border: 1px solid #26529C; background: #26529C; color: #fff; text-decoration: none; cursor: pointer; font-size: 13px; }
+  .bar input[type=number] { width: 58px; } .bar input[type=text] { width: 290px; }
+  #sheet { position: relative; margin: 14px auto; background: #fff; overflow: hidden; }
+  .slip { position: absolute; transform-origin: top left; width: var(--w); height: var(--h); background: #fff; padding: 3mm; overflow: hidden; }
+  .in { border: 1.2px solid #111; height: 100%; padding: 2mm 3mm; display: flex; flex-direction: column; justify-content: space-between; }
+  h1 { margin: 0; font-size: 11.5pt; text-align: center; border: 2px solid #3b8ed8; border-radius: 6px; padding: 1.2mm; }
+  .f { font-size: 10.5pt; font-weight: 700; display: flex; gap: 2mm; align-items: baseline; }
+  .f span { flex: 1; border-bottom: 1px dotted #333; font-weight: 800; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { border: 1px solid #333; text-align: center; font-size: 10.5pt; padding: .6mm; }
+  td { height: 7mm; font-weight: 800; font-size: 12pt; }
+  .bc { display: flex; justify-content: center; align-items: center; gap: 6mm; } figure { margin: 0; text-align: center; font-size: 7pt; font-weight: 700; } .bc img.c128 { height: 11mm; max-width: 58mm; image-rendering: pixelated; } .bc img.qr { height: 24mm; display: block; margin: auto; } 
+  .ad { text-align: center; font-size: 8pt; font-weight: 700; line-height: 1.35; }
+  .ad b { color: #b3122e; font-size: 11pt; direction: ltr; unicode-bidi: isolate; }
+  @media print { body { background: #fff; } .bar { display: none; } #sheet { margin: 0; } }
+</style>
+</head>
+<body>
+<!-- v374 -->
+<div class="bar">
+  <button type="button" id="pr">🖨️ طباعة الوصل</button>
+  {% if bm %}<a href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}" target="_blank">📝 تعهد النخاع</a>{% endif %}
+  <label>العرض <input type="number" id="w" value="105" min="60" max="210"> مم</label>
+  <label>الارتفاع <input type="number" id="h" value="99" min="60" max="297"> مم</label>
+  <label>الورقة <select id="paper"><option value="">بقياس الوصل</option><option value="210x297">A4</option><option value="148x210">A5</option></select></label>
+  <label>اتجاه الورقة <select id="ori"><option value="p">عمودي</option><option value="l">أفقي</option></select></label>
+  <label>الموضع <select id="pos"></select></label>
+  <label><input type="checkbox" id="rot"> تدوير الوصل 90°</label>
+  <a href="{{ url_for('print_visit_barcode', visit_id=visit['id']) }}" target="_blank">🏷️ طباعة ملصق الباركود</a>
+  <label>اسم المختبر <input type="text" id="t" value="{{ slip_title }}"></label>
+</div>
+<div class="bar">التحاليل على الوصل:
+  {% for a in abbrs %}<label><input type="checkbox" class="tk" value="{{ a }}" {% if saved_tests is none or a in saved_tests.split(' ، ') %}checked{% endif %}> {{ a }}</label>{% endfor %}
+  <span>(وتقدر تكتب على السطر نفسه)</span>
+</div>
+{% if not qr %}<div class="bar">⚠️ بوابة النتائج غير مفعّلة على هذا الجهاز، لذلك لا يظهر QR المريض.</div>{% endif %}
+<div id="sheet"><div class="slip"><div class="in">
+  <h1 id="title" contenteditable="true">{{ slip_title }}</h1>
+  <div class="f">اسم المريض: <span>{{ visit['full_name'] }}</span></div>
+  <div class="f">الفحوصات: <span dir="auto" id="tests" contenteditable="true">{{ saved_tests if saved_tests is not none else abbrs|join(' ، ') }}</span></div>
+  <table>
+    <tr><th colspan="2">الحساب</th></tr>
+    <tr><th>الواصل</th><th>الباقي</th></tr>
+    <tr>
+      <td>{% if bal['has_invoice'] %}{{ '{:,.0f}'.format(bal['paid']) }}{% endif %}</td>
+      <td>{% if bal['has_invoice'] %}{% if bal['remaining'] > 0 %}{{ '{:,.0f}'.format(bal['remaining']) }}{% else %}لا يوجد{% endif %}{% endif %}</td>
+    </tr>
+  </table>
+  <div class="bc">{% if qr %}<figure><img class="qr" src="{{ qr }}" alt="QR"><figcaption>امسح لعرض النتيجة</figcaption></figure>{% endif %}</div>
+  <div class="ad">{% if slip_address %}العنوان: {{ slip_address }}<br>{% endif %}{% if slip_phone %}للاستفسار: <b>{{ slip_phone }}</b>{% endif %}</div>
+</div></div></div>
+<script>
+  var w = document.getElementById('w'), h = document.getElementById('h'), t = document.getElementById('t');
+  function size(save) {
+    document.documentElement.style.setProperty('--w', w.value + 'mm');
+    document.documentElement.style.setProperty('--h', h.value + 'mm');
+    var g = function (i) { return document.getElementById(i); }, slip = document.querySelector('.slip');
+    var rot = g('rot').checked, sw = +(rot ? h.value : w.value), sh = +(rot ? w.value : h.value);
+    var pp = g('paper').value, land = g('ori').value === 'l', page = sw + 'mm ' + sh + 'mm';
+    var x = 0, y = 0, cols = 1, rows = 1, pos = g('pos');
+    if (pp) {
+      var d = pp.split('x').map(Number), pw = land ? d[1] : d[0], ph = land ? d[0] : d[1];
+      // 0.5 مم سماحية: ‎2×105 = 210 و ‎3×99 = 297
+      cols = Math.max(1, Math.floor((pw + .5) / sw)); rows = Math.max(1, Math.floor((ph + .5) / sh));
+      page = pw + 'mm ' + ph + 'mm';
+    }
+    if (pos.length !== cols * rows) {
+      pos.innerHTML = '';
+      for (var i = 1; i <= cols * rows; i++) pos.add(new Option(i, i));
+    }
+    g('ori').disabled = pos.disabled = !pp;
+    if (pp) {   // الموضع 1 أعلى اليمين
+      var n = +pos.value - 1;
+      x = Math.max(0, pw - (n % cols + 1) * sw); y = Math.floor(n / cols) * sh;
+    }
+    var sheet = g('sheet');
+    sheet.style.width = pp ? pw + 'mm' : sw + 'mm'; sheet.style.height = pp ? ph + 'mm' : sh + 'mm';
+    slip.style.left = x + 'mm'; slip.style.top = y + 'mm';
+    slip.style.transform = rot ? 'translateX(' + h.value + 'mm) rotate(90deg)' : '';
+    g('pg').textContent = '@page { size: ' + page + '; margin: 0; }';
+    if (save) try { localStorage.setItem('lisSlip2', w.value + 'x' + h.value); } catch (e) {}
+  }
+  try { var s = (localStorage.getItem('lisSlip2') || '').split('x'); if (s.length === 2) { w.value = s[0]; h.value = s[1]; } } catch (e) {}
+  size(false);
+  ['pos', 'paper', 'ori', 'rot'].forEach(function (i) { document.getElementById(i).onchange = function () { size(true); }; });
+  w.onchange = h.onchange = function () { size(true); };
+  var tests = document.getElementById('tests'), title = document.getElementById('title');
+  function saveTests() {
+    return fetch('/api/visits/{{ visit['id'] }}/slip-save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ tests: tests.innerText.trim() }) });
+  }
+  document.querySelectorAll('.tk').forEach(function (c) { c.onchange = function () {
+    tests.textContent = Array.prototype.filter.call(document.querySelectorAll('.tk'), function (x) { return x.checked; }).map(function (x) { return x.value; }).join(' ، ');
+    saveTests();
+  }; });
+  tests.onblur = saveTests;
+  title.oninput = function () { t.value = title.innerText.trim(); };
+  title.onblur = function () { t.onchange(); };
+  document.getElementById('pr').onclick = function () { window.print(); };
+  t.oninput = function () { document.getElementById('title').textContent = t.value; };
+  t.onchange = function () { fetch('/api/slip-title', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ title: t.value }) }); };
+</script>
+</body>
+</html>

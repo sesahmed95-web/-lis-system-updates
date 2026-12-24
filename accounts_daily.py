@@ -6,7 +6,19 @@ from pathlib import Path
 from urllib.parse import urlencode, quote
 from werkzeug.http import parse_options_header
 from flask import current_app, Blueprint, request, session, redirect, send_file, render_template_string
-import database as d
+import importlib as _il
+
+
+class _Lazy:
+    """استيراد مؤجل: محمّل التحديثات يحمّل الملفات أبجدياً، فلا نستورد ملفاً شقيقاً وقت التحميل."""
+    def __init__(self, name):
+        self._n = name
+
+    def __getattr__(self, attr):
+        return getattr(_il.import_module(self._n), attr)
+
+
+d = _Lazy("database")
 from calendar import monthrange
 
 bp = Blueprint("accounts_daily", __name__)
@@ -45,9 +57,40 @@ def sd(n):
     first = " ".join(w[:2]) if len(w) > 1 and w[0] in _COMPOUND else w[0]
     return "د." + first
 
+def dr_name(n):
+    """«د.» قبل اسم الطبيب المرسِل العربي (لا تضاف لمختبر أو مستشفى أو OP)."""
+    n = (n or "").strip()
+    if not re.match(r"[\u0600-\u06FF]", n) or re.match(r"(د\s*[./]|د\s|دكتور|الدكتور|م\s*\.|مختبر|مستشفى|مركز|عيادة|مجمع|مراجع|طوارئ|ردهة|بدون|لا\s?يوجد)", n):
+        return n
+    return "د. " + n
+
+def age_short(age, unit):
+    """50Y / 1M / 2W / 2D / 2H"""
+    if age in (None, ""):
+        return ""
+    return f"{age}{ {'Hours': 'H', 'Days': 'D', 'Weeks': 'W', 'Months': 'M'}.get(unit, 'Y') }".replace(" ", "")
+
 def short_lab(n):
     """مختبر الكرامه -> م.الكرامه"""
     return re.sub(r"^\s*(المختبر|مختبر)\s+", "م.", n or "")
+
+def short_ref(center, doc):
+    """حقل الطبيب المرسل المختصر: د.طارق / م.الزهراء (مستشفى) / م.القمه (مختبر)."""
+    c = (center or "").strip()
+    n = c or (doc or "").strip()
+    if not n or n.startswith("م.") or re.match(r"(مركز|عيادة|مجمع|صيدلية)", n):
+        return n
+    m = re.match(r"(?:ال)?(مستشفى|مختبرات|مختبر)\s+(.+)", n)
+    if m:
+        rest = m.group(2)
+        if m.group(1) == "مستشفى":
+            rest = re.sub(r"\s+(التعليمي|العام)$", "", rest)
+        return "م." + rest
+    if c:
+        return "م." + n
+    if not re.match(r"[\u0600-\u06FF]", n) or re.match(r"(مراجع|طوارئ|ردهة|بدون|لا\s?يوجد)", n):
+        return n
+    return sd(n)
 
 def span(p):
     """يوم / شهر / من_إلى -> (أول يوم، آخر يوم)"""
@@ -78,9 +121,11 @@ def load(db, p):
         v["fees"] = [(sd(a), sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
         # visits.expenses تشمل كلفة المرسَل، فنطرحها حتى لا تنحسب مرتين
         v["exp"] = max((v["expenses"] or 0) - sum(s[2] for s in v["sent"]), 0)
-        v["ref"] = short_lab(v["center"] or v["doc"])
+        v["ref_s"] = ov.get(f'{v["id"]}|ref') or short_ref(v["center"], v["doc"])
+        v["ex_s"] = ov.get(f'{v["id"]}|examt') or "، ".join(dict.fromkeys(f[0] for f in v["fees"])) or (sd(v.get("examining_doctor")) if v.get("examining_doctor") else "")
+        v["ref"] = short_lab(v["center"]) if v["center"] else dr_name(short_lab(v["doc"]))
         v["n"] = sum(1 for t in tests if not t["hid"])
-        v["age_t"] = f'{v["age"] if v["age"] is not None else ""} ' + {"Months": "شهر", "Days": "يوم"}.get(v["age_unit"], "سنة")
+        v["age_t"] = age_short(v["age"], v["age_unit"])
         v["sex"] = (v["gender"] or "")[:1].upper()
         k = f'{v["id"]}|'
         o = lambda key, x: ov.get(k + key, x)
@@ -92,6 +137,7 @@ def load(db, p):
             v["n"] = len(v["tl"])
         v["sent"] = [(l, n, float(o(f"sent|{l}|{n}", c))) for l, n, c in v["sent"]]
         v["fees"] = [(a, n, float(o(f"fee|{a}|{n}", x))) for a, n, x in v["fees"]]
+        v["sent_t"] = ov.get(k + "sentt") or "، ".join(f"{n} ({c:,.0f})" for _, n, c in v["sent"])
         elig = {r["id"] for r in d.get_examining_tests(db)}
         v["nofee"] = db.execute("""SELECT COUNT(*) FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=? AND COALESCE(ot.fee_waived,0)=0
             AND ot.test_definition_id IN (%s)""" % (",".join(map(str, elig)) or "0"), (v["id"],)).fetchone()[0] > len(v["fees"])
@@ -173,7 +219,7 @@ def totals(visits, general):
 CSS = """<title>حسابات {{p.replace("_"," - ")}}</title><meta charset="utf-8"><style>
 @page{size:A4 landscape;margin:9mm} body{font-family:Tahoma,Arial,sans-serif;font-size:11px;margin:10px;color:#111}
 h2,h3{margin:4px 0;color:#205072} table{width:100%;border-collapse:collapse;margin:4px 0 12px}
-th,td{border:1px solid #cbd5e1;padding:4px 5px;text-align:center} td.w,.e[data-k$="|paid"]{white-space:nowrap} [contenteditable=true]{background:#fef9c3;outline:1px dashed #ca8a04}
+th{white-space:nowrap} th,td{border:1px solid #cbd5e1;padding:4px 5px;text-align:center} td.w,.e[data-k$="|paid"]{white-space:nowrap} [contenteditable=true]{background:#fef9c3;outline:1px dashed #ca8a04}
 th{background:#dbeafe;white-space:nowrap} thead{display:table-header-group} tfoot{display:table-row-group} tfoot td, tr.tot td{background:#e2e8f0;font-weight:bold} tr{break-inside:avoid} h3{break-after:avoid}
 .sum{width:45%;break-inside:avoid} .net td{background:#dcfce7;font-weight:bold} .flow td.off{background:#f1f5f9;color:#64748b} .flow .sm{border-top:1px solid #94a3b8;margin-top:3px;padding-top:2px} .flow td.final{background:#dcfce7} .flow{font-size:10.5px} .flow.wrap th,.flow.wrap td{white-space:normal} .tt{width:75%;margin-right:0} .flow th,.flow td{padding:1px 3px;white-space:nowrap;line-height:1.25} .flow{margin-top:6px}
 .bar{margin-bottom:16px} header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px} header small{color:#64748b;font-size:13px}
@@ -244,16 +290,16 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 {% if ui %}<div class="act"><button type="button" onclick="xopen()">تصدير مخصص</button><span class="dayb">يوم: <input type="date" id="oneday" value="{{p if p|length==10 else ''}}"> <button type="button" onclick="dayOpen(oneday.value)">عرض وتعديل</button> <button type="button" onclick="dayPdf(oneday.value)">PDF اليوم</button></span><button class="wa" onclick="share()">إرسال بالواتساب</button><button onclick="pdf('view=1')">طباعة PDF</button><button class="alt" onclick="xl()">Excel</button><button class="alt" onclick="allPdf()">تقرير الأطباء المجمع</button><button class="alt" onclick="allFiles()">ملف PDF لكل طبيب</button><select title="يعرض كشف طبيب واحد للفترة المعروضة" {% if not exlist %}disabled{% endif %} onchange="if(this.value)go('exam',this.value)"><option value="">{% if exlist %}كشف طبيب فاحص…{% else %}ماكو طبيب فاحص بهذه الفترة{% endif %}</option>{% for n in exlist %}<option value="{{n}}">{{n}}</option>{% endfor %}</select></div>{% endif %}<h2{% if ui %} class="e" data-k="{{tkey}}"{% endif %}>{{full_title}}</h2>
 {% if stamp %}<div class="paid">{{stamp}}</div>{% endif %}
 {% if kind %}
-<table class="paged"><thead><tr><th>ت</th><th>التاريخ</th>{% if sd %}<th>اليوم</th>{% endif %}<th>اسم المريض</th>{% if sa %}<th>العمر</th>{% endif %}<th>التحاليل</th><th>المبلغ</th></tr></thead><tbody>
+<table class="paged"><thead><tr><th>ت</th><th>التاريخ</th>{% if sd %}<th>اليوم</th>{% endif %}<th>اسم المريض</th>{% if sa %}<th>العمر</th>{% endif %}<th>التحاليل</th><th>{{'مجموع الأجور' if kind=='exam' else 'المبلغ'}}</th></tr></thead><tbody>
 {% for r in rows %}<tr><td>{{loop.index}}</td><td class="w">{{r[0]}}</td>{% if sd %}<td>{{wd(r[0])}}</td>{% endif %}<td class="w e" data-k="{{r[5]}}|name">{{r[1]}}</td>{% if sa %}<td class="w e" data-k="{{r[5]}}|age">{{r[2]}}</td>{% endif %}<td dir="ltr" {% if kind=='ref' %}class="e" data-k="{{r[5]}}|tests"{% endif %} data-s="n" data-v="{{r[6]}}">{{r[3]}}</td><td data-s="paid" data-v="{{r[4]}}">{{money(r[4])}}</td></tr>{% endfor %}
 </tbody><tfoot><tr><td colspan="{{3 + sd + sa}}">المجموع الكلي للقائمة</td><td data-s="n">{{rows|sum(attribute=6)}} فحص</td><td data-s="paid">{{money(total)}}</td></tr></tfoot></table><div style="break-inside:avoid"><h3>عدد كل فحص</h3><table><thead><tr><th>ت</th><th>الفحص</th><th>العدد</th><th>المبلغ</th></tr></thead><tbody>{% for n,k,a in ncount %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="2">المجموع</td><td>{{ncount|sum(attribute=1)}}</td><td>{{money(ncount|sum(attribute=2))}}</td></tr></tfoot></table></div><table class="sum"><tr><td>عدد المرضى</td><td>{{rows|map(attribute=5)|unique|list|length}}</td></tr>
 {% if kind=='exam' %}<tr><td>أجور التحاليل</td><td>{{money(total)}}</td></tr><tr><td>أجور الإجازة</td><td>{{money(leave)}}</td></tr>{% endif %}
 <tr class="net"><td>المجموع</td><td>{{money(total+leave)}}</td></tr></table>
 {% else %}
 {% if ui or p|length==10 %}{% for day,vs,gs,t in days if vs or gs %}<h3>{{day}} — {{wd(day)}} ({{vs|length}} مريض){% if ui %} <span class="dayb"><button type="button" onclick="dayOpen('{{day}}')">فتح هذا اليوم للتعديل</button> <button type="button" onclick="dayPdf('{{day}}')">PDF هذا اليوم</button></span>{% endif %}</h3>
-<table class="paged"><thead><tr><th>ت</th><th>Patient Name</th><th>الجنس</th><th>العمر</th><th>المرسل</th><th>Tests</th><th>الوارد</th><th>مرسلة لمختبرات + السعر</th><th>الفاحص + أجره</th><th>الصرفيات</th><th>الملاحظات</th></tr></thead><tbody>
-{% for v in vs %}<tr><td>{{loop.index}}{% if ui %}<button type="button" class="vx" data-v="{{v.id}}" onclick="vd({{v.id}})" title="تعديل الطبيب الفاحص / المختبر">✎</button>{% endif %}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
-<td data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{% for l,n,c in v.sent %}{{al(l,n)}} — {{l}} ({{money(c)}})<br>{% endfor %}</td><td data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{% for doc,n,x in v.fees %}{{doc}}: {{n}} ({{money(x)}})<br>{% endfor %}</td><td data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
+<table class="paged"><thead><tr><th>ت</th><th>Patient Name</th><th>الجنس</th><th>العمر</th><th>المرسل</th><th>Tests</th><th>الوارد</th><th>التحاليل المرسلة</th><th>الطبيب الفاحص</th><th>الصرفيات</th><th>الملاحظات</th></tr></thead><tbody>
+{% for v in vs %}<tr><td>{{loop.index}}{% if ui %}<button type="button" class="vx" data-v="{{v.id}}" onclick="vd({{v.id}})" title="تعديل الطبيب الفاحص / المختبر">✎</button>{% endif %}</td><td class="w e" data-k="{{v.id}}|name">{{v.full_name}}</td><td>{{v.sex}}</td><td class="w e" data-k="{{v.id}}|age">{{v.age_t}}</td><td class="w e" data-k="{{v.id}}|ref">{{v.ref_s}}</td><td dir="ltr" class="e" data-k="{{v.id}}|tests" data-s="n" data-v="{{v.n}}">{{v.tests}}</td><td data-s="paid" data-v="{{v.paid}}">{{money(v.paid)}}</td>
+<td class="w e" data-k="{{v.id}}|sentt" data-s="sent" data-v="{{v.sent|sum(attribute=2)}}">{{v.sent_t}}</td><td class="w e" data-k="{{v.id}}|examt" data-s="fees" data-v="{{v.fees|sum(attribute=2)}}">{{v.ex_s}}</td><td data-s="exp" data-v="{{v.exp}}">{{money(v.exp) if v.exp}}</td><td class="e" data-k="{{v.id}}|notes">{{v.notes or ''}}</td></tr>{% endfor %}</tbody><tfoot><tr><td colspan="5">مجموع يوم {{day}}</td><td data-s="n">{{t.n}} فحص</td><td data-s="paid">{{money(t.paid)}}</td><td data-s="sent">{{money(t.sent)}}</td><td data-s="fees">{{money(t.fees)}}</td><td data-s="exp">{{money(t.vexp)}}</td><td></td></tr></tfoot></table>
 {% if gs %}<table style="width:70%;margin:8px auto"><thead><tr><th colspan="3">صرفيات المختبر لهذا اليوم (غير خاصة بمريض)</th></tr><tr><th>النوع</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>{% for g in gs %}<tr><td>{{g.kind}}</td><td class="e" data-k="x|{{g.id}}|note">{{g.note}}</td><td class="e" data-k="x|{{g.id}}|amount">{{money(g.amount)}}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% if t.ex %}<tr><td>أجور الطبيب الفاحص</td><td>{{money(t.ex.values()|sum)}}</td></tr>{% endif %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
 {% else %}<p>لا توجد بيانات.</p>{% endfor %}{% endif %}
@@ -267,6 +313,7 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 <td>{% for n,a in cen.items() %}<div>{{n}}: {{money(a)}}</div>{% endfor %}<div class="sm">المجموع: {{money(cen.values()|sum)}}</div></td>
 <td>{% for n,a in examiners.items() %}<div>{{n}}: {{money(a[0]+a[1])}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.fees+leave)}}</div></td>
 <td class="final">{{money(month.net-leave)}}</td></tr></tfoot></table>
+<script>(function(){function f(){document.querySelectorAll('table.paged').forEach(function(t){var s=11,w=t.parentElement.clientWidth;t.style.fontSize='';while(t.offsetWidth>w+1&&s>7){s-=.5;t.querySelectorAll('th,td').forEach(function(c){c.style.fontSize=s+'px'})}})}f();addEventListener('beforeprint',f)})()</script>
 <script>(function(){var t=document.querySelector('.flow');if(!t)return;var s=10.5,w=t.parentElement.clientWidth;while(t.offsetWidth>w+1&&s>7.5){s-=.5;t.style.fontSize=s+'px'}if(t.offsetWidth>w+1)t.classList.add('wrap')})()</script>
 <div style="break-inside:avoid"><h3>عدد التحاليل ومبالغها لهذا الشهر</h3>
 <table class="flow tt"><thead><tr><th style="width:36px">ت</th><th>اسم التحليل</th><th style="width:70px">العدد</th><th style="width:110px">المبلغ الكلي</th></tr></thead><tbody>
@@ -426,12 +473,22 @@ def build(p, kind="", name="", ui=False):
                 names.add(who)
                 if norm(who) == norm(name):
                     rows.append((v["day"], v["full_name"], v["age_t"], alias.get((who, test), test) if kind == "lab" else test, amount, v["id"], n, f'{v["id"]}|{key}'))
+        parts = rows
+        if kind == "exam":
+            g = {}
+            for r in rows:
+                if r[5] in g:
+                    o = g[r[5]]
+                    g[r[5]] = o[:3] + (o[3] + "+" + r[3], o[4] + r[4], o[5], o[6] + 1, o[7])
+                else:
+                    g[r[5]] = r
+            rows = [r[:3] + (r[3].replace(", ", "+"),) + r[4:] for r in g.values()]
         tc = {}
         if kind == "ref":
             mine = {r[5] for r in rows}
             tc = {n: (k, amt) for n, k, amt in test_table([v for v in visits if v["id"] in mine])[0]}
         else:
-            for r in rows:
+            for r in parts:
                 k, amt = tc.get(r[3], (0, 0))
                 tc[r[3]] = (k + 1, amt + r[4])
         c["ncount"] = sorted(((n, k, amt) for n, (k, amt) in tc.items()), key=lambda x: (-x[1], x[0]))
@@ -523,7 +580,7 @@ def build(p, kind="", name="", ui=False):
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
     c["hide"] = [k[5:] for k, v in eov.items() if k.startswith("hide|") and v]
     c["tkey"] = f"title|{p}|{kind}|{name}"
-    import acc_plus
+    import lis_acc_plus
     xm = p[:7]
     c.update(xm=xm, xlist=[dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE substr(day,1,7)=? ORDER BY day DESC, id DESC", (xm,))],
              exlist=sorted({f[0] for v in visits for f in v["fees"]} | set(leaves)))
@@ -536,7 +593,7 @@ def build(p, kind="", name="", ui=False):
         auto = auto.replace(p.replace("_", " إلى "), sp.replace("_", " إلى "))
     c["shown"] = sp if len(p) != 7 else p
     if kind == "exam":
-        auto = acc_plus.doctor_title(db, p if len(p) == 7 else sp, name, c.get("leave"))
+        auto = lis_acc_plus.doctor_title(db, p if len(p) == 7 else sp, name, c.get("leave"))
     c["full_title"] = eov.get(c["tkey"]) or auto
     sig = hashlib.sha1(apply_th(render_template_string(PAGE, **{**c, "ui": False, "today": ""}), eov, False).encode()).hexdigest()
     c.update(folder=str(folder(db)), changed=False, fname=target(db, p, kind, name).name,
@@ -548,7 +605,7 @@ def build(p, kind="", name="", ui=False):
     db.commit()
     out = apply_th(render_template_string(PAGE, **c), eov, ui)
     if ui:
-        out += acc_plus.UI + acc_plus.JS.replace("{{P}}", p).replace("{{K}}", kind).replace("{{N}}", quote(name))
+        out += lis_acc_plus.UI + lis_acc_plus.JS.replace("{{P}}", p).replace("{{K}}", kind).replace("{{N}}", quote(name))
     return out, sig
 
 def folder(db):
@@ -716,7 +773,7 @@ def act(action):
 FRAME = """{% extends "base.html" %}{% block content %}<iframe id="accf" src="/accounts" title="الحسابات" style="width:100%;height:calc(100vh - 110px);border:0;display:block;background:#fff"></iframe>{% endblock %}"""
 
 def register_accounts(app):
-    import acc_plus  # v353
+    import lis_acc_plus  # v353
     app.register_blueprint(bp)
     app.after_request(pdf_in_program)
     old = app.view_functions.get("accounts_hub")

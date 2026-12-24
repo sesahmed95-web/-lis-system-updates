@@ -4935,3 +4935,4 @@
 [2026-12-17T15:16:56] SLOW 5.0s POST /api/tests/28/move? (v93_api_test_move)
 [2026-12-17T15:17:07] SLOW 5.0s POST /api/tests/28/move? (v93_api_test_move)
 [2026-12-17T15:17:12] SLOW 5.0s POST /api/tests/28/move? (v93_api_test_move)
+[2026-12-23T14:10:38] SLOW 2.1s POST /designer/update/check-now? (designer_update_check_now)

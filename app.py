@@ -19,6 +19,7 @@ def _startup_mark(label):
     except Exception:
         pass
 _startup_mark("--- بدء تحميل app.py (تم تحميل الإعدادات الأولى)")
+from flask import render_template_string  # v375: صفحة ربط الأجهزة
 from flask import Flask, render_template, request, redirect, url_for, session, g, flash, send_file, jsonify, get_flashed_messages
 from datetime import datetime, date, timedelta
 from functools import wraps
@@ -3202,6 +3203,7 @@ def lis_selfcheck():
     base = os.path.dirname(os.path.abspath(__file__))
     files = ["app.py", "lis_groups.py", "lab_resfmt.py", "lis_v322.py", "lis_v323.py", "accounts_daily.py", "templates/management/lab_statements.html", "templates/management/partner_statement_print.html", "templates/master/price_import.html", "templates/management/partner_accounts.html", "static/js/resfmt_apply.js", "static/js/resfmt_bar.js", "lab_fmt.py", "lab_rich.py", "lab_hbcurve.py", "database.py",
              "templates/front_desk/new_visit.html", "templates/front_desk/visit_results_entry.html",
+             "templates/front_desk/print_result_receipt.html", "templates/front_desk/print_bm_consent.html",
              "templates/reports/base_report.html", "templates/reports/partials/hdr_fit.html", "templates/reports/partials/title_override.html", "templates/search_results.html", "templates/front_desk/print_invoice.html", "pdf_export.py", "release_manifest.py", "templates/reports/electrophoresis.html", "templates/reports/blood_film.html", "templates/reports/bma.html",
              "templates/reports/bm_biopsy.html", "templates/reports/fluid_exam_v2.html", "templates/reports/special_hematology.html",
              "templates/reports/partials/fmt_style.html", "templates/reports/partials/word_mode.html", "static/js/test_groups.js", "whatsapp_bridge.py"]
@@ -3216,7 +3218,9 @@ def lis_selfcheck():
             out[f] = "MISSING"
     markers = {"app.py": ["ensure_v309_coag_redirect", "_v309_wa_digits", "_v309_ascii_digits"],
                "whatsapp_bridge.py": ["v309"],
-               "templates/front_desk/new_visit.html": ["nvMoveGrpRow", "test_groups.js مضمّن", "nv-row-name"],
+               "templates/front_desk/print_result_receipt.html": ["v374"],
+               "templates/front_desk/print_bm_consent.html": ["v374"],
+               "templates/front_desk/new_visit.html": ["v374", "nvMoveGrpRow", "test_groups.js مضمّن", "nv-row-name"],
                "templates/front_desk/visit_results_entry.html": ["fx-spec-row", "v292", "v308 resfmt_bar", "v312", "v313", "lisSaveRT", "supApply", "rfLh"],
                "templates/reports/fluid_exam_v2.html": ["data-nw", "no-align"],
                "templates/reports/blood_film.html": ["rng-x"],
@@ -3597,6 +3601,13 @@ def new_visit():
             log_action("Payment", "invoice", invoice_id, _payment_log_details)
         log_action("Create", "visit", visit_id, f"reg#{reg_number}")
         log_action("Collect", "visit", visit_id, f"sample_collected_at_registration reg#{reg_number}")
+        # v374: العلامات السريرية وخيار الموافقة من صفحة "زيارة جديدة"
+        _clin = (request.form.get("bm_clinical") or "").strip()[:600]
+        _opt = "1" if request.form.get("bm_consent_opt") == "1" else ""
+        if _clin or _opt:
+            set_setting(db, "consent_v_%d" % visit_id, json.dumps({"clinical": _clin, "opt": _opt}, ensure_ascii=False))
+            db.commit()
+
         # بوابة النتائج: رمز QR للمريض + دفع حالة "قيد التحضير" للسحابة (بالخلفية) — بعد اكتمال الحفظ
         try:
             if cloud_sync.get_cfg(db)["enabled"]:
@@ -7406,6 +7417,174 @@ def print_balance_slip(visit_id):
     )
 
 
+# ===== v373: وصل استلام النتائج + تعهد سحب نخاع العظم =====
+_BM_RE = re.compile(r"(\bBMA\b|\bBMB\b|bone\s*marrow|BM[\s_]*(biopsy|aspirat)|نخاع)", re.I)  # v374
+
+
+def _visit_full_row(db, visit_id):
+    return db.execute(
+        "SELECT v.*, p.full_name, p.phone AS patient_phone, rd.full_name AS ref_doctor, rc.name AS center_name "
+        "FROM visits v JOIN patients p ON p.id=v.patient_id "
+        "LEFT JOIN doctors rd ON rd.id=v.doctor_id "
+        "LEFT JOIN referral_centers rc ON rc.id=v.referral_center_id WHERE v.id=?", (visit_id,)).fetchone()
+
+
+def needs_bm_consent(visit_id):
+    """v374: تلقائية للمريض المباشر، واختيارية (بتأشير الموظف) للعينة المرسلة من مختبر/جهة."""
+    try:
+        db = get_db()
+        _v, tests, _t = _visit_barcode_context(db, visit_id)
+        if not tests or not any(_BM_RE.search(" ".join(str(t[k] or "") for k in ("name", "name_ar", "code", "short_name"))) for t in tests):
+            return False
+        if _json_setting(db, "consent_v_%d" % visit_id).get("opt") == "1":
+            return True
+        return not str(_visit_full_row(db, visit_id)["center_name"] or "").strip()
+    except Exception:
+        return False
+
+
+app.jinja_env.globals["needs_bm_consent"] = needs_bm_consent
+
+
+def _slip_abbr(t):
+    sn = str(t["short_name"] or "").strip()
+    if sn:
+        return sn
+    low = str(t["name"] or "").lower()
+    for key, ab in _COMMON_TEST_ABBR:
+        if key in low:
+            return ab
+    cd = str(t["code"] or "").strip()
+    return cd if cd and len(cd) <= 10 and not cd.isdigit() else str(t["name"] or "")
+
+
+@app.route("/api/visits/<int:visit_id>/bm-consent")
+@login_required
+def api_bm_consent(visit_id):
+    return jsonify({"ok": True, "needed": needs_bm_consent(visit_id)})
+
+
+def _json_setting(db, key):
+    try:
+        v = json.loads(get_setting(db, key, "") or "{}")
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
+_CONSENT_LINES = {
+    "title": "موافقة إجراء عملية سحب نخاع العظم", "name_l": "اسم المريض:", "date_l": "التاريخ:",
+    "att_l": "اسم المرافق للمريض:", "rel_l": "صلة القرابة:", "doc_l": "اسم الطبيب المرسل:",
+    "statement": "إني الموقع أدناه أوافق على إجراء عملية سحب نخاع العظم تحت التخدير الموضعي\nوأتحمل جميع الأعراض الجانبية الأخرى",
+    "sig_l": "توقيع المرافق للمريض:",
+    "clin_l": "Clinical notes:-", "clin_pos": "name", "clin_show": "1", "mob_l": "رقم الموبايل:", "op_l": "توقيع الطبيب الذي يجري العملية:"}
+
+
+def _slip_portal_qr(db, visit_id):
+    """QR بوابة النتائج (يمسحه المريض): الـPDF يظهر فقط عند اكتمال كل التحاليل."""
+    try:
+        cfg = cloud_sync.get_cfg(db)
+        if not cfg["url"] or not cfg.get("enabled"):
+            return ""
+        if get_setting(db, "v373_full_only", "") != "1":
+            set_setting(db, "portal_show_partial", "0")
+            set_setting(db, "v373_full_only", "1")
+            db.commit()
+        link = cloud_sync.portal_link(cfg, cloud_sync.ensure_token(db, visit_id))
+        try:
+            import ledger_sync as _ls
+            _ls.portal_mark_revoked(visit_id, False)
+        except Exception:
+            pass
+        cloud_sync.trigger()
+        buf = BytesIO()
+        generate_qr(link).save(buf, format="PNG")
+        import base64
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception as e:  # noqa: BLE001
+        print("slip qr:", e)
+        return ""
+
+
+@app.route("/api/visits/<int:visit_id>/slip-save", methods=["POST"])
+@login_required
+def api_slip_save(visit_id):
+    j = request.get_json(silent=True) or {}
+    db = get_db()
+    set_setting(db, "slip_v_%d" % visit_id, json.dumps({"tests": str(j.get("tests", "")).strip()[:400]}, ensure_ascii=False))
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/visits/<int:visit_id>/consent-save", methods=["POST"])
+@login_required
+def api_consent_save(visit_id):
+    j = request.get_json(silent=True) or {}
+    db = get_db()
+    lines = {k: str(v).strip()[:600] for k, v in (j.get("lines") or {}).items() if k in _CONSENT_LINES}
+    vals = _json_setting(db, "consent_v_%d" % visit_id)   # يحافظ على خيار الموافقة الاختيارية
+    vals.update({k: str(v).strip()[:600 if k == "clinical" else 120] for k, v in (j.get("values") or {}).items()
+                 if k in ("name", "date", "attendant", "relation", "doctor", "phone", "clinical")})
+    set_setting(db, "consent_lines", json.dumps(lines, ensure_ascii=False))
+    set_setting(db, "consent_v_%d" % visit_id, json.dumps(vals, ensure_ascii=False))
+    db.commit()
+    # رقم الموبايل هنا = الرقم الذي تُرسل له النتائج
+    if vals.get("phone"):
+        db.execute("UPDATE patients SET phone=? WHERE id=(SELECT patient_id FROM visits WHERE id=?)",
+                   (vals["phone"], visit_id))
+        db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/front-desk/visits/<int:visit_id>/print/receipt")
+@login_required
+def print_result_receipt(visit_id):
+    db = get_db()
+    visit = _visit_full_row(db, visit_id)
+    if not visit:
+        return "Not found", 404
+    _v, tests, _t = _visit_barcode_context(db, visit_id)
+    phone = get_setting(db, "lab_phone", "") or ""
+    default_title = ("مختبر الدكتور ليث سامي لأمراض الدم التخصصي" if "07827434531" in phone
+                     else (get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")))
+    return render_template(
+        "front_desk/print_result_receipt.html", visit=visit, bal=_visit_balance(db, visit_id),
+        abbrs=list(dict.fromkeys(_slip_abbr(t) for t in tests)),
+        saved_tests=_json_setting(db, "slip_v_%d" % visit_id).get("tests"),
+        qr=_slip_portal_qr(db, visit_id),
+        slip_title=get_setting(db, "slip_title", "") or default_title,
+        slip_address=get_setting(db, "lab_address", ""), slip_phone=phone,
+        bm=needs_bm_consent(visit_id))
+
+
+@app.route("/api/slip-title", methods=["POST"])
+@login_required
+def api_slip_title():
+    db = get_db()
+    set_setting(db, "slip_title", str((request.get_json(silent=True) or {}).get("title", "")).strip()[:120])
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/front-desk/visits/<int:visit_id>/print/bm-consent")
+@login_required
+def print_bm_consent(visit_id):
+    db = get_db()
+    visit = _visit_full_row(db, visit_id)
+    if not visit:
+        return "Not found", 404
+    day = str(visit["created_at"] or "")[:10]
+    vals = {"name": visit["full_name"], "date": " / ".join(reversed(day.split("-"))) if day else "",
+            "attendant": "", "relation": "", "doctor": _dr_label(visit["ref_doctor"] or ""),
+            "phone": visit["patient_phone"] or "", "clinical": ""}
+    saved = _json_setting(db, "consent_v_%d" % visit_id)
+    saved.pop("phone", None)   # الرقم دائماً من ملف المريض
+    vals.update(saved)
+    lines = dict(_CONSENT_LINES)
+    lines.update(_json_setting(db, "consent_lines"))
+    return render_template("front_desk/print_bm_consent.html", visit=visit, v=vals, t=lines)
+
+
 @app.route("/api/barcode/<code>")
 @login_required
 def api_barcode_lookup(code):
@@ -8531,18 +8710,30 @@ def daily_report():
     return _daily_report_html(db, report_date)
 
 
+def _age_short(age, unit):
+    from accounts_daily import age_short
+    return age_short(age, unit)
+
+
 def _daily_report_html(db, report_date):
     """يبني صفحة التقرير اليومي ليوم معيّن (تُستخدم للعرض ولتوليد PDF الواتساب)."""
     visits = db.execute(
         "SELECT v.id, v.registration_number, v.examining_doctor, v.expenses, v.examining_doctor_fee, "
         "rd.full_name as referring_doctor_name, v.tests_display, "
-        "v.notes, p.full_name, p.gender, p.age FROM visits v "
+        "(SELECT name FROM referral_centers WHERE id=v.referral_center_id) AS center_name, "
+        "v.notes, p.full_name, p.gender, p.age, p.age_unit FROM visits v "
         "JOIN patients p ON p.id = v.patient_id "
         "LEFT JOIN doctors rd ON rd.id = v.doctor_id "
         "WHERE substr(v.created_at,1,10)=? ORDER BY v.registration_number",
         (report_date,),
     ).fetchall()
 
+    # v375: نفس تعديلات لوحة الحسابات (acc_edit) تظهر بالتقرير اليومي
+    from accounts_daily import short_ref as _short_ref
+    try:
+        _ov375 = dict((r[0], r[1]) for r in db.execute("SELECT k, val FROM acc_edit").fetchall())
+    except Exception:
+        _ov375 = {}
     rows = []
     grand_total = 0
     grand_expenses = 0
@@ -8582,8 +8773,8 @@ def _daily_report_html(db, report_date):
         # (المطلوب: عمود "الفحوصات المرسلة لمختبرات اخرى + اجورها" -- يعرض
         # اسم كل تحليل مُرسَل + اسم المختبر + كلفته، بدل رقم إجمالي فقط).
         forwarded_items = [i for i in items if (i["forwarded_cost"] or 0)]
-        forwarded_display = ", ".join(
-            f"{_abbr_test(i['name'], i['short_name'], i['test_code'])} → {i['forwarded_lab_name'] or '-'} ({i['forwarded_cost']:.0f})"
+        forwarded_display = _ov375.get("%d|sentt" % v["id"]) or "، ".join(
+            f"{_abbr_test(i['name'], i['short_name'], i['test_code'])} ({i['forwarded_cost']:,.0f})"
             for i in forwarded_items
         )
         forwarded_total = sum((i["forwarded_cost"] or 0) for i in items)
@@ -8636,12 +8827,17 @@ def _daily_report_html(db, report_date):
             remaining = total
         grand_remaining += remaining
 
+        # v375: ورقة اليومية: اسم الفاحص المختصر فقط (د.خليل) بدون أجور
+        from accounts_daily import sd as _sd375
+        _names = list(_grp99) or ([v["examining_doctor"]] if v["examining_doctor"] else [])
+        examining_doctor_display = " ، ".join(dict.fromkeys(_sd375(n) for n in _names)) or "-"
+
         rows.append({
             "id": v["id"], "reg": v["registration_number"], "name": v["full_name"],
-            "gender": v["gender"] or "-", "age": v["age"] if v["age"] is not None else "-",
-            "referring_doctor": v["referring_doctor_name"] or "-",  # الطبيب المرسل
+            "gender": v["gender"] or "-", "age": _age_short(v["age"], v["age_unit"]) or "-",
+            "referring_doctor": _ov375.get("%d|ref" % v["id"]) or _short_ref(v["center_name"], v["referring_doctor_name"]) or "-",  # الطبيب المرسل
             "tests": test_names, "total": total, "doctors": ", ".join(doctor_names),
-            "examining_doctor": examining_doctor_display,
+            "examining_doctor": _ov375.get("%d|examt" % v["id"]) or examining_doctor_display,
             "expenses": row_expenses + row_examining_fee,  # توافق قديم: أي قالب لسا يستخدم "expenses" وحده يشتغل متل قبل تمامًا
             "expenses_only": row_expenses,
             "general_expenses": general_expenses,  # الصرفيات العامة لحالها (بدون أجور الفاحص ولا كلفة الإرسال)
@@ -20322,6 +20518,76 @@ def _portal_make_pdf(visit_id):
 
 
 cloud_sync.set_pdf_maker(_portal_make_pdf)
+
+
+# ---------------- v376: صفحة البوابة عند المريض = نفس تقرير الـPDF (ترويسة + شعار + ترتيب) ----------------
+# بدل الجدول البسيط (اسم المختبر فوق اسم المريض). لو فشل أي شي نرجع للجدول القديم كما هو (لا يتأثر الرفع).
+_v376_cache = {}
+
+
+def _v376_portal_doc(db, visit_id):
+    try:
+        import portal_doc as _pd
+        try:
+            import ledger_sync as _ls
+            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u376"
+        except Exception:
+            _h = ""
+        _hit = _v376_cache.get(visit_id)
+        if _h and _hit and _hit[0] == _h:
+            return _hit[1]
+        from flask import has_request_context as _hrc
+
+        def _work():
+            _d = get_db()
+            _prev = {r["id"]: r["printed_at"] for r in _d.execute(
+                "SELECT ot.id, ot.printed_at FROM order_tests ot JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=?",
+                (visit_id,)).fetchall()}
+            try:
+                _html = _build_combined_designed_reports_html(visit_id)
+            finally:
+                _d2 = get_db()
+                for _o, _pa in _prev.items():
+                    _d2.execute("UPDATE order_tests SET printed_at=? WHERE id=?", (_pa, _o))
+                _d2.commit()
+            if not _html:
+                return None
+            return _pd.pack(_v187_enhance_html(_html), app.static_folder, app.static_url_path or "/static")
+        if _hrc():
+            doc = _work()
+        else:
+            with app.test_request_context("/", base_url=f"http://127.0.0.1:{os.environ.get('LIS_PORT', '9090')}/"):
+                session["interface"] = "both"
+                doc = _work()
+        if doc and _h:
+            if len(_v376_cache) > 60:
+                _v376_cache.clear()
+            _v376_cache[visit_id] = (_h, doc)
+        return doc
+    except Exception:
+        try:
+            _v74_log_exc("v376 portal doc failed")
+        except Exception:
+            pass
+        return None
+
+
+_v376_orig_build_payload = cloud_sync.build_payload
+
+
+def _v376_build_payload(*a, **k):
+    p = _v376_orig_build_payload(*a, **k)
+    try:
+        if p and p.get("status") == "ready" and p.get("results_html") and len(a) >= 2:
+            doc = _v376_portal_doc(a[0], int(a[1]))
+            if doc:
+                p["results_html"] = doc
+    except Exception:
+        pass
+    return p
+
+
+cloud_sync.build_payload = _v376_build_payload
 
 
 @app.route("/front-desk/visits/<int:visit_id>/portal-qr.png")

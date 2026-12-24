@@ -192,6 +192,8 @@ td input{padding:3px 5px}
       <a class="b s" target="_top" href="{{ url_for('visit_results_entry', visit_id=v['id']) }}?img=1">📷 رفع صورة نتيجة</a>
       <a class="b s" onclick="op('{{ url_for('report_pdf_visit', visit_id=v['id']) }}');return false" href="#">📄 النتائج PDF</a>
       <a class="b s" onclick="op('{{ url_for('print_invoice', visit_id=v['id']) }}');return false" href="#">🧾 الفاتورة</a>
+      <a class="b s" onclick="op('{{ url_for('print_result_receipt', visit_id=v['id']) }}');return false" href="#">📋 وصل الاستلام</a>
+      {% if needs_bm_consent(v['id']) %}<a class="b s" onclick="op('{{ url_for('print_bm_consent', visit_id=v['id']) }}');return false" href="#">📝 تعهد النخاع</a>{% endif %}
       <a class="b s" target="_top" href="{{ url_for('visit_edit', visit_id=v['id']) }}">✏️ التعديل الكامل</a>
       <a class="b s" onclick="op('/front-desk/visits/{{ v['id'] }}/print/blank-report?preset=cbc&autoprint=1');return false" href="#">🩸 CBC فارغ</a>
       <a class="b s" onclick="op('/front-desk/visits/{{ v['id'] }}/print/blank-report?autoprint=1');return false" href="#">📄 تقرير فارغ</a>

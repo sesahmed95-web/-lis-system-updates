@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>تعهد سحب نخاع العظم #{{ visit['registration_number'] }}</title>
+<style id="pg">@page { size: A4; margin: 0; }</style>
+<style>
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Segoe UI", Tahoma, Arial, sans-serif; background: #E5E7EB; color: #000; }
+  .bar { background: #fff; padding: 8px; display: flex; gap: 10px; justify-content: center; align-items: center; }
+  .bar button, .bar select { padding: 6px 14px; font-size: 14px; }
+  .sheet { width: 210mm; min-height: 296mm; margin: 12px auto; background: #fff; padding: 9mm 10mm; }
+  .a5 .sheet { zoom: .7047; }
+  img { max-width: 100%; }
+  .lab-title-box { text-align: center; font-size: {{ lab_title_font_size|default(20) }}px; font-weight: 800; }
+  .doctors-row { direction: ltr; display: flex; gap: 8px; margin-top: 8px; font-size: {{ letterhead_font_size|default(12) }}px; }
+  .doctors-group { display: flex; flex: 1; justify-content: space-around; text-align: center; }
+  .logo-center-row { text-align: center; }
+  h2 { text-align: center; text-decoration: underline; margin: 8mm 0 4mm; font-size: 18pt; }
+  .box { border: 2px solid #b4453f; padding: 8mm; font-size: 14pt; font-weight: 700; line-height: 2.3; }
+  .top { display: flex; justify-content: space-between; gap: 8mm; }
+  .ed { outline: none; } .ed:hover, .ed:focus { background: #FEF9C3; } .pre { white-space: pre-line; }
+  @media print { .ed:hover, .ed:focus { background: none; } }
+  .fill { display: inline-block; min-width: 80mm; outline: none; border-bottom: 1px dotted #555; line-height: 1.5; }
+  .op { margin-top: 22mm; font-size: 14pt; font-weight: 700; padding-right: 8mm; }
+  @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .fill:empty { border-bottom-style: dotted; } }
+</style>
+</head>
+<body>
+<!-- v374 -->
+<div class="bar">
+  <button type="button" id="pr">🖨️ حفظ وطباعة</button>
+  <button type="button" id="sv">💾 حفظ</button>
+  <label>قياس الورق <select id="sz"><option value="A4" selected>A4</option><option value="A5">A5</option></select></label>
+  <label><input type="checkbox" id="cshow" {% if t.clin_show == '1' %}checked{% endif %}> Clinical notes</label>
+  <label>مكانها تحت <select id="cpos">{% for k, n in [('name','اسم المريض'),('att','المرافق'),('rel','صلة القرابة'),('doc','الطبيب المرسل'),('statement','نص الموافقة'),('sig','التوقيع'),('mob','الموبايل')] %}<option value="{{ k }}" {% if t.clin_pos == k %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+  <span id="msg">اضغط على أي سطر لتعديله</span>
+</div>
+<div class="sheet">
+  {% set h5 = h5|default({}) %}
+  {% include "reports/partials/lh_header.html" %}
+  {% include "reports/partials/hdr_fit.html" %}
+  <h2 class="ed " contenteditable="true" data-k="title">{{ t.title }}</h2>
+  <div class="box">
+    <div class="top" data-row="name"><div><span class="ed " contenteditable="true" data-k="name_l">{{ t.name_l }}</span> <span class="ed " contenteditable="true" data-v="name">{{ v.name }}</span></div><div><span class="ed " contenteditable="true" data-k="date_l">{{ t.date_l }}</span> <span class="ed " contenteditable="true" data-v="date">{{ v.date }}</span></div></div>
+    <div data-row="att"><span class="ed " contenteditable="true" data-k="att_l">{{ t.att_l }}</span> <span class="ed fill" contenteditable="true" data-v="attendant">{{ v.attendant }}</span></div>
+    <div data-row="rel"><span class="ed " contenteditable="true" data-k="rel_l">{{ t.rel_l }}</span> <span class="ed fill" contenteditable="true" data-v="relation">{{ v.relation }}</span></div>
+    <div data-row="doc"><span class="ed " contenteditable="true" data-k="doc_l">{{ t.doc_l }}</span> <span class="ed fill" contenteditable="true" data-v="doctor">{{ v.doctor }}</span></div>
+    <div class="ed pre" data-row="statement" contenteditable="true" data-k="statement">{{ t.statement }}</div>
+    <div data-row="sig" style="margin-top:8mm"><span class="ed " contenteditable="true" data-k="sig_l">{{ t.sig_l }}</span></div>
+    <div data-row="mob" style="margin-top:8mm"><span class="ed " contenteditable="true" data-k="mob_l">{{ t.mob_l }}</span> <span class="ed fill" contenteditable="true" data-v="phone" dir="ltr">{{ v.phone }}</span></div>
+    <div id="clin" dir="ltr" style="text-align:left;"><span class="ed" contenteditable="true" data-k="clin_l">{{ t.clin_l }}</span> <span class="ed fill pre" contenteditable="true" data-v="clinical" dir="auto">{{ v.clinical }}</span></div>
+  </div>
+  <div class="ed op" contenteditable="true" data-k="op_l">{{ t.op_l }}</div>
+</div>
+<script>
+  function save() {
+    var lines = {}, values = {};
+    document.querySelectorAll('[data-k]').forEach(function (e) { lines[e.dataset.k] = e.innerText.trim(); });
+    document.querySelectorAll('[data-v]').forEach(function (e) { values[e.dataset.v] = e.innerText.trim(); });
+    lines.clin_pos = document.getElementById('cpos').value;
+    lines.clin_show = document.getElementById('cshow').checked ? '1' : '0';
+    return fetch('/api/visits/{{ visit['id'] }}/consent-save', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ lines: lines, values: values }) })
+      .then(function (r) { if (!r.ok) throw 0; document.getElementById('msg').textContent = 'تم الحفظ ✓'; })
+      .catch(function () { document.getElementById('msg').textContent = 'لم يتم الحفظ'; alert('لم يتم حفظ التعديلات'); });
+  }
+  function place() {
+    var c = document.getElementById('clin');
+    document.querySelector('[data-row="' + document.getElementById('cpos').value + '"]').after(c);
+    c.style.display = document.getElementById('cshow').checked ? '' : 'none';
+  }
+  document.getElementById('cpos').onchange = document.getElementById('cshow').onchange = place;
+  place();
+  document.getElementById('sv').onclick = save;
+  document.getElementById('pr').onclick = function () { save().then(function () { window.print(); }); };
+  document.getElementById('sz').onchange = function () {
+    document.body.className = this.value === 'A5' ? 'a5' : '';
+    document.getElementById('pg').textContent = '@page { size: ' + this.value + '; margin: 0; }';
+    var s = document.querySelector('.sheet'); s.style.minHeight = '296mm';
+  };
+</script>
+</body>
+</html>

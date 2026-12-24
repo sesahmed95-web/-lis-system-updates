@@ -20,6 +20,8 @@
   .report-table th[data-col="name"] { width: 14%; } .report-table th[data-col="gender"], .report-table th[data-col="age"] { width: 5%; }
   .report-table th[data-col="referring_doctor"] { width: 9%; } .report-table th[data-col="examining_doctor"], .report-table th[data-col="forwarded"] { width: 11%; }
   .report-table th[data-col="general_expenses"], .report-table th[data-col="total"], .report-table th[data-col="net"] { width: 7%; } .report-table th[data-col="notes"] { width: 9%; }
+  /* v375: لا تنزل الكلمات فوق بعضها */
+  .report-table th, .report-table td[data-col="name"], .report-table td[data-col="age"], .report-table td[data-col="referring_doctor"], .report-table td[data-col="examining_doctor"] { white-space: nowrap; }
   .report-toolbar { margin-bottom: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .report-toolbar a.pill { text-decoration:none; background:#F3F6F8; color:#205072; padding:6px 12px; border-radius:6px; font-size:12px; border:1px solid #E2E8F0; }
   .report-heading { font-size: 18px; color: #205072; margin-bottom: 2px; }
@@ -34,6 +36,7 @@
   .cols-toolbar label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
   .cols-toolbar .extra-col { color: #64748B; }
   @media print {
+    .report-table tfoot { display: table-row-group; }   /* المجاميع مرة واحدة بآخر التقرير، لا تتكرر بكل صفحة */
     .report-toolbar, .cols-toolbar, .no-print, #waBox, .acct-tools { display: none !important; }
     .report-rtl { padding: 10mm; }   /* هوامش الورقة هنا بدل @page حتى لا يطبع المتصفح الرأس/التذييل (التاريخ والرابط) */
     .report-table th, .report-table td { padding: 4px 5px; font-size: 11px; }
@@ -79,8 +82,8 @@
   <label><input type="checkbox" data-col-toggle="age" checked> العمر</label>
   <label><input type="checkbox" data-col-toggle="referring_doctor" checked> الطبيب المرسل</label>
   <label><input type="checkbox" data-col-toggle="tests" checked> نوع التحاليل</label>
-  <label><input type="checkbox" data-col-toggle="examining_doctor" checked> دكتور المختبر الفاحص + اجوره</label>
-  <label><input type="checkbox" data-col-toggle="forwarded" checked> الفحوصات المرسلة لمختبرات اخرى + اجورها</label>
+  <label><input type="checkbox" data-col-toggle="examining_doctor" checked> الطبيب الفاحص</label>
+  <label><input type="checkbox" data-col-toggle="forwarded" checked> التحاليل المرسلة</label>
   <label><input type="checkbox" data-col-toggle="general_expenses" checked> الصرفيات العامة</label>
   <label><input type="checkbox" data-col-toggle="total" checked> الوارد الكلي</label>
   <label><input type="checkbox" data-col-toggle="net" checked> صافي الوارد الكلي</label>
@@ -110,8 +113,8 @@
       <th data-col="age">العمر</th>
       <th data-col="referring_doctor">الطبيب المرسل</th>
       <th data-col="tests">نوع التحاليل</th>
-      <th data-col="examining_doctor">دكتور المختبر الفاحص + اجوره</th>
-      <th data-col="forwarded">الفحوصات المرسلة لمختبرات اخرى + اجورها</th>
+      <th data-col="examining_doctor">الطبيب الفاحص</th>
+      <th data-col="forwarded">التحاليل المرسلة</th>
       <th data-col="general_expenses">الصرفيات العامة</th>
       <th data-col="total">الوارد الكلي</th>
       <th data-col="net">صافي الوارد الكلي</th>
@@ -128,8 +131,8 @@
       <td data-col="age">{{ r.age }}</td>
       <td data-col="referring_doctor">{{ r.referring_doctor }}</td>
       <td data-col="tests">{{ r.tests }}</td>
-      <td data-col="examining_doctor">{{ r.examining_doctor }}{% if r.examining_fee %} — {{ "%.0f"|format(r.examining_fee) }}{% endif %}</td>
-      <td data-col="forwarded">{{ r.forwarded_display }}{% if r.forwarded_total %}{% if r.forwarded_display %} — {% endif %}الإجمالي: {{ "%.0f"|format(r.forwarded_total) }}{% endif %}</td>
+      <td data-col="examining_doctor">{{ r.examining_doctor }}</td>
+      <td data-col="forwarded">{{ r.forwarded_display }}</td>
       <td data-col="general_expenses">{{ "%.0f"|format(r.general_expenses) }}</td>
       <td data-col="total">{{ "%.0f"|format(r.total) }}</td>
       <td data-col="net">{{ "%.0f"|format(r.net) }}</td>
@@ -141,7 +144,7 @@
   <tfoot>
     <tr><td class="footer-label">الإجمالي الكلي (الوارد)</td><td data-col="total">{{ "%.0f"|format(grand_total) }}</td><td class="footer-spacer"></td></tr>
     <tr><td class="footer-label">إجمالي الصرفيات العامة</td><td data-col="general_expenses">{{ "%.0f"|format(grand_general_expenses) }}</td><td class="footer-spacer"></td></tr>
-    <tr><td class="footer-label">صرفيات المختبر العامة (من صفحة المصروفات){% if lab_exp_text %}: {{ lab_exp_text }}{% endif %}</td><td data-col="lab_exp">{{ "%.0f"|format(lab_exp_total) }}</td><td class="footer-spacer"></td></tr>
+    <tr><td class="footer-label">صرفيات المختبر العامة (من صفحة المصروفات){% if lab_exp_text %}: {{ lab_exp_text }}{% endif %}</td><td data-col="general_expenses">{{ "%.0f"|format(lab_exp_total) }}</td><td class="footer-spacer"></td></tr>
     <tr><td class="footer-label">إجمالي كلفة الفحوصات المرسلة لمختبرات اخرى</td><td data-col="forwarded">{{ "%.0f"|format(grand_forwarded_total) }}</td><td class="footer-spacer"></td></tr>
     <tr><td class="footer-label">إجمالي أجور دكتور المختبر الفاحص</td><td data-col="examining_doctor">{{ "%.0f"|format(grand_examining_fees) }}</td><td class="footer-spacer"></td></tr>
     <tr><td class="footer-label">صافي الوارد الكلي (بعد خصم الصرفيات العامة وكلفة الإرسال وأجور الفاحص)</td><td data-col="net">{{ "%.0f"|format(grand_net) }}</td><td class="footer-spacer"></td></tr>
@@ -244,7 +247,7 @@ table.querySelectorAll('tbody tr[data-vid]').forEach(function(tr){
         var v=el.value.trim();
         if(!ok||v===old){td.textContent=old;return;}
         td.textContent=v;
-        save(id,FIELD[col],v,function(g,nv){td.textContent=g?(nv!=null?nv:v):old;if(g)td.style.background='#e8fbe8';});
+        save(id,FIELD[col],col==='age'?v.replace(/[^0-9.]/g,''):v,function(g,nv){td.textContent=g?(col==='age'?v:(nv!=null?nv:v)):old;if(g)td.style.background='#e8fbe8';});
       }
       el.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();fin(true);}if(e.key==='Escape')fin(false);});
       el.addEventListener('blur',function(){fin(true);});
@@ -275,6 +278,14 @@ table.querySelectorAll('tbody tr[data-vid]').forEach(function(tr){
       msg.textContent='تم تجهيز '+j.count+' ملف. '+(j.whatsapp?'فُتح واتساب ومجلد الملفات — اسحب الملف(ات) إلى المحادثة وأرسل.':'تعذّر فتح واتساب، الملفات بالمجلد: '+j.folder);
     }).catch(function(){$('waSend').disabled=false;msg.style.color='#b00020';msg.textContent='تعذر الاتصال بالبرنامج';});
   };
+})();
+</script>
+<script>
+(function(){ // v375: يصغّر الخط إذا الجدول أعرض من الورقة
+  var t=document.getElementById('dailyTable');
+  function fit(){var s=13,w=t.parentElement.clientWidth,c=t.querySelectorAll('th,td');c.forEach(function(x){x.style.fontSize=''});
+    while(t.offsetWidth>w+1&&s>8){s-=.5;c.forEach(function(x){x.style.fontSize=s+'px'})}}
+  fit(); addEventListener('resize',fit); addEventListener('beforeprint',fit); matchMedia('print').addEventListener('change',fit);
 })();
 </script>
 {% endblock %}

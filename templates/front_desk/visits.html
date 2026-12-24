@@ -67,6 +67,8 @@
             <a class="btn small secondary" href="{{ url_for('print_visit_barcode', visit_id=v['id']) }}" title="ملصق باركود الزيارة (للقناني)">🏷️</a>
             <a class="btn small secondary" href="{{ url_for('print_sample_barcodes', visit_id=v['id']) }}" title="طباعة ملصقات باركود العينات">🧪🏷️</a>
             <a class="btn small secondary" href="{{ url_for('print_invoice', visit_id=v['id']) }}" title="طباعة الفاتورة">🧾</a>
+            <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=v['id']) }}" title="وصل استلام النتائج">📋 وصل</a>
+            {% if needs_bm_consent(v['id']) %}<a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=v['id']) }}" title="تعهد سحب نخاع العظم">📝 تعهد</a>{% endif %}
             <button class="btn small danger" type="button" title="حذف الزيارة" data-n="{{ v['full_name']|e }} #{{ v['registration_number'] }}"
                     onclick="lisDelete('visit', {{ v['id'] }}, this.dataset.n)">🗑 حذف</button>
           </div>
