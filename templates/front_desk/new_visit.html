@@ -668,7 +668,9 @@
               style="padding:4px 10px; font-size:12.5px; white-space:nowrap; color:#B91C1C;"
               title="مسح كل معلومات المراجع وتحاليله والمبالغ والبدء من جديد (للمراجع المنسحب قبل حفظ الزيارة)">🗑 مسح الاستمارة</button>
       <a class="btn small secondary" id="receiptBtn" href="#" target="_blank" style="padding:4px 10px; font-size:12.5px; white-space:nowrap; pointer-events:none; opacity:.5;" title="يفعّل بعد حفظ الزيارة">📋 وصل الاستلام</a>
+      <a class="btn small secondary" id="receiptPdfBtn" href="#" target="_blank" style="display:none; padding:4px 10px; font-size:12.5px; white-space:nowrap;">📄 الوصل PDF</a>
       <a class="btn small" id="createdConsentBtn" href="#" target="_blank" style="display:none; padding:4px 10px; font-size:12.5px; white-space:nowrap;">📝 موافقة النخاع</a>
+      <a class="btn small" id="createdConsentPdfBtn" href="#" target="_blank" style="display:none; padding:4px 10px; font-size:12.5px; white-space:nowrap;">📄 الموافقة PDF</a>
       <a class="btn small secondary" id="printBarcodeBtn" href="#" target="_blank"
          style="padding:4px 10px; font-size:12.5px; white-space:nowrap; pointer-events:none; opacity:.5;"
          title="يفعّل بعد حفظ الزيارة">🖨️ طباعة الباركود</a>
@@ -2289,11 +2291,13 @@
             rb.href = '/front-desk/visits/' + data.visit_id + '/print/receipt';
             rb.style.pointerEvents = 'auto'; rb.style.opacity = '1'; rb.title = '';
             document.getElementById('createdConsentBtn').href = '/front-desk/visits/' + data.visit_id + '/print/bm-consent';
+            var rp = document.getElementById('receiptPdfBtn'); rp.href = rb.href + '?pdf=1'; rp.style.display = '';
+            document.getElementById('createdConsentPdfBtn').href = '/front-desk/visits/' + data.visit_id + '/print/bm-consent?pdf=1';
           } catch (e) {}
           try {
-            var cb = document.getElementById('createdConsentBtn'); cb.style.display = 'none';
+            var cb = document.getElementById('createdConsentBtn'), cp = document.getElementById('createdConsentPdfBtn'); cb.style.display = cp.style.display = 'none';
             fetch('/api/visits/' + data.visit_id + '/bm-consent').then(function (r) { return r.json(); })
-              .then(function (j) { if (j.needed && window.lisNewVid === data.visit_id) cb.style.display = ''; });
+              .then(function (j) { if (j.needed && window.lisNewVid === data.visit_id) cb.style.display = cp.style.display = ''; });
           } catch (e) {}
           try { if (window.nvReqAfterSave) window.nvReqAfterSave(data.visit_id); } catch (e) {}
           document.getElementById('createdRegNumber').textContent = data.registration_number;

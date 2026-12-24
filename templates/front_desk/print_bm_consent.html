@@ -113,16 +113,22 @@
   bar.prepend(b);
   b.onclick = function () {
     b.disabled = true;
-    var saveBtn = document.getElementById('sv'); if (saveBtn) saveBtn.click();
+    var saveBtn = document.getElementById('sv'); if (saveBtn && !b.dataset.auto) saveBtn.click();
+    delete b.dataset.auto;
     var d = document.documentElement.cloneNode(true);
     d.querySelectorAll('script,.bar,.no-print,.toolbar,.pdfbtn').forEach(function (e) { e.remove(); });
     fetch('/api/open-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
       body: JSON.stringify({ html: '<!DOCTYPE html>' + d.outerHTML }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { if (!j.ok) alert('تعذّر فتح PDF: ' + j.error); })
+      .then(function (r) {
+        if ((r.headers.get('Content-Type') || '').indexOf('application/pdf') !== 0) return r.json().then(function (j) { if (!j.ok) alert('تعذّر فتح PDF: ' + j.error); });
+        return r.blob().then(function (x) {   // v386: من جهاز ثاني بالشبكة ينزل الملف على نفس الجهاز
+          var a = document.createElement('a'); a.href = URL.createObjectURL(x); a.download = 'paper.pdf'; document.body.appendChild(a); a.click(); a.remove();
+        });
+      })
       .catch(function () { alert('تعذّر فتح PDF'); })
       .then(function () { b.disabled = false; });
   };
+  if (/[?&]pdf=1/.test(location.search)) window.addEventListener('load', function () { b.dataset.auto = '1'; b.click(); });
 })();
 </script>
 </body>

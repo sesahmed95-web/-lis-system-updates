@@ -7487,15 +7487,11 @@ _CONSENT_LINES = {
 
 
 def _slip_portal_qr(db, visit_id):
-    """QR بوابة النتائج (يمسحه المريض): الـPDF يظهر فقط عند اكتمال كل التحاليل."""
+    """QR بوابة النتائج (يمسحه المريض): v387: كل نتيجة تكتمل تنرفع PDF، وعند اكتمال الكل PDF واحد موحد."""
     try:
         cfg = cloud_sync.get_cfg(db)
         if not cfg["url"] or not cfg.get("enabled"):
             return ""
-        if get_setting(db, "v373_full_only", "") != "1":
-            set_setting(db, "portal_show_partial", "0")
-            set_setting(db, "v373_full_only", "1")
-            db.commit()
         link = cloud_sync.portal_link(cfg, cloud_sync.ensure_token(db, visit_id))
         try:
             import ledger_sync as _ls
@@ -12144,7 +12140,9 @@ def api_open_pdf():
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "paper_%s.pdf" % datetime.now().strftime("%Y%m%d_%H%M%S"))
         _v86_html_to_pdf((request.get_json() or {}).get("html", ""), request.url_root, path)
-        os.startfile(path)                  # noqa: S606
+        if not _v88_is_local_request():     # v386: الطلب من جهاز ثاني → الملف يروح إله
+            return send_file(path, mimetype="application/pdf", download_name=os.path.basename(path))
+        _v208_open_pdf(path)                # v386: برنامج الـPDF الافتراضي ويطلع للواجهة
         return jsonify(ok=True)
     except Exception as e:
         app.logger.exception("open pdf")
@@ -29061,6 +29059,13 @@ _v376_orig_build_payload = cloud_sync.build_payload
 
 
 def _v376_build_payload(*a, **k):
+    try:   # v387: تفعيل عرض النتائج المكتملة أولاً بأول (مرة واحدة)
+        if get_setting(a[0], "v387_partial_pdf", "") != "1":
+            set_setting(a[0], "portal_show_partial", "1")
+            set_setting(a[0], "v387_partial_pdf", "1")
+            a[0].commit()
+    except Exception:
+        app.logger.exception("v387 partial setting")
     p = _v376_orig_build_payload(*a, **k)
     try:
         if p and p.get("status") == "ready" and p.get("results_html") and len(a) >= 2:

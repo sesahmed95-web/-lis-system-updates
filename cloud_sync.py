@@ -417,7 +417,7 @@ def sync_visit(db, visit_id, cfg=None, force=False):
     if payload is None:
         return False, "لا توجد بيانات للزيارة"
     fp = _fingerprint(payload)
-    want_pdf = bool(payload["status"] == "ready" and not payload.get("partial") and cfg.get("pdf_enabled") and _pdf_maker is not None)
+    want_pdf = bool(payload["status"] == "ready" and cfg.get("pdf_enabled") and _pdf_maker is not None)
     st = db.execute("SELECT * FROM portal_state WHERE visit_id=?", (visit_id,)).fetchone()
     now = datetime.now()
     if st and not force:

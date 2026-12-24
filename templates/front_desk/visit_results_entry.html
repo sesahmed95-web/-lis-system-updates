@@ -18,7 +18,8 @@
      onclick="lisTopPrintBtn('{{ url_for('print_combined_panel', visit_id=visit['id']) }}', 'اللوحة المجمّعة')"
      title="يجمع تحاليل الكيمياء/الفايروسات/الهرمونات/الفيتامينات وأي قسم آخر بورقة A4 وحدة، مرتّبة حسب القسم">🧾 طباعة اللوحة المجمّعة</button>
     <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=visit['id']) }}">📋 وصل الاستلام</a>
-    {% if needs_bm_consent(visit['id']) %}<a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}">📝 تعهد النخاع</a>{% endif %}
+<a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=visit['id'], pdf=1) }}">📄 الوصل PDF</a>
+    {% if needs_bm_consent(visit['id']) %}<a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}">📝 تعهد النخاع</a><a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=visit['id'], pdf=1) }}">📄 التعهد PDF</a>{% endif %}
     {% if balance and balance['remaining'] > 0 %}
   <button type="button" class="btn small" id="lisBalanceBtn" style="background:#B45309;border-color:#B45309;color:#fff;"
      onclick="lisPayRemaining()"
@@ -4088,23 +4089,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     refresh();
   }
-  /* v357: Caps Lock مضغوط بالغلط → أول حرف بأول السطر كابيتال والباقي صغير */
-  var capsTyped = null;
-  function isField(t) { return t && t.matches && t.matches('input[type="text"][name*="_param_"], textarea[name*="_param_"]'); }
-  document.addEventListener('keydown', function (e) {
-    capsTyped = (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && e.getModifierState && e.getModifierState('CapsLock')) ? e.key : null;
-  }, true);
-  document.addEventListener('beforeinput', function (e) {
-    var t = e.target, k = capsTyped; capsTyped = null;
-    if (!k || k !== e.data || e.inputType !== 'insertText' || !/^[a-z]$/i.test(k) || !isField(t) || t.readOnly) return;
-    var box = t.parentNode, all = box && box.querySelector('.c-all'), cap = box && box.querySelector('.c-cap'), mk = box && box.querySelector('.s-mk');
-    if ((all && all.checked) || (cap && !cap.checked)) return;
-    var pos = t.selectionStart, line = t.value.slice(t.value.lastIndexOf('\n', pos - 1) + 1, pos);
-    var ch = startOfLine(t.value, pos) ? k.toUpperCase() : k.toLowerCase();
-    if (mk && mk.value && line === '') ch = mk.value + ' ' + ch;
-    e.preventDefault(); e.stopImmediatePropagation();
-    insertAt(t, ch);
-  }, true);
+  /* v386: Caps Lock يشتغل طبيعي بأي مكان من الجملة (أُلغي تحويل v357 إلى حروف صغيرة) */
   function init() {
     document.querySelectorAll('textarea.lis-autoresize[data-param-name][name^="ot"]').forEach(enhance);
     var f = window.lisCleanupText;       // «تدقيق الكتابة» لا يلمس رموز الأسهم

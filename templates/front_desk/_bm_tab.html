@@ -9,7 +9,16 @@
     <label>مكان السحب <select name="bm_where" id="bm_where"><option value="">مختبرنا</option><option value="other">مسحوب بمختبر آخر</option></select></label>
     <label>الطبيب الساحب <select name="bm_drawer" id="bm_drawer"><option value="">— اختر —</option>
       {% for d in bm.drawers %}<option {{ "selected" if loop.first }}>{{ d.name }}</option>{% endfor %}</select></label>
+    <button type="button" class="btn small" id="bm_add_btn">+ طبيب ساحب</button>
     <span id="bm_info" style="font-weight:bold"></span>
+  </div>
+  <div id="bm_add" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
+    <input type="text" id="bm_new_name" placeholder="اسم الطبيب الساحب" autocomplete="off" style="width:200px">
+    <label>أجر BMA <input type="number" min="0" id="bm_new_a" dir="ltr" style="width:100px"></label>
+    <label>أجر BMA + BMB <input type="number" min="0" id="bm_new_ab" dir="ltr" style="width:100px"></label>
+    <button type="button" class="btn small" id="bm_new_save">حفظ</button>
+    <button type="button" class="btn small secondary" id="bm_new_cancel">إلغاء</button>
+    <span id="bm_new_msg" style="color:#b91c1c;font-weight:bold"></span>
   </div>
 </div>
 <script>
@@ -43,6 +52,64 @@
   });
   ['bm_where', 'bm_drawer'].forEach(function (i) { $(i).onchange = function () { if (window.bmRefresh) window.bmRefresh(); info(); }; });
   document.addEventListener('change', function () { setTimeout(info, 0); });
+
+  // إضافة طبيب ساحب من نفس الصفحة: ترسل نفس بيانات صفحة «الأسعار» الحالية + الطبيب الجديد (بدون إعادة تحميل الزيارة)
+  const COLS = {{ bm.cols|list|tojson }}, ROWS = {{ bm.rows|list|tojson }};
+  const msg = function (t) { $('bm_new_msg').textContent = t; };
+  const has = function (list, n) { return list.some(function (x) { return x === n; }); };
+  const names = function (sel) { return Array.prototype.map.call(sel.options, function (o) { return o.value; }); };
+  function close() { $('bm_add').style.display = 'none'; msg(''); }
+  function pick(n) { $('bm_drawer').value = n; $('bm_drawer').dispatchEvent(new Event('change', { bubbles: true })); if ($('bm_drawer').onchange) $('bm_drawer').onchange(); }
+  $('bm_add_btn').onclick = function () {
+    const d = DR.find(function (x) { return x.name === $('bm_drawer').value; }) || DR[0] || {};
+    $('bm_add').style.display = 'flex';
+    $('bm_new_name').value = '';
+    $('bm_new_a').value = d.fee_a != null ? Math.trunc(d.fee_a) : '';
+    $('bm_new_ab').value = d.fee_ab != null ? Math.trunc(d.fee_ab) : '';
+    msg(''); $('bm_new_name').focus();
+  };
+  $('bm_new_cancel').onclick = close;
+  let busy = false;
+  async function save() {
+    const name = $('bm_new_name').value.replace(/\s+/g, ' ').trim(), a = $('bm_new_a').value.trim(), ab = $('bm_new_ab').value.trim();
+    if (busy) return;
+    if (!name) { msg('اكتب اسم الطبيب'); return; }
+    if (has(names($('bm_drawer')), name)) { pick(name); close(); return; }
+    if (a === '' || ab === '') { msg('اكتب أجر السحب (0 إذا بدون أجر)'); return; }
+    const f = new URLSearchParams();
+    ROWS.forEach(function (r) { COLS.forEach(function (c) {
+      if (r[0] === 'po' && (c[0] === 'bf' || c[0] === 'bfr')) return;
+      const k = r[0] + '_' + c[0];
+      f.append(k, R[k] !== undefined ? Math.trunc(R[k]) : '');
+    }); });
+    DR.concat([{ name: name, fee_a: a, fee_ab: ab }]).forEach(function (d) {
+      f.append('dname', d.name);
+      f.append('dfa', d.fee_a != null ? Math.trunc(d.fee_a) : '');
+      f.append('dfab', d.fee_ab != null ? Math.trunc(d.fee_ab) : '');
+    });
+    busy = true; msg('جاري الحفظ...');
+    try {
+      const res = await fetch({{ url_for('bm_rates_save')|tojson }}, { method: 'POST', body: f, credentials: 'same-origin' });
+      if (!res.ok) throw new Error(res.status);
+      // تأكيد الحفظ: الاسم لازم يظهر بالقائمة عند قراءة الصفحة من جديد
+      const page = await (await fetch(location.href, { credentials: 'same-origin', cache: 'no-store' })).text();
+      const sel = new DOMParser().parseFromString(page, 'text/html').getElementById('bm_drawer');
+      if (!sel || !has(names(sel), name)) throw new Error('not saved');
+      DR.push({ name: name, fee_a: Number(a), fee_ab: Number(ab) });
+      $('bm_drawer').add(new Option(name, name));
+      pick(name); close();
+    } catch (e) {
+      msg('ما انحفظ الطبيب. جرّب من: الأسعار ← Blood Film / BMA / BMB (قد تحتاج صلاحية).');
+    }
+    busy = false;
+  }
+  $('bm_new_save').onclick = save;
+  // Enter داخل هذي الحقول يحفظ الطبيب فقط، ولا ينشئ الزيارة
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && e.target.closest && e.target.closest('#bm_add') && e.target.tagName === 'INPUT') {
+      e.preventDefault(); e.stopImmediatePropagation(); save();
+    }
+  }, true);
   setTimeout(info, 0);
   document.addEventListener('input', function (e) { if (e.target.id === 'referral_lab_name' && window.bmRefresh) window.bmRefresh(); });
 })();
