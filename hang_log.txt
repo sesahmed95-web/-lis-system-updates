@@ -5394,3 +5394,7 @@
 [2026-12-25T13:21:03] SLOW 12.6s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
 [2026-12-25T13:21:28] SLOW 2.3s POST /designer/update/check-now? (designer_update_check_now)
 [2026-12-25T13:23:39] SLOW 5.5s POST /api/visits/54/portal-sync? (api_portal_sync)
+[2026-12-25T13:30:08] SLOW 2.2s POST /designer/update/check-now? (designer_update_check_now)
+[2026-12-25T15:12:50] SLOW 5.1s GET /accounts/pdf?p=2026-12-23&kind=&name=&sd=0&sa=0&il=1&o=l&view=1&app=1 (accounts_daily.pdf)
+[2026-12-25T15:13:11] SLOW 3.2s GET /accounts/pdf?p=2026-12-23&kind=&name=&sd=0&sa=0&il=1&o=l&view=1&app=1 (accounts_daily.pdf)
+[2026-12-25T16:35:46] SLOW 2.0s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
