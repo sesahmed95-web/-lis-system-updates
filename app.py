@@ -91,9 +91,16 @@ def merged_exclude_keywords(cfg):   # noqa: F811
     return kws
 
 
+def _v390_is_coag(code, name):
+    """v390: أي تحليل تخثر يدخل الورقة المجمّعة دائماً (حتى لو قائمة الاستثناء تشمله)."""
+    return (code or "").upper() == "COAG" or _v263_coag_rank(name) < 9
+
+
 def _v254_is_panel_test(db, code, name):
     """True = التحليل يُطبع ضمن الورقة المجمّعة (ليس من المستثنين ولا له قالب مستقل)."""
     code = code or ""
+    if _v390_is_coag(code, name):
+        return True
     if code in REPORT_TEMPLATE_MAP and code != "COAG":
         return False
     hay = (code + " " + (name or "")).lower()
@@ -7452,6 +7459,20 @@ def needs_bm_consent(visit_id):
 app.jinja_env.globals["needs_bm_consent"] = needs_bm_consent
 
 
+def _v388_no2(a):
+    """PT2 / INR2 أكواد داخلية: تنعرض PT / INR."""
+    return re.sub(r"\b(PT|INR)[ _\-]?(?:2\b|\(2\))", r"\1", str(a or "").strip(), flags=re.I)
+
+
+def _v388_order(names):
+    """ترتيب التخثر (PT ثم INR ثم aPTT ...)؛ غير التخثر يبقى بمكانه."""
+    names = list(dict.fromkeys(_v388_no2(n) for n in names if str(n).strip()))
+    at = [i for i, n in enumerate(names) if _v263_coag_rank(n) < 9]
+    for i, n in zip(at, sorted((names[i] for i in at), key=_v263_coag_rank)):
+        names[i] = n
+    return names
+
+
 def _slip_abbr(t):
     sn = str(t["short_name"] or "").strip()
     if sn:
@@ -7578,6 +7599,26 @@ def api_consent_save(visit_id):
     return jsonify({"ok": True})
 
 
+def _v390_drawn_at(db, visit):
+    """تاريخ ووقت سحب الدم: وقت السحب المسجّل، وإلا وقت استلام العينة، وإلا وقت تسجيل الزيارة."""
+    raw = ""
+    for col in ("collected_at", "accessioned_at"):
+        try:
+            r = db.execute("SELECT MIN(NULLIF(ot.%s,'')) FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+                           "WHERE o.visit_id=?" % col, (visit["id"],)).fetchone()
+            raw = (r and r[0]) or ""
+        except Exception:
+            raw = ""
+        if raw:
+            break
+    raw = raw or visit["created_at"] or ""
+    try:
+        d = datetime.fromisoformat(str(raw))
+        return d.strftime("%d/%m/%Y   %H:%M")
+    except (TypeError, ValueError):
+        return str(raw)
+
+
 @app.route("/front-desk/visits/<int:visit_id>/print/receipt")
 @login_required
 def print_result_receipt(visit_id):
@@ -7591,9 +7632,10 @@ def print_result_receipt(visit_id):
                      else (get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")))
     return render_template(
         "front_desk/print_result_receipt.html", visit=visit, bal=_visit_balance(db, visit_id),
-        abbrs=list(dict.fromkeys(_slip_abbr(t) for t in tests)),
-        saved_tests=_json_setting(db, "slip_v_%d" % visit_id).get("tests"),
+        abbrs=_v388_order(_slip_abbr(t) for t in tests),
+        saved_tests=(lambda s: None if s is None else " ، ".join(_v388_order(x.strip() for x in re.split(r"[،,]", str(s)))))(_json_setting(db, "slip_v_%d" % visit_id).get("tests")),
         qr=_slip_portal_qr(db, visit_id),
+        drawn_at=_v390_drawn_at(db, visit),
         slip_title=get_setting(db, "slip_title", "") or default_title,
         slip_address=get_setting(db, "lab_address", ""), slip_phone=phone,
         bm=needs_bm_consent(visit_id),
@@ -8452,6 +8494,16 @@ def v219_printed_status(visit_id):
 
 
 def _build_combined_designed_reports_html(visit_id):
+    # v388: البوابة والنسخة المرسلة = نفس طباعة اللوحة المجمّعة (تحاليل القسم الواحد بورقة وحدة)
+    try:
+        _f = print_combined_panel
+        while hasattr(_f, "__wrapped__"):
+            _f = _f.__wrapped__
+        _h = _f(visit_id)
+        if isinstance(_h, str) and len(_h) > 500:
+            return _h
+    except Exception:
+        _v74_log_exc("v388 combined panel")
     db = get_db()
     order_tests = db.execute(
         "SELECT ot.id, ot.status, td.code as test_code, td.name as test_name, td.department as test_department "
@@ -8741,7 +8793,7 @@ def _abbr_test(name, short_name=None, code=None):
     for key, ab in _COMMON_TEST_ABBR:
         if key in low:
             return ab
-    cd = (code or "").strip()
+    cd = _v388_no2(code)
     if cd and len(cd) <= 8 and not cd.isdigit():
         return cd
     words = [w for w in re.split(r"[\s/\-_,()]+", name or "") if w]
@@ -8870,7 +8922,8 @@ def _daily_report_html(db, report_date):
             "JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=?",
             (v["id"],),
         ).fetchall()
-        visible_items = [i for i in items if not i["hidden_from_log"]]
+        visible_items = sorted((i for i in items if not i["hidden_from_log"]),
+                               key=lambda i: str(i["name"]).strip().upper() == "INR")   # v388: INR بعد PT
         _auto_tests = ", ".join(
             _abbr_test(i["name"], i["short_name"], i["test_code"]) + (" (مجاني)" if i["fee_waived"] else "")
             for i in visible_items
@@ -12239,6 +12292,8 @@ def _print_combined_panel_core(visit_id):
 
     def _merged_ok(_ot):
         _code = _ot["test_code"] or ""
+        if _v390_is_coag(_code, _ot["test_name"]):
+            return True
         if _code in REPORT_TEMPLATE_MAP and _code != "COAG":
             return False
         _hay = (_code + " " + (_ot["test_name"] or "")).lower()
@@ -12402,6 +12457,28 @@ def _print_combined_panel_core(visit_id):
     for _g in panel_groups[:1]:
         for _r in _g["rows"][:1]:
             _r["page_break_before"] = False
+    # v388: PT ثم INR ثم aPTT ثم Fibrinogen حتى لو كانت تحاليل منفصلة
+    _nm388 = lambda r: r.get("param_name") or (r.get("_pe") or {}).get("p") or r.get("name")
+    _at = [i for i, r in enumerate(all_rows) if _v263_coag_rank(_nm388(r)) < 9]
+    _sorted = sorted((all_rows[i] for i in _at), key=lambda r: _v263_coag_rank(_nm388(r)))
+    all_rows = list(all_rows)
+    for i, r in zip(_at, _sorted):
+        all_rows[i] = r
+    for _g in panel_groups:
+        _g["rows"] = _v263_coag_sort(_g["rows"])
+    _filled = [r for r in all_rows if r.get("result") not in (None, "")]
+    _only_coag = bool(_filled) and all(_v263_coag_rank(_nm388(r)) < 9 for r in _filled)
+    # v392: لو كل أقسام الورقة تخثر (مثلاً ومعها Factor أو Mixing) يبقى العنوان Coagulation Tests
+    _with_res = [g for g in panel_groups if any(r.get("result") not in (None, "") for r in g["rows"])]
+    _only_coag = _only_coag or (bool(_with_res) and all("coag" in str(g["department"]).lower() for g in _with_res))
+    if _only_coag:   # v390: ورقة واحدة
+        for r in all_rows:
+            r["page_break_before"] = False
+    _merged_title390 = _auto_merged_title(layout_cfg["merged_title"], [g["department"] for g in panel_groups])
+    if len(panel_groups) > 1:
+        _merged_title390 = _merged_title390 or "Laboratory Tests"
+    elif " ".join(str(_merged_title390 or "").lower().split()) in ("laboratory test", "laboratory tests"):
+        _merged_title390 = ""
     # نفس بيانات رأس التقرير المفرد (اسم إنكليزي، وقت العينة، Number Of) — كانت ناقصة بالتقرير الشامل/اللوحة المجمّعة
     _pt_en_row = db.execute("SELECT full_name_en, full_name FROM patients WHERE id=?", (visit["patient_id"],)).fetchone()
     _panel_name_en = (_pt_en_row["full_name_en"] or "") if _pt_en_row else ""
@@ -12427,7 +12504,7 @@ def _print_combined_panel_core(visit_id):
         patient_name_en=_panel_name_en, sample_time=_panel_time, number_of=_panel_number_of,
         panel_groups=panel_groups, logo_url=logo_url, from_other_lab=from_other_lab, other_lab_visit_id=visit["id"],
         show_dept_headings=show_dept_headings, all_rows=all_rows,
-        merged_title=_auto_merged_title(layout_cfg["merged_title"], [g["department"] for g in panel_groups]),
+        merged_title=("Coagulation Tests" if _only_coag else _merged_title390),
         **_heading_css_ctx(layout_cfg, [g["department"] for g in panel_groups]),
         sample_no=(visit["sample_no"] if "sample_no" in visit.keys() else "") or "",
         layout_view=_view, note_visit_id=visit_id,
@@ -12466,6 +12543,11 @@ def _print_combined_panel_core(visit_id):
         _sz = int(float(get_setting(db, "panel_font_size", "14") or 14))
         if _sz > 0:
             _v254_html = _v254_html.replace("</head>", _v254_panel_css() % (_fam, _sz) + "</head>", 1)
+        _pad = 9 if len(_filled) <= 10 else 5 if len(_filled) <= 18 else 0
+        if _pad and not _panel_row_spacing_raw:
+            _v254_html = _v254_html.replace(
+                "</head>", "<style>.lis-pn254 #rptResults td{padding-top:%dpx !important;padding-bottom:%dpx !important}</style></head>"
+                % (_pad, _pad), 1)
     except Exception:
         app.logger.exception("panel post-process failed")
     return _v254_html
@@ -12491,7 +12573,7 @@ def print_combined_panel(visit_id):
     for r in rows:
         code = r["code"] or ""
         hay = (code + " " + (r["name"] or "")).lower()
-        if (code in REPORT_TEMPLATE_MAP and code != "COAG") or any(k in hay for k in kws):
+        if not _v390_is_coag(code, r["name"]) and ((code in REPORT_TEMPLATE_MAP and code != "COAG") or any(k in hay for k in kws)):
             extra_ids.append(r)
         else:
             panel_ids.append(r)
@@ -12529,7 +12611,12 @@ def print_combined_panel(visit_id):
         bm = re.search(r"<body\b[^>]*>(.*?)</body>", panel_html, re.S)
         if bm:
             sections.append(f"<div>{bm.group(1)}</div>")
-            head_html = (hm.group(1) if hm else "") or head_html
+            _ph = (hm.group(1) if hm else "")
+            # v388: إذا أكو تقارير بقالب مستقل (CBC...) نبقي تنسيقها (حتى لا تنزل لورقة ثانية) ونضيف تنسيق اللوحة المحصور بها
+            if bodies and head_html:
+                head_html += "".join(re.findall(r"<style id='lis-v254-panel'>.*?</style>|<style>\.lis-pn254.*?</style>", _ph, re.S))
+            else:
+                head_html = _ph or head_html
     for b in bodies:
         sections.append(b if sections else b.replace(' style="page-break-before:always;"', "", 1))
     if not sections:
@@ -12537,6 +12624,11 @@ def print_combined_panel(visit_id):
     html_out = ('<!DOCTYPE html><html lang="ar" dir="rtl"><head>' + (head_html or "") + "</head><body>"
                 + "".join(s_ if i == 0 else s_.replace("<div>", '<div style="page-break-before:always;">', 1)
                           if s_.startswith("<div>") else s_ for i, s_ in enumerate(sections)) + "</body></html>")
+    # v388: كل ورقة بالملف المدمج تنضغط قليلاً إذا زادت عن A4 (الملاءمة الأصلية كانت للورقة الأولى فقط)
+    html_out = html_out.replace("</body>", "<script>window.addEventListener('load',function(){setTimeout(function(){"
+                                "var L=(297-10-22)*96/25.4-20;document.querySelectorAll('.sheet').forEach(function(s){"
+                                "var w=s.querySelector('[id=rptResults]');if(!w)return;var z=parseFloat(w.style.zoom)||1;"
+                                "while(s.getBoundingClientRect().height-26>L&&z>0.8){z-=0.02;w.style.zoom=z;}});},120);});</script></body>", 1)
     if want_auto:
         html_out = html_out.replace("</body>", "<script>window.addEventListener('load',function(){setTimeout(function(){"
                                     "if(window.__lisPrinted)return;window.__lisPrinted=true;window.print();},700);});</script></body>", 1)
@@ -12662,6 +12754,9 @@ _V263_COAG_ORDER = [
 
 def _v263_coag_rank(nm):
     k = re.sub(r"\s+", " ", (nm or "").strip().lower())
+    k = re.sub(r"\bp\.\s?t\b\.?", "pt", k)          # v390: P.T = PT
+    k = re.sub(r"\bi\.\s?n\.\s?r\b\.?", "inr", k)
+    k = re.sub(r"^(pt|inr)[ _\-]?(?:2|\(2\))$", r"\1", k)
     if k.endswith(" control") and k[:-8].strip() in ("pt", "ptt", "aptt"):
         return _v263_coag_rank(k[:-8]) + 0.5
     for names, rk in _V263_COAG_ORDER:
@@ -20597,7 +20692,7 @@ def _portal_make_pdf(visit_id):
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u234"
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u392"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit
@@ -28964,6 +29059,16 @@ def _v383_js():
     return _V383_JS.replace("__NAME__", q(name)).replace("__SUB__", q(sub)).replace("__SHOWFLAG__", "true" if flag_on else "false")
 
 
+_V390_CSS = """<style id="lis-v390">
+.lab-title-box,.lh .lh-line1,.lh .h5-name{white-space:nowrap!important;word-spacing:normal!important;letter-spacing:0!important}
+.lh .lh-line1>div,.lh .lh-name,.lh .lh-sub,.lh .h5-name,.lh .h5-sub{display:inline!important;white-space:nowrap!important;margin-top:0!important;margin-bottom:0!important}
+.lh .lh-line1>div+div{margin-inline-start:.3em!important}
+.lh.lh-h5 .h5-mid .h5-sub{font-size:24px!important;margin-inline-start:0!important}
+.sheet #rptResults{margin-top:24px!important}
+.sheet #rptResults:not(:has(tr:nth-child(11))) td{padding-top:9px!important;padding-bottom:9px!important}
+</style>"""
+
+
 def _v382_css(html):
     if not isinstance(html, str) or "patient-info-v2" not in html or 'id="v382name"' in html:
         return html
@@ -28971,7 +29076,7 @@ def _v382_css(html):
     html = re.sub(r"(<td\b[^>]*>\s*)(sec|secs|seconds?|min|mins|minutes?|ratio|index|titer)\.?(?=\s*<)",
                   lambda m: m.group(1) + {"s": "Sec", "m": "Min", "r": "Ratio", "i": "Index", "t": "Titer"}[m.group(2)[0].lower()],
                   html, flags=re.I)
-    add = _V382_CSS + _v383_js()
+    add = _V382_CSS + _V390_CSS + _v383_js()
     i = html.rfind("</body>")
     return html + add if i < 0 else html[:i] + add + html[i:]
 
@@ -29013,7 +29118,7 @@ def _v376_portal_doc(db, visit_id):
         import portal_doc as _pd
         try:
             import ledger_sync as _ls
-            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u376"
+            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u392"
         except Exception:
             _h = ""
         _hit = _v376_cache.get(visit_id)
@@ -29079,6 +29184,105 @@ def _v376_build_payload(*a, **k):
 
 cloud_sync.build_payload = _v376_build_payload
 
+
+
+# ---------------- v391: زر «إعادة رفع النتيجة بالبوابة» بصفحة إدخال النتائج وبطاقة المريض ----------------
+_V391_BTN = """<button type="button" id="lis-v391-up" class="no-print">⬆️ إعادة رفع النتيجة بالبوابة</button>
+<style>#lis-v391-up{position:fixed;right:16px;bottom:16px;z-index:9997;background:#15803D;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:700 14px Tahoma,Arial,sans-serif;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#lis-v391-up:disabled{opacity:.6;cursor:wait}@media print{#lis-v391-up{display:none!important}}</style>
+<script>(function(){var b=document.getElementById('lis-v391-up');b.onclick=function(){
+var t=b.textContent;b.disabled=true;b.textContent='⏳ جاري الرفع...';
+fetch('/api/visits/__VID__/portal-sync',{method:'POST',headers:{'X-Requested-With':'fetch'}})
+.then(function(r){return r.json()}).then(function(j){alert((j.ok?'✅ ':'⚠️ تعذّر الرفع: ')+(j.message||''))})
+.catch(function(){alert('⚠️ تعذّر الرفع، تأكد من الاتصال وأعد المحاولة')})
+.then(function(){b.disabled=false;b.textContent=t})}})();</script>"""
+
+
+@app.after_request
+def _v391_upload_button(resp):
+    try:
+        if request.method != "GET" or request.endpoint not in ("visit_results_entry", "patient_card") \
+                or resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        vid = (request.view_args or {}).get("visit_id")
+        h = resp.get_data(as_text=True)
+        i = h.rfind("</body>")
+        if vid and i >= 0 and 'id="lis-v391-up"' not in h:
+            resp.set_data(h[:i] + _V391_BTN.replace("__VID__", str(int(vid))) + h[i:])
+    except Exception:
+        app.logger.exception("v391 upload button")
+    return resp
+
+
+# ---------------- v392: عبارة المختبر الآخر بمكان ثابت + مسافة قبل الجدول + اسم المختبر سطر واحد ----------------
+_V392_SKIP = re.compile(r"(<script\b.*?</script\s*>|<style\b.*?</style\s*>|<textarea\b.*?</textarea\s*>)", re.I | re.S)
+_V392_NOTE = re.compile(r"<(div|p|span|td|b|i|em|strong)\b[^>]*>\s*(The sample (?:was )?received from[^<]*?)\s*</\1\s*>", re.I)
+_V392_EXTRA = re.compile(r"<div\b[^>]*\bid=[\"']olExtra[\"'][^>]*>[^<]*</div\s*>", re.I)
+_V392_EMPTY = re.compile(r"<(div|p|span|td|tr|b|i|em|strong)\b[^>]*>\s*(?:\x00\s*)+</\1\s*>", re.I)
+_V392_CSS = """<style id="lis-v392">
+html body .patient-info-v2{margin-bottom:16px!important}
+.h5-name,.h5-sub{display:inline!important;margin:0!important;white-space:nowrap!important}
+.lh .lh-line1>div+div{margin-inline-start:0!important}
+.lab-title-box br,.lh .lh-line1 br,.h5-mid .lh-line1 br{display:none}
+</style>"""
+_V392_NOTE_CSS = """<style id="lis-v392-note">
+.lis-ol392{display:block;width:100%;box-sizing:border-box;clear:both;text-align:left;direction:ltr;font:700 14px 'Times New Roman',serif;color:#14213D;margin:8px 0 2px}
+.lis-ol392 div{text-align:left!important;direction:ltr!important;margin:0!important;font:inherit!important}
+@media print{.lis-ol392{position:fixed;left:10mm;right:10mm;width:auto;bottom:__BOTTOM__;margin:0;z-index:10000;background:#fff}
+.sheet{padding-bottom:32mm!important}
+.v187-foot{position:fixed;left:10mm;right:10mm;bottom:6mm;margin:0!important;background:#fff}}
+</style>"""
+
+
+def _v392_move_note(html):
+    """ينقل عبارة «العينة من مختبر آخر» (من أي قالب) إلى مكان واحد: يسار الورقة فوق خط العنوان."""
+    parts = _V392_SKIP.split(html)          # الأجزاء الفردية سكربت/ستايل: لا تُلمس
+    found, extra = [], []
+
+    def take_note(m):
+        found.append(" ".join(m.group(2).split()))
+        return "\x00"
+
+    def take_extra(m):
+        if not extra:
+            extra.append(m.group(0))
+        return "\x00"
+
+    for i in range(0, len(parts), 2):
+        seg = _V392_NOTE.sub(take_note, parts[i])
+        seg = _V392_EXTRA.sub(take_extra, seg)
+        n = 1
+        while n:                            # الصندوق الذي بقي فارغاً بعد نقل العبارة يُحذف
+            seg, n = _V392_EMPTY.subn("\x00", seg)
+        parts[i] = seg.replace("\x00", "")
+    if not found:
+        return html
+    out = "".join(parts)
+    block = '<div class="lis-ol392"><div class="other-lab-note">%s</div>%s</div>' % (re.sub(r"(?i)^the sample (?:was )?received from another lab\.?$", "The sample was received from another lab", found[0]), "".join(extra))
+    feet = list(re.finditer(r"<div\b[^>]*\bclass=[\"'](?:footer-address|v187-foot)[\"']", out))
+    at = feet[-1].start() if feet else out.rfind("</body>")
+    out = out + block if at < 0 else out[:at] + block + out[at:]
+    bottom = "19mm" if (feet and "v187-foot" in feet[-1].group(0)) else "14mm"
+    css = _V392_NOTE_CSS.replace("__BOTTOM__", bottom)
+    j = out.rfind("</body>")
+    return out + css if j < 0 else out[:j] + css + out[j:]
+
+
+_v392_prev_css = _v382_css
+
+
+def _v382_css(html):                                    # noqa: F811
+    html = _v392_prev_css(html)
+    try:
+        if not isinstance(html, str) or 'id="lis-v392"' in html or "</body>" not in html:
+            return html
+        if not any(k in html for k in ("patient-info-v2", "lab-title-box", "h5-name")):
+            return html
+        html = _v392_move_note(html)
+        i = html.rfind("</body>")
+        return html[:i] + _V392_CSS + html[i:]
+    except Exception:
+        app.logger.exception("v392 report layout")
+        return html
 
 
 if __name__ == "__main__":

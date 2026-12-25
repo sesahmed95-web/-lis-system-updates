@@ -43,7 +43,7 @@ NICE = {"RETIC": "Retic", "BFRETIC": "BF, Retic", "FLUIDEXAM": "Fluid", "BMBIOPS
 
 def short_names(db):
     """{الاسم الكامل: المختصر} — المختصر اليدوي (short_name) أولاً ثم رمز التحليل."""
-    return {r["name"]: (r["short_name"] or "").strip() or NICE.get((r["code"] or "").upper(), r["code"] or r["name"])
+    return {r["name"]: re.sub(r"^(PT|INR)2$", r"\1", (r["short_name"] or "").strip() or NICE.get((r["code"] or "").upper(), r["code"] or r["name"]))
             for r in db.execute("SELECT name, code, short_name FROM test_definitions")}
 
 _TITLE = re.compile(r"^\s*(الدكتورة|الدكتور|دكتورة|دكتور|د\s*[.\-]?|dr\.?)\s*", re.I)
@@ -115,6 +115,12 @@ def load(db, p):
         tests = db.execute("""SELECT td.name, ot.forwarded_lab_name AS lab, ot.forwarded_cost AS cost, ot.hidden_from_log AS hid, COALESCE(%s,0) AS pr
             FROM order_tests ot JOIN orders o ON o.id=ot.order_id JOIN test_definitions td ON td.id=ot.test_definition_id
             WHERE o.visit_id=?""" % pc, (v["id"],)).fetchall()
+        tests = list(tests)
+        _inr = [t for t in tests if str(t["name"]).strip().upper() == "INR"]
+        _pt = [t for t in tests if str(t["name"]).strip().upper() == "PT"]
+        if _inr and _pt:   # v388: INR دائماً بعد PT
+            tests = [t for t in tests if t not in _inr]
+            tests[tests.index(_pt[0]) + 1:tests.index(_pt[0]) + 1] = _inr
         v["tl"] = [(sn.get(t["name"], t["name"]), float(t["pr"] or 0)) for t in tests if not t["hid"]]
         v["tests"] = ", ".join(sn.get(t["name"], t["name"]) for t in tests if not t["hid"])
         v["sent"] = [(short_lab(t["lab"]), sn.get(t["name"], t["name"]), t["cost"] or 0) for t in tests if t["lab"]]

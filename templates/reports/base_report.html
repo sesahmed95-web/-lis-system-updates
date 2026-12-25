@@ -287,6 +287,16 @@
 
   .footer-block { margin-top: 14px; page-break-inside: avoid; break-inside: avoid; }
   .other-lab-note { font-style: italic; font-weight: bold; margin: 6px 0; text-align: left; direction: ltr; }
+  /* v388: العبارة ثابتة: يسار الورقة، فوق خط العنوان مباشرة */
+  .ol-box, .ol-box .other-lab-note { text-align: left !important; direction: ltr !important; }
+  .ol-box .other-lab-note { margin: 2px 0 !important; }
+  #rptResults { margin-top: 6px; }
+  .lis-pn254 #rptResults { margin-top: 14px; }
+  /* v390: العبارة + خط العنوان كتلة وحدة: العبارة يسار فوق الخط دائماً */
+  @media print {
+    .lis-foot { position: fixed; bottom: 6mm; left: 10mm; right: 10mm; background: #fff; z-index: 9999; }
+    .lis-foot .footer-address { position: static; }
+  }
   .prev-visit-note { font-style: italic; margin: 6px 0; color: #14213D; }
   td.prev-col { color: #7A1F1F; }
   .prev-inline { color: #7A1F1F; font-size: 0.75em; font-style: italic; }
@@ -319,6 +329,7 @@
        داخلي (~10mm) حتى لا يلتصق المحتوى بحواف الورقة. الأسفل أكبر
        لإفساح مجال لتذييل العنوان الثابت (footer-address) تحته. */
     .sheet { padding: 10mm 10mm 22mm 10mm; }
+    .sheet:has(.ol-box) { padding-bottom: 27mm; }
     .footer-address {
       position: fixed;
       bottom: 6mm;
@@ -423,7 +434,7 @@
       {% if repeat_header_on_print %}<thead>{% else %}<tbody>{% endif %}
         <tr><td>
           {% set _hs = report_header_style|default('default') %}
-          {% set _lhname = lab_name_ar|default(brand_name|default('')) %}
+          {% set _lhname = (lab_name_ar|default(brand_name|default(''))|string).split()|join(' ') %}
           {% if _hs == 'default' or _hs not in ('h1','h2','h3','h4','h5') %}
           <div class="lab-title-box">مختبر امراض الدم التخصصي للتحليلات المرضية</div>
 
@@ -560,13 +571,13 @@
             <div class="lh-line1"><div class="lh-name">{{ _lhname }}</div> {% if report_header_subtitle %}<div class="lh-sub">{{ report_header_subtitle }}</div>{% endif %}</div>
             <div class="lh-docs">{% for doc in letterhead_doctors %}{{ lh_doc(doc) }}{% endfor %}</div></div>
           {% elif _hs == 'h5' %}
+<style>/* v389: اسم المختبر كله سطر واحد وبمسافة وحدة */ .lh-h5 .h5-mid .h5-name, .lab-title-box { white-space: nowrap !important; word-spacing: normal !important; } .lh.lh-h5 .h5-mid .h5-name { font-size: 24px !important; }</style>
           <div class="lh lh-h5">
             <div class="h5-top{% if h5.h5_logo_side == 'right' %} logo-right{% endif %}">
               {% if h5.h5_accred_show == '1' and h5.h5_accred_url %}<div class="h5-accred"><img src="{{ h5.h5_accred_url }}" alt="accreditation"></div>{% endif %}
               {% if logo_url %}<div class="h5-logo"><img src="{{ logo_url }}" alt="logo"></div>{% endif %}
               <div class="h5-mid">
-                <div class="lh-line1"><div class="h5-name">{{ _lhname or 'مختبر أمراض الدم التخصصي' }}</div>
-                <div class="h5-sub">{{ report_header_subtitle or 'للتحليلات المرضية' }}</div></div>
+                <div class="lh-line1"><div class="h5-name">{{ _lhname or 'مختبر أمراض الدم التخصصي' }} {{ report_header_subtitle or 'للتحليلات المرضية' }}</div></div>
                 {% if h5.h5_band_show == '1' and h5.h5_band_text %}<div><span class="h5-band">{{ h5.h5_band_text }}</span></div>{% endif %}
               </div>
             </div>
@@ -682,8 +693,16 @@
             {% if previous_visit_date and (layout_view is not defined or layout_view.show_prev_visit_line) and not (ot and rs_hide_prev_footer(ot)) %}
             <div class="prev-visit-note">زيارة سابقة بتاريخ: {{ previous_visit_date }}</div>
             {% endif %}
+            {% set _dbn_list = done_by_notes if (done_by_notes is defined and done_by_notes) else ([done_by_note] if (done_by_note is defined and done_by_note) else []) %}
+            {% if _dbn_list %}
+            <div class="done-by-note" style="font-size:0.82em; color:#475569; margin-top:4px;">
+              {% for _note in _dbn_list %}<div>{{ _note }}</div>{% endfor %}
+            </div>
+            {% endif %}
+            <div class="lis-foot">
             {% if from_other_lab %}
-            <div class="other-lab-note" contenteditable="true" spellcheck="false" style="white-space:nowrap;outline:none;">{% if referral_center_name is defined and referral_center_name and ('مستشفى' in referral_center_name or 'hospital' in referral_center_name|lower) %}The sample was received from {{ center_en(referral_center_name) }}.{% else %}The sample received from another Lab.{% endif %}</div>
+            <div class="ol-box">
+            <div class="other-lab-note" contenteditable="true" spellcheck="false" style="white-space:nowrap;outline:none;">{% if referral_center_name is defined and referral_center_name and ('مستشفى' in referral_center_name or 'hospital' in referral_center_name|lower) %}The sample was received from {{ center_en(referral_center_name) }}.{% else %}The sample was received from another lab{% endif %}</div>
             {% if other_lab_visit_id is defined and other_lab_visit_id %}
             {% set _olx = other_lab_extra(other_lab_visit_id) %}
             <div class="other-lab-note" id="olExtra" style="font-style:normal;{% if not _olx %}display:none;{% endif %}">{{ _olx }}</div>
@@ -706,11 +725,6 @@
             </script>
             {% endif %}
             {% endif %}
-            {% endif %}
-            {% set _dbn_list = done_by_notes if (done_by_notes is defined and done_by_notes) else ([done_by_note] if (done_by_note is defined and done_by_note) else []) %}
-            {% if _dbn_list %}
-            <div class="done-by-note" style="font-size:0.82em; color:#475569; margin-top:4px;">
-              {% for _note in _dbn_list %}<div>{{ _note }}</div>{% endfor %}
             </div>
             {% endif %}
             <div class="footer-address">
@@ -724,6 +738,7 @@
                   <span class="addr-label">العنوان</span> : كوت – شارع الأطباء/ شارع دائرة الكهرباء القديمة / خلف مصرف الرافدين // للاستفسار: <span class="phone">07827434531</span> &nbsp;|&nbsp; <span class="email-line">hematologist_lab@yahoo.com</span>
                 {%- endif -%}
               </span><span class="edit-pencil no-print" onclick="examEditInline(this.previousElementSibling)" title="تعديل">✏️</span>
+            </div>
             </div>
           </div>
         </td></tr>
@@ -1124,6 +1139,7 @@ window.lisTabSpaces = function (back) {
     });
     found = found.filter(function (el) { return !found.some(function (o) { return o !== el && el.contains(o); }); });
     if (!found.length) return;
+    found.sort(function (a, b) { return (b.closest('.ol-box') ? 1 : 0) - (a.closest('.ol-box') ? 1 : 0); });
     found.forEach(function (el, i) {
       if (i === 0) {
         if (el.id !== 'olExtra') { el.textContent = TXT; }
