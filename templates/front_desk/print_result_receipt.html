@@ -24,6 +24,9 @@
   [contenteditable]:hover, [contenteditable]:focus { background: #FEF9C3; outline: none; }
   @media print { [contenteditable]:hover { background: none; } }
   .f.rdy span { min-height: 1em; }
+  .f.sx i { flex: 1; align-self: stretch; border-bottom: 1px dotted #333; }
+  .f.sx { gap: 0; } .f.sx b { padding-right: 2mm; border-bottom: 1px dotted transparent; }
+  .f.sx > span { flex: none; min-width: 12mm; text-align: right; }
   .f > span[contenteditable] { white-space: nowrap; }
   .f > span#tests { white-space: normal; }
   .rdybar input[type=datetime-local] { width: 190px; } .rdybar input[type=text] { width: 170px; }
@@ -54,7 +57,8 @@
     <option value="bc">أسفل الوسط</option><option value="br">أسفل اليمين</option><option value="bl">أسفل اليسار</option></select></label>
   <a href="{{ url_for('print_visit_barcode', visit_id=visit['id']) }}" target="_blank">🏷️ طباعة ملصق الباركود</a>
   <label>اسم المختبر <input type="text" id="t" value="{{ slip_title }}"></label>
-  <b style="color:#166534">نسخة v396</b>
+  <label>صيغة Sex/Age <select id="sxFmt"><option value="short">F/23Y</option><option value="full">Female/23Year</option></select></label>
+  <b style="color:#166534">نسخة v397</b>
 </div>
 <div class="bar">التحاليل على الوصل:
   {% for a in abbrs %}<label><input type="checkbox" class="tk" value="{{ a }}" {% if saved_tests is none or a in saved_tests.split(' ، ') %}checked{% endif %}> {{ a }}</label>{% endfor %}
@@ -72,7 +76,7 @@
 <div id="sheet"><div class="slip"><div class="in">
   <h1 id="title" contenteditable="true">{{ slip_title }}</h1>
   <div class="f"><b contenteditable="true">اسم المريض:</b> <span contenteditable="true">{{ visit['full_name'] }}</span></div>
-  <div class="f"><b contenteditable="true">الجنس/العمر:</b> <span contenteditable="true">{{ sex_age }}</span></div>
+  <div class="f sx" dir="ltr"><i></i><b contenteditable="true">Sex/Age:-</b><span id="sexAge" contenteditable="true" data-short="{{ sex_age }}" data-full="{{ sex_age_full }}">{{ sex_age }}</span></div>
   <div class="f"><b contenteditable="true">الفحوصات:</b> <span dir="auto" id="tests" contenteditable="true">{{ saved_tests if saved_tests is not none else abbrs|join(' ، ') }}</span></div>
   <div class="f"><b contenteditable="true">{{ time_label }}</b> <span contenteditable="true"><bdi dir="rtl">{{ drawn_at }}</bdi></span></div>
   <div class="f rdy" id="rdyRow" style="display:{{ 'flex' if show_ready else 'none' }}"><b id="rdyLbl" contenteditable="true">{{ ready_label }}</b> <span id="rdyVal" dir="auto" contenteditable="true">{{ ready_text or (ready_at|replace('T', ' ')) }}</span></div>
@@ -89,6 +93,13 @@
 </div></div></div>
 <script>
   var t = document.getElementById('t');
+  (function () {
+    var sel = document.getElementById('sxFmt'), el = document.getElementById('sexAge');
+    function show() { el.textContent = el.getAttribute('data-' + sel.value); }
+    try { if (localStorage.getItem('lisSexFmt') === 'full') sel.value = 'full'; } catch (e) {}
+    show();
+    sel.onchange = function () { show(); try { localStorage.setItem('lisSexFmt', sel.value); } catch (e) {} };
+  })();
   var IDS = ['paper', 'ori', 'sz', 'pos', 'cw', 'ch'], E = {};
   IDS.forEach(function (i) { E[i] = document.getElementById(i); });
   var sheet = document.getElementById('sheet'), slip = document.querySelector('.slip'), box = document.querySelector('.slip .in');

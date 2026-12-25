@@ -7599,18 +7599,22 @@ def api_consent_save(visit_id):
     return jsonify({"ok": True})
 
 
-def _v393_sex_age(db, visit):
-    """الجنس/العمر على الوصل: ذكر/40 (وحدة العمر تُكتب فقط إذا مو سنوات)."""
+def _v393_sex_age(db, visit, full=False):
+    """Sex/Age على الوصل بالإنكليزي: F/23Y ، أو Female/23Year إذا full."""
     r = db.execute("SELECT gender, age, age_unit FROM patients WHERE id=?", (visit["patient_id"],)).fetchone()
     if not r:
         return ""
     g = str(r["gender"] or "").strip()
-    g = {"male": "ذكر", "m": "ذكر", "female": "أنثى", "f": "أنثى"}.get(g.lower(), g)
+    word = {"male": "Male", "m": "Male", "ذكر": "Male",
+            "female": "Female", "f": "Female", "أنثى": "Female", "انثى": "Female"}.get(g.lower(), g)
+    if not full and word in ("Male", "Female"):
+        word = word[0]
     age = "" if r["age"] in (None, "") else str(r["age"])
-    unit = {"Months": "شهر", "Weeks": "أسبوع", "Days": "يوم", "Hours": "ساعة"}.get(r["age_unit"] or "", "")
-    if age and unit:
-        age += " " + unit
-    return "/".join(x for x in (g, age) if x)
+    if age:
+        unit = AGE_UNIT_FULL_WORD.get(r["age_unit"] or "Years", "Year")
+        # الأشهر Mo حتى لا تختلط مع M (ذكر)
+        age += unit if full else {"Month": "Mo"}.get(unit, unit[0])
+    return "/".join(x for x in (word, age) if x)
 
 
 def _v396_received(visit):
@@ -7657,6 +7661,7 @@ def print_result_receipt(visit_id):
         drawn_at=_v390_drawn_at(db, visit, _v396_received(visit)),
         time_label="تاريخ ووقت استلام العينة:" if _v396_received(visit) else "تاريخ ووقت سحب الدم:",
         sex_age=_v393_sex_age(db, visit),
+        sex_age_full=_v393_sex_age(db, visit, True),
         slip_title=get_setting(db, "slip_title", "") or default_title,
         slip_address=get_setting(db, "lab_address", ""), slip_phone=phone,
         bm=needs_bm_consent(visit_id),

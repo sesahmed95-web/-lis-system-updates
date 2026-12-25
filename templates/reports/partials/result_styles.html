@@ -179,6 +179,12 @@
     .rs-note-tr.rs-empty, .rs-note-wrap.rs-empty { display: none !important; }
     .rs-note { background: transparent; }
   }
+  /* v398: Previous Result مرتبة تحت أعمدة الجدول: التاريخ تحت التحليل، القيمة تحت النتيجة، الوحدة تحت الوحدة */
+  .rs-scope tr.rs-a-prev td, .rs-scope tr.rs-r2-prev td, .rs-scope tr.rs-r3-prev td { background: #F1F5F9; font-size: .9em; padding-top: 3px; padding-bottom: 3px; text-align: center !important; vertical-align: middle; border-bottom: 1px solid #CBD5E1; }
+  .rs-scope tr td.rs-pv-name { text-align: left !important; white-space: nowrap; padding-inline-start: 18px; }
+  .rs-scope tr td.rs-pv-name .rs-prevlab { color: var(--rs-prev); font-weight: bold; font-size: 1em; }
+  .rs-scope tr td.rs-pv-name .rs-prevdate { color: #334155; margin-inline-start: 10px; font-family: Arial, Helvetica, sans-serif; }
+  .rs-scope tr td.rs-pv-val, .rs-scope tr td.rs-pv-val b { color: #111827; font-family: Arial, Helvetica, sans-serif; }
 </style>
 {% endmacro %}
 
@@ -315,10 +321,16 @@
     <tr class="rs-a-main"><td class="rs-a-first" colspan="{{ ncols }}">{{ row.name }}</td></tr>
     {% endif %}
     {% for h in row.history %}
-    <tr class="rs-a-prev"><td colspan="{{ ncols }}">
-      <span class="rs-prevlab">{{ L.previous }} (Date: {{ h.date }})</span>
-      <span class="rs-prevval">{{ row.name }}: <b>{{ h.value }}</b> {{ row.unit or '' }}{% if h.value2 not in (none, '') %} / <b>{{ h.value2 }}</b> {{ row.unit2 or '' }}{% endif %}</span>
-    </td></tr>
+    <tr class="rs-a-prev">
+      <td class="rs-pv-name"><span class="rs-prevlab">{{ L.previous }}</span><span class="rs-prevdate">{{ h.date }}</span></td>
+      {% for e in ex.test %}<td></td>{% endfor %}
+      <td class="rs-pv-val"><b>{{ h.value }}</b>{% if h.value2 not in (none, '') %}<span class="rs-a-sec"><b>{{ h.value2 }}</b></span>{% endif %}</td>
+      {% for e in ex.result %}<td></td>{% endfor %}
+      <td class="rs-pv-unit">{{ row.unit or '' }}{% if h.value2 not in (none, '') %}<span class="rs-a-sec">{{ row.unit2 or '' }}</span>{% endif %}</td>
+      {% for e in ex.unit %}<td></td>{% endfor %}
+      <td></td>
+      {% for e in ex.range %}<td></td>{% endfor %}
+    </tr>
     {% endfor %}
     {{ note_block(row, colspan=ncols, tag='tr') }}
     {% endfor %}
@@ -442,10 +454,17 @@
     <tr><td class="rs-r2-first" colspan="{{ ncols }}">{{ row.name }}</td></tr>
     {% endif %}
     {% for h in row.history %}
-    <tr class="rs-r2-prev"><td colspan="{{ ncols }}">
-      <span class="rs-prevlab">{{ L.previous }} (Date: {{ h.date }})</span>
-      <span class="rs-prevval">{{ row.name }}: <b>{{ h.value }}</b> {{ row.unit or '' }}{% if h.value2 not in (none, '') %} / <b>{{ h.value2 }}</b> {{ row.unit2 or '' }}{% endif %}</span>
-    </td></tr>
+    <tr class="rs-r2-prev">
+      <td class="rs-pv-name"><span class="rs-prevlab">{{ L.previous }}</span><span class="rs-prevdate">{{ h.date }}</span></td>
+      {% for e in ex.test %}<td></td>{% endfor %}
+      <td class="rs-pv-val"><b>{{ h.value }}</b>{% if h.value2 not in (none, '') %}<span class="rs-a-sec"><b>{{ h.value2 }}</b></span>{% endif %}</td>
+      {% for e in ex.result %}<td></td>{% endfor %}
+      <td class="rs-pv-unit">{{ row.unit or '' }}{% if h.value2 not in (none, '') %}<span class="rs-a-sec">{{ row.unit2 or '' }}</span>{% endif %}</td>
+      {% for e in ex.unit %}<td></td>{% endfor %}
+      <td></td>
+      {% for e in ex.range %}<td></td>{% endfor %}
+      {% if show_result_flag %}<td></td>{% endif %}
+    </tr>
     {% endfor %}
     {{ note_block(row, colspan=ncols, tag='tr') }}
     {% endfor %}
@@ -479,10 +498,11 @@
     </tr>
     {% endif %}
     {% for h in row.history %}
-    <tr class="rs-r3-prev"><td colspan="{{ r3cols }}">
-      <span class="rs-prevlab">{{ L.previous }} (Date: {{ h.date }})</span>
-      <span class="rs-prevval">{{ row.name }}: <b>{{ h.value }}</b> {{ row.unit or '' }}{% if h.value2 not in (none, '') %} / <b>{{ h.value2 }}</b> {{ row.unit2 or '' }}{% endif %}</span>
-    </td></tr>
+    <tr class="rs-r3-prev">
+      <td class="rs-pv-name"><span class="rs-prevlab">{{ L.previous }}</span><span class="rs-prevdate">{{ h.date }}</span></td>
+      <td class="rs-pv-val"><b>{{ h.value }}</b> {{ row.unit or '' }}{% if h.value2 not in (none, '') %} / <b>{{ h.value2 }}</b> {{ row.unit2 or '' }}{% endif %}</td>
+      {% if show_result_flag %}<td></td>{% endif %}
+    </tr>
     {% endfor %}
     {{ note_block(row, colspan=r3cols, tag='tr') }}
     {% endfor %}
