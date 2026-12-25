@@ -54,7 +54,7 @@
     <option value="bc">أسفل الوسط</option><option value="br">أسفل اليمين</option><option value="bl">أسفل اليسار</option></select></label>
   <a href="{{ url_for('print_visit_barcode', visit_id=visit['id']) }}" target="_blank">🏷️ طباعة ملصق الباركود</a>
   <label>اسم المختبر <input type="text" id="t" value="{{ slip_title }}"></label>
-  <b style="color:#166534">نسخة v394</b>
+  <b style="color:#166534">نسخة v396</b>
 </div>
 <div class="bar">التحاليل على الوصل:
   {% for a in abbrs %}<label><input type="checkbox" class="tk" value="{{ a }}" {% if saved_tests is none or a in saved_tests.split(' ، ') %}checked{% endif %}> {{ a }}</label>{% endfor %}
@@ -74,7 +74,7 @@
   <div class="f"><b contenteditable="true">اسم المريض:</b> <span contenteditable="true">{{ visit['full_name'] }}</span></div>
   <div class="f"><b contenteditable="true">الجنس/العمر:</b> <span contenteditable="true">{{ sex_age }}</span></div>
   <div class="f"><b contenteditable="true">الفحوصات:</b> <span dir="auto" id="tests" contenteditable="true">{{ saved_tests if saved_tests is not none else abbrs|join(' ، ') }}</span></div>
-  <div class="f"><b contenteditable="true">تاريخ ووقت سحب الدم:</b> <span contenteditable="true"><bdi dir="ltr">{{ drawn_at }}</bdi></span></div>
+  <div class="f"><b contenteditable="true">{{ time_label }}</b> <span contenteditable="true"><bdi dir="rtl">{{ drawn_at }}</bdi></span></div>
   <div class="f rdy" id="rdyRow" style="display:{{ 'flex' if show_ready else 'none' }}"><b id="rdyLbl" contenteditable="true">{{ ready_label }}</b> <span id="rdyVal" dir="auto" contenteditable="true">{{ ready_text or (ready_at|replace('T', ' ')) }}</span></div>
   <table>
     <tr><th colspan="2" contenteditable="true">الحساب</th></tr>

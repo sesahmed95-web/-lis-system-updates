@@ -7613,10 +7613,15 @@ def _v393_sex_age(db, visit):
     return "/".join(x for x in (g, age) if x)
 
 
-def _v390_drawn_at(db, visit):
+def _v396_received(visit):
+    """العينة مستلمة من مختبر آخر / مستشفى (الزيارة مسجّلة على جهة محيلة)."""
+    return bool(str(visit["center_name"] or "").strip())
+
+
+def _v390_drawn_at(db, visit, received=False):
     """تاريخ ووقت سحب الدم: وقت السحب المسجّل، وإلا وقت استلام العينة، وإلا وقت تسجيل الزيارة."""
     raw = ""
-    for col in ("collected_at", "accessioned_at"):
+    for col in (("accessioned_at",) if received else ("collected_at", "accessioned_at")):
         try:
             r = db.execute("SELECT MIN(NULLIF(ot.%s,'')) FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
                            "WHERE o.visit_id=?" % col, (visit["id"],)).fetchone()
@@ -7628,7 +7633,7 @@ def _v390_drawn_at(db, visit):
     raw = raw or visit["created_at"] or ""
     try:
         d = datetime.fromisoformat(str(raw))
-        return d.strftime("%d/%m/%Y   %H:%M")
+        return "%s   %d:%02d %s" % (d.strftime("%d/%m/%Y"), d.hour % 12 or 12, d.minute, "م" if d.hour >= 12 else "ص")
     except (TypeError, ValueError):
         return str(raw)
 
@@ -7649,7 +7654,8 @@ def print_result_receipt(visit_id):
         abbrs=_v388_order(_slip_abbr(t) for t in tests),
         saved_tests=(lambda s: None if s is None else " ، ".join(_v388_order(x.strip() for x in re.split(r"[،,]", str(s)))))(_json_setting(db, "slip_v_%d" % visit_id).get("tests")),
         qr=_slip_portal_qr(db, visit_id),
-        drawn_at=_v390_drawn_at(db, visit),
+        drawn_at=_v390_drawn_at(db, visit, _v396_received(visit)),
+        time_label="تاريخ ووقت استلام العينة:" if _v396_received(visit) else "تاريخ ووقت سحب الدم:",
         sex_age=_v393_sex_age(db, visit),
         slip_title=get_setting(db, "slip_title", "") or default_title,
         slip_address=get_setting(db, "lab_address", ""), slip_phone=phone,
@@ -12688,7 +12694,8 @@ def print_report(order_test_id):
 def _fmt_hhmm(iso):
     """وقت سحب العينة بصيغة HH:MM (مثل 09:12) بدل النص الخام للـISO."""
     try:
-        return datetime.fromisoformat(iso).strftime("%H:%M")
+        d = datetime.fromisoformat(iso)
+        return "%d:%02d %s" % (d.hour % 12 or 12, d.minute, "PM" if d.hour >= 12 else "AM")   # v396: نظام 12 ساعة
     except (TypeError, ValueError):
         return iso or ""
 
@@ -18036,10 +18043,22 @@ import lab_rich
 from markupsafe import Markup as _RichMarkup
 
 
+_V395_EXAM = re.compile(r"\s*exam(?:in|n)[ea]r\s*:?\s*", re.I)
+_V395_EXAM_TAG = re.compile(r">(?:\s|&nbsp;)*exam(?:in|n)[ea]r(?:\s|&nbsp;)*:?(?:\s|&nbsp;)*</(div|p|span|b|i|u|em|strong|td|font)>", re.I)
+
+
+def _v395_no_examiner(html):
+    """يفرّغ أي عنصر نصه «Examiner» فقط (إذا كتب اسم أو أي نص ثاني يبقى)."""
+    return _V395_EXAM_TAG.sub(r"></\1>", html)
+
+
 def _rich_note(ot_id, key, fallback="", conclusion=False, style="", hide_empty=False, bullets=False):
     db = get_db()
+    if _V395_EXAM.fullmatch(str(fallback or "")):   # v395: كلمة Examiner لا تظهر افتراضياً
+        fallback = ""
     fb_html = render_conclusion_filter(fallback) if conclusion else None
-    return _RichMarkup(lab_rich.render(db, ot_id, key, fallback=fallback, fallback_html=fb_html, style=style, hide_empty=hide_empty, bullets=bullets))
+    out = str(lab_rich.render(db, ot_id, key, fallback=fallback, fallback_html=fb_html, style=style, hide_empty=hide_empty, bullets=bullets))
+    return _RichMarkup(_v395_no_examiner(out))   # وحتى لو كانت محفوظة سابقاً كما هي
 
 
 app.jinja_env.globals["rich_note"] = _rich_note
@@ -20707,7 +20726,7 @@ def _portal_make_pdf(visit_id):
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u393"
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u396"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit
@@ -29133,7 +29152,7 @@ def _v376_portal_doc(db, visit_id):
         import portal_doc as _pd
         try:
             import ledger_sync as _ls
-            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u393"
+            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u396"
         except Exception:
             _h = ""
         _hit = _v376_cache.get(visit_id)
@@ -29298,6 +29317,17 @@ def _v382_css(html):                                    # noqa: F811
     except Exception:
         app.logger.exception("v392 report layout")
         return html
+
+
+# ---------------- v395: لا تظهر كلمة Examiner بأي تقرير (طباعة / PDF / بوابة) ----------------
+_v395_prev_css = _v382_css
+
+
+def _v382_css(html):                                    # noqa: F811
+    html = _v395_prev_css(html)
+    if isinstance(html, str) and "patient-info-v2" in html:
+        html = _v395_no_examiner(html)
+    return html
 
 
 # ---------------- v393: صفحة البوابة عند المريض بدون أزرار وأدوات البرنامج ----------------
