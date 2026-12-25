@@ -15,6 +15,7 @@ cloud_sync.py — مزامنة نتائج الزيارات مع بوابة ال�
 التوصيل مع app.py: app.py يسجّل دالة collector عبر set_collector(...) تُرجع بيانات الزيارة
 (حتى لا نعمل استيراد دائري ونعيد استخدام نفس منطق بناء صفوف النتائج بالتقارير).
 """
+import sqlite3
 import base64
 import hashlib
 import os
@@ -408,12 +409,22 @@ def _deliver(cfg, payload, pdf_bytes):
 
 
 # ------------------------------------------------------------------ المزامنة
+def _v399_alive(db):
+    """احتياط: لو انسكّر الاتصال أثناء توليد التقرير نفتح واحد جديد."""
+    try:
+        db.execute("SELECT 1")
+        return db
+    except sqlite3.ProgrammingError:
+        return database.get_db()
+
+
 def sync_visit(db, visit_id, cfg=None, force=False):
     """يرسل زيارة وحدة إذا تغيّرت حالتها. يرجع (ok, msg). لا يرمي استثناءات."""
     cfg = cfg or get_cfg(db)
     if not is_configured(cfg):
         return False, "المزامنة غير مفعّلة/غير مكتملة الإعداد"
     payload = build_payload(db, visit_id, cfg)
+    db = _v399_alive(db)
     if payload is None:
         return False, "لا توجد بيانات للزيارة"
     fp = _fingerprint(payload)
@@ -448,6 +459,7 @@ def sync_visit(db, visit_id, cfg=None, force=False):
                 pdf_err = "PDF: لم يُولَّد ملف صالح (هل playwright مثبّت؟ playwright install chromium)"
         except Exception as e:  # noqa: BLE001 — فشل الـPDF ما يمنع نشر النتيجة نفسها
             pdf_err = ("PDF: " + f"{type(e).__name__}: {e}")[:300]
+    db = _v399_alive(db)
     try:
         _deliver(cfg, payload, pdf_bytes)
     except Exception as e:  # noqa: BLE001

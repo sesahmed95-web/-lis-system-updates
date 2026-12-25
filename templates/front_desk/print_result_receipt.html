@@ -58,7 +58,7 @@
   <a href="{{ url_for('print_visit_barcode', visit_id=visit['id']) }}" target="_blank">🏷️ طباعة ملصق الباركود</a>
   <label>اسم المختبر <input type="text" id="t" value="{{ slip_title }}"></label>
   <label>صيغة Sex/Age <select id="sxFmt"><option value="short">F/23Y</option><option value="full">Female/23Year</option></select></label>
-  <b style="color:#166534">نسخة v397</b>
+  <b style="color:#166534">نسخة v399</b>
 </div>
 <div class="bar">التحاليل على الوصل:
   {% for a in abbrs %}<label><input type="checkbox" class="tk" value="{{ a }}" {% if saved_tests is none or a in saved_tests.split(' ، ') %}checked{% endif %}> {{ a }}</label>{% endfor %}

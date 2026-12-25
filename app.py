@@ -29199,6 +29199,41 @@ def _v376_portal_doc(db, visit_id):
         return None
 
 
+# ---------------- v399: توليد صفحة/PDF البوابة بخيط مستقل ----------------
+# السياق الداخلي لمولّد التقارير كان عند خروجه يسكّر اتصال القاعدة مال زر «إعادة رفع النتيجة»
+# فيطلع "Cannot operate on a closed database". بخيط مستقل ما يلمس اتصال الطلب الأصلي.
+def _v399_in_thread(fn):
+    box = {}
+
+    def run():
+        try:
+            box["r"] = fn()
+        except BaseException as e:  # noqa: BLE001
+            box["e"] = e
+    th = threading.Thread(target=run, daemon=True)
+    th.start()
+    th.join()
+    if "e" in box:
+        raise box["e"]
+    return box.get("r")
+
+
+_v399_orig_doc = _v376_portal_doc
+
+
+def _v376_portal_doc(db, visit_id):                        # noqa: F811
+    base = f"http://127.0.0.1:{os.environ.get('LIS_PORT', '9090')}/"
+
+    def job():
+        with app.test_request_context("/", base_url=base):
+            session["interface"] = "both"
+            return _v399_orig_doc(get_db(), visit_id)     # اتصال خاص بهذا الخيط
+    return _v399_in_thread(job)
+
+
+cloud_sync.set_pdf_maker(lambda visit_id: _v399_in_thread(lambda: _portal_make_pdf(visit_id)))
+
+
 _v376_orig_build_payload = cloud_sync.build_payload
 
 
