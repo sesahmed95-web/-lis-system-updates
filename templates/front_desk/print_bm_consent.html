@@ -41,6 +41,8 @@
 <body>
 <!-- v374 --><!-- v381 patient data block -->
 <div class="bar">
+  <a href="{{ url_for('patient_card', visit_id=visit['id']) }}" style="padding:8px 14px;border-radius:6px;background:#0f766e;color:#fff;text-decoration:none;font-size:14px">👤 رجوع لبيانات المريض</a>
+  <a href="{{ url_for('dashboard') }}" style="padding:8px 14px;border-radius:6px;background:#475569;color:#fff;text-decoration:none;font-size:14px">🏠 الشاشة الرئيسية</a>
   <button type="button" id="pr">🖨️ حفظ وطباعة</button>
   <button type="button" id="sv">💾 حفظ</button>
   <label>قياس الورق <select id="sz"><option value="A4" selected>A4</option><option value="A5">A5</option></select></label>

@@ -7599,6 +7599,20 @@ def api_consent_save(visit_id):
     return jsonify({"ok": True})
 
 
+def _v393_sex_age(db, visit):
+    """الجنس/العمر على الوصل: ذكر/40 (وحدة العمر تُكتب فقط إذا مو سنوات)."""
+    r = db.execute("SELECT gender, age, age_unit FROM patients WHERE id=?", (visit["patient_id"],)).fetchone()
+    if not r:
+        return ""
+    g = str(r["gender"] or "").strip()
+    g = {"male": "ذكر", "m": "ذكر", "female": "أنثى", "f": "أنثى"}.get(g.lower(), g)
+    age = "" if r["age"] in (None, "") else str(r["age"])
+    unit = {"Months": "شهر", "Weeks": "أسبوع", "Days": "يوم", "Hours": "ساعة"}.get(r["age_unit"] or "", "")
+    if age and unit:
+        age += " " + unit
+    return "/".join(x for x in (g, age) if x)
+
+
 def _v390_drawn_at(db, visit):
     """تاريخ ووقت سحب الدم: وقت السحب المسجّل، وإلا وقت استلام العينة، وإلا وقت تسجيل الزيارة."""
     raw = ""
@@ -7636,6 +7650,7 @@ def print_result_receipt(visit_id):
         saved_tests=(lambda s: None if s is None else " ، ".join(_v388_order(x.strip() for x in re.split(r"[،,]", str(s)))))(_json_setting(db, "slip_v_%d" % visit_id).get("tests")),
         qr=_slip_portal_qr(db, visit_id),
         drawn_at=_v390_drawn_at(db, visit),
+        sex_age=_v393_sex_age(db, visit),
         slip_title=get_setting(db, "slip_title", "") or default_title,
         slip_address=get_setting(db, "lab_address", ""), slip_phone=phone,
         bm=needs_bm_consent(visit_id),
@@ -20692,7 +20707,7 @@ def _portal_make_pdf(visit_id):
         _v102_h = ""
         try:
             import ledger_sync as _v102_ls
-            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u392"
+            _v102_h = _v102_ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u393"
             _v102_hit = _v102_ls.archive_get(visit_id, _v102_h)
             if _v102_hit:
                 return _v102_hit
@@ -29118,7 +29133,7 @@ def _v376_portal_doc(db, visit_id):
         import portal_doc as _pd
         try:
             import ledger_sync as _ls
-            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u392"
+            _h = _ls.portal_state_hash(_portal_collect(db, visit_id)) + "|u393"
         except Exception:
             _h = ""
         _hit = _v376_cache.get(visit_id)
@@ -29283,6 +29298,104 @@ def _v382_css(html):                                    # noqa: F811
     except Exception:
         app.logger.exception("v392 report layout")
         return html
+
+
+# ---------------- v393: صفحة البوابة عند المريض بدون أزرار وأدوات البرنامج ----------------
+from html.parser import HTMLParser as _V393Parser
+
+_V393_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+_V393_TAGS = {"button", "input", "select", "textarea", "dialog", "script", "template"}
+_V393_CLASSES = {"no-print", "rtw-ui", "pe-ui", "preview-bar", "edit-pencil", "lis-x-bar", "meta-edit-btn"}
+
+
+def _v393_fixed_names(html):
+    """أسماء العناصر العائمة على الشاشة (position:fixed خارج @media print) = أدوات، مو من التقرير."""
+    names = set()
+    for css in re.findall(r"<style\b[^>]*>(.*?)</style\s*>", html, re.I | re.S):
+        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        css = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}", "", css)
+        for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if re.search(r"position\s*:\s*fixed", body):
+                for one in sel.split(","):
+                    last = (one.strip().split() or [""])[-1]
+                    names.update(re.findall(r"[.#][\w-]+", last))
+    return names - {".footer-address", ".lis-foot", ".lis-ol392", ".v187-foot", ".sheet"}
+
+
+class _V393Strip(_V393Parser):
+    def __init__(self, fixed):
+        super().__init__(convert_charrefs=False)
+        self.fixed, self.out, self.skip = fixed, [], []
+
+    def _drop(self, tag, attrs):
+        a = {k: (v or "") for k, v in attrs}
+        classes = set(a.get("class", "").split())
+        return (tag in _V393_TAGS or bool(classes & _V393_CLASSES)
+                or any("." + x in self.fixed for x in classes) or ("#" + a.get("id", "")) in self.fixed
+                or re.search(r"position\s*:\s*fixed", a.get("style", "")) is not None)
+
+    def handle_starttag(self, tag, attrs):
+        if self.skip:
+            if tag not in _V393_VOID:
+                self.skip.append(tag)
+        elif self._drop(tag, attrs):
+            if tag not in _V393_VOID:
+                self.skip.append(tag)
+        else:
+            self.out.append(self.get_starttag_text())
+
+    def handle_startendtag(self, tag, attrs):
+        if not self.skip and not self._drop(tag, attrs):
+            self.out.append(self.get_starttag_text())
+
+    def handle_endtag(self, tag):
+        if self.skip:
+            if tag in self.skip:
+                while self.skip.pop() != tag:
+                    pass
+        elif tag not in _V393_VOID:
+            self.out.append("</%s>" % tag)
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(data)
+
+    def handle_entityref(self, name):
+        self.handle_data("&%s;" % name)
+
+    def handle_charref(self, name):
+        self.handle_data("&#%s;" % name)
+
+    def handle_decl(self, decl):
+        self.out.append("<!%s>" % decl)
+
+
+def _v393_clean_portal(html):
+    try:
+        p = _V393Strip(_v393_fixed_names(html))
+        p.feed(html)
+        p.close()
+        return "".join(p.out)
+    except Exception:
+        app.logger.exception("v393 portal clean")
+        return html
+
+
+def _v393_wrap_pack():
+    try:
+        import portal_doc as _pd
+        if getattr(_pd, "_v393", False):
+            return
+        orig = _pd.pack
+
+        def pack(html, *a, **k):
+            return orig(_v393_clean_portal(html) if isinstance(html, str) else html, *a, **k)
+        _pd.pack, _pd._v393 = pack, True
+    except Exception:
+        app.logger.exception("v393 wrap pack")
+
+
+_v393_wrap_pack()
 
 
 if __name__ == "__main__":

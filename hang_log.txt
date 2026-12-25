@@ -5248,3 +5248,4 @@
 [2026-12-24T17:36:36] SLOW 4.3s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
 [2026-12-24T17:39:34] SLOW 2.4s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
 [2026-12-24T17:40:05] SLOW 8.7s POST /api/open-pdf? (api_open_pdf)
+[2026-12-25T08:37:55] SLOW 5.4s GET /billing/rates? (rates)
