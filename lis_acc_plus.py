@@ -4,7 +4,7 @@
 import io, re
 from datetime import date
 from urllib.parse import urlencode
-from flask import request, jsonify, send_file, redirect, current_app
+from flask import request, jsonify, send_file, redirect, current_app, url_for
 import database as d
 import accounts_daily as A
 
@@ -75,9 +75,9 @@ def combined_html(p):
                f'<th>أجور التحاليل</th><th>أجور الإجازة</th><th>المجموع</th></tr></thead><tbody>{rows}</tbody>'
                f'<tfoot><tr><td colspan="2">المجموع الكلي</td><td>{tn}</td><td>{tf:,.0f}</td><td>{tl:,.0f}</td><td>{tf + tl:,.0f}</td></tr></tfoot></table></div>')
     js = "".join(scripts).replace("const HIDE=", "var HIDE=")
-    js = js.replace("let used=0;\nfor(const el of [...document.querySelector('.sheet').children]){",
-                    "for(const SH of document.querySelectorAll('.sheet')){let used=0;\nfor(const el of [...SH.children]){")
-    js = js.replace("el.remove();used=u;\n}", "el.remove();used=u;\n}}")
+    js = js.replace("SH=document.querySelector('.sheet');", "ALL=document.querySelectorAll('.sheet');")
+    js = js.replace("function fit(min){", "for(const SH of ALL){\nfunction fit(min){")
+    js = js.replace("el.remove();used=u;\n}}", "el.remove();used=u;\n}}}")
     return head + "<style>.sheet+.sheet{break-before:page}</style>" + "".join(sheets) + summary + js
 
 
@@ -271,10 +271,11 @@ def visit_people(vid):
         return jsonify(ok=False, error="الزيارة غير موجودة (ربما انمسحت)"), 404
     exam_now = (v["examining_doctor"] or "").strip()
     if request.method == "GET":
-        out = dict(ok=True, name=v["full_name"], age=db.execute("SELECT age FROM patients WHERE id=?", (v["patient_id"],)).fetchone()[0] or "",
-                   ref=(db.execute("SELECT name FROM doctors WHERE id=?", (v["doctor_id"],)).fetchone() or [""])[0],
+        need = {r["id"] for r in d.get_examining_tests(db)}
+        out = dict(ok=True, need=[t["name"] for t in _tests(db, vid) if t["tid"] in need], card=url_for("patient_card", visit_id=vid), name=v["full_name"], age=db.execute("SELECT age FROM patients WHERE id=?", (v["patient_id"],)).fetchone()[0] or "",
+                   ref=(db.execute("SELECT full_name FROM doctors WHERE id=?", (v["doctor_id"],)).fetchone() or [""])[0],
                    expected=v["expected_ready_text"] or "",
-                   doctors=[r[0] for r in db.execute("SELECT name FROM doctors ORDER BY name")], center=v["center"] or "", examiner=exam_now, tests=_tests(db, vid),
+                   doctors=[r[0] for r in db.execute("SELECT full_name FROM doctors ORDER BY full_name")], center=v["center"] or "", examiner=exam_now, tests=_tests(db, vid),
                    examiners=[r[0] for r in db.execute("SELECT name FROM examining_doctors_list ORDER BY sort_order")],
                    centers=[r[0] for r in db.execute("SELECT name FROM referral_centers ORDER BY name")],
                    labs=sorted({r[0] for r in db.execute("SELECT DISTINCT forwarded_lab_name FROM order_tests") if r[0]}))
@@ -288,8 +289,8 @@ def visit_people(vid):
                 db.execute(f"UPDATE patients SET {col}=? WHERE id=?", (val, v["patient_id"]))
         ref = str(j.get("ref") or "").strip()
         if ref:   # الأسعار ما تتغير
-            row = db.execute("SELECT id FROM doctors WHERE name=?", (ref,)).fetchone()
-            did = row[0] if row else db.execute("INSERT INTO doctors(name) VALUES(?)", (ref,)).lastrowid
+            row = db.execute("SELECT id FROM doctors WHERE full_name=?", (ref,)).fetchone()
+            did = row[0] if row else db.execute("INSERT INTO doctors(full_name) VALUES(?)", (ref,)).lastrowid
             db.execute("UPDATE visits SET doctor_id=? WHERE id=?", (did, vid))
             db.execute("UPDATE order_tests SET doctor_id=? WHERE order_id IN (SELECT id FROM orders WHERE visit_id=?)", (did, vid))
         exp = str(j.get("expected") or "").strip()[:60]
@@ -298,7 +299,7 @@ def visit_people(vid):
             db.execute("UPDATE visits SET expected_ready_text=?, expected_ready_at=? WHERE id=?",
                        (exp or None, when.strftime("%Y-%m-%dT%H:%M") if when else None, vid))
         exam = (j.get("examiner") or "").strip()
-        if exam and exam != exam_now:
+        if exam and (exam != exam_now or not d.examining_fee_breakdown(db, vid)):
             db.execute("UPDATE visits SET examining_doctor=? WHERE id=?", (exam, vid))
             db.execute("UPDATE order_tests SET examining_doctor=? WHERE order_id IN (SELECT id FROM orders WHERE visit_id=?)", (exam, vid))
             d.recompute_examining_doctor_fee(db, vid)
@@ -347,6 +348,7 @@ UI = """
 body.tab-exp .ui>:not(.bar):not(.act):not(script):not(style):not(dialog){display:none!important}
 body.tab-exp .ui .act, body.tab-exp .ui .tiles, body.tab-exp .ui .cap, body.tab-exp .ui .qs, body.tab-exp .ui .al, body.tab-exp .ui .warn{display:none!important}
 .xt{width:100%;margin-top:8px}.xt input{width:100%;box-sizing:border-box}.xt form{display:contents}
+.pname{color:#1d4ed8;text-decoration:underline;cursor:pointer}
 .vx{padding:0 6px!important;margin-inline-start:4px;font-size:12px}
 dialog#vd{border:2px solid #205072;border-radius:12px;width:min(520px,92vw);direction:rtl}
 #vd label{display:flex;flex-direction:column;gap:3px;margin:8px 0}#vd .ck{flex-direction:row;display:inline-flex;margin:2px 0 2px 12px}
@@ -355,6 +357,8 @@ dialog#vd{border:2px solid #205072;border-radius:12px;width:min(520px,92vw);dire
 
 JS = """
 <dialog id="vd"><h3 id="vdn"></h3>
+<button type="button" id="vdfull">💰 تعديل السعر والواصل والتحاليل (بطاقة المريض)</button>
+<div id="vdneed" style="color:#b45309;margin-top:6px"></div>
 <label>اسم المريض<input id="vdpn"></label><label>العمر<input id="vdage"></label>
 <label>الطبيب المرسل<input id="vdref" list="vdrefl"></label><datalist id="vdrefl"></datalist>
 <label>وقت النتيجة المتوقع (مثلاً: 3 أيام)<input id="vdexp"></label>
@@ -363,9 +367,10 @@ JS = """
 <fieldset id="vdf"><legend>تغيير اسم المختبر الذي أرسلنا له (أشّر التحليل)</legend><div id="vdt"></div>
 <label>اسم المختبر الصحيح<input id="vdl" list="vdll"></label><datalist id="vdll"></datalist>
 </fieldset>
-<p style="color:#64748b">مبلغ المريض وأسعار التحاليل مقفلة هنا. <a id="vdlink" target="_top">تعديل المبلغ من بيانات الزيارة</a></p>
+
 <button type="button" class="ok" id="vdsave">حفظ</button> <button type="button" class="alt" onclick="document.getElementById('vd').close()">إلغاء</button>
 <div style="border-top:1px solid #ddd;margin-top:12px;padding-top:8px"><label>حذف هذه الزيارة نهائياً (مع تحاليلها ونتائجها وفاتورتها) — كلمة مرور الحذف<input type="password" id="vddp" autocomplete="new-password"></label><button type="button" id="vddel" style="background:#b91c1c;color:#fff">حذف الزيارة</button></div></dialog>
+<dialog id="pc" style="width:97vw;max-width:97vw;height:94vh;padding:0;border:2px solid #205072;border-radius:10px"><div style="display:flex;justify-content:space-between;align-items:center;padding:4px 10px;direction:rtl"><b id="pcn"></b><button type="button" onclick="document.getElementById('pc').close()">✕ إغلاق والرجوع للحسابات</button></div><iframe id="pcf" style="width:100%;height:calc(94vh - 46px);border:0"></iframe></dialog>
 <dialog id="cx_xd" style="border:2px solid #205072;border-radius:12px;width:min(460px,92vw);direction:rtl"><h3>تصدير مخصص</h3>
 <label style="display:block;margin:6px 0">من <input type="date" id="cx_xf"></label><label style="display:block;margin:6px 0">إلى <input type="date" id="cx_xt"></label>
 <label style="display:block;margin:6px 0">نوع الكشف <select id="cx_xk"><option value="">كل الحسابات</option><option value="exam">طبيب فاحص</option><option value="ref">مختبر / جهة مرسلة لنا</option><option value="lab">مختبر أرسلنا له</option></select></label>
@@ -381,7 +386,7 @@ async function vd(id){
  VID=id;$v('vdn').textContent=j.name;$v('vdc').value=j.center;$v('vdpn').value=j.name;$v('vdage').value=j.age;$v('vdref').value=j.ref;$v('vdexp').value=j.expected;opts($v('vdrefl'),j.doctors);opts($v('vdcl'),j.centers);opts($v('vdll'),j.labs);
  const s=$v('vde');s.innerHTML='';s.add(new Option('— بدون تغيير —',''));j.examiners.forEach(x=>s.add(new Option(x,x)));s.value=j.examiners.includes(j.examiner)?j.examiner:'';
  $v('vdt').innerHTML='';j.tests.filter(t=>t.lab).forEach(t=>{const l=document.createElement('label');l.className='ck';const c=document.createElement('input');c.type='checkbox';c.value=t.id;l.append(c,' '+t.name+(t.lab?' ← '+t.lab:''));$v('vdt').append(l)});
- $v('vddp').value='';$v('vdl').value='';$v('vdf').hidden=!j.tests.some(t=>t.lab);$v('vdlink').href='/front-desk/visits/'+id+'/edit';$v('vd').showModal()}
+ $v('vddp').value='';$v('vdl').value='';$v('vdf').hidden=!j.tests.some(t=>t.lab);$v('vdneed').textContent=j.need.length?'يحتاج طبيب فاحص: '+j.need.join(' ، '):'';$v('vdfull').onclick=()=>card(j.card,j.name);$v('vd').showModal()}
 $v('vdsave').onclick=async()=>{
  const body={name:$v('vdpn').value,age:$v('vdage').value,ref:$v('vdref').value,expected:$v('vdexp').value,center:$v('vdc').value,examiner:$v('vde').value,lab:$v('vdl').value,lab_tests:[...document.querySelectorAll('#vdt input:checked')].map(x=>+x.value)};
  const j=await (await fetch('/accounts/visit/'+VID,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json().catch(()=>({ok:false,error:'تعذّر الحفظ'}));
@@ -389,6 +394,10 @@ $v('vdsave').onclick=async()=>{
 $v('vddel').onclick=async()=>{if(!confirm('حذف الزيارة نهائياً؟ '+$v('vdn').textContent))return;
  const r=await (await fetch('/api/delete/visit/'+VID,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$v('vddp').value})})).json().catch(()=>({ok:false,error:'تعذّر الحذف'}));
  if(!r.ok)return alert(r.error);location.reload()};
+function card(u,n){$v('vd').close();$v('pcn').textContent=n;$v('pcf').src=u;$v('pc').showModal()}
+$v('pc').addEventListener('close',()=>location.reload());
+document.querySelectorAll('td[data-k$="|name"]').forEach(c=>{const id=+c.dataset.k.split('|')[0];if(!id)return;c.classList.add('pname');c.title='اضغط لتعديل بيانات المريض وحساباته';
+ c.addEventListener('click',()=>{if(!c.isContentEditable)vd(id)})});
 function xp(){let a=$v('cx_xf').value,b=$v('cx_xt').value||a;if(!a)return '';if(b<a)[a,b]=[b,a];return a===b?a:a+'_'+b}
 async function xnames(){const k=$v('cx_xk').value,s=$v('cx_xn');s.innerHTML='';s.disabled=!k;if(!k||!xp())return;
  const j=await (await fetch('/accounts/people?p='+xp())).json();j[k].forEach(n=>s.add(new Option(n,n)));if(!j[k].length)s.add(new Option('ماكو أسماء بهذه الفترة',''))}

@@ -186,6 +186,30 @@
   .rs-scope tr td.rs-pv-name .rs-prevdate { color: #334155; margin-inline-start: 10px; font-family: Arial, Helvetica, sans-serif; }
   .rs-scope tr td.rs-pv-val, .rs-scope tr td.rs-pv-val b { color: #111827; font-family: Arial, Helvetica, sans-serif; }
 </style>
+<script>
+/* v400: رقم الزيارة السابقة يبدأ بالضبط تحت رقم النتيجة الحالية (يقيس مكان الرقم الحالي فعلياً) */
+(function () {
+  if (window.__lisPrevAlign) return;
+  window.__lisPrevAlign = true;
+  function left(el) { var g = document.createRange(); g.selectNodeContents(el); return g.getBoundingClientRect().left; }
+  function run() {
+    document.querySelectorAll('td.rs-pv-val').forEach(function (td) {
+      var main = td.parentElement.previousElementSibling;
+      while (main && main.querySelector('td.rs-pv-val')) main = main.previousElementSibling;
+      var cur = main && main.cells[td.cellIndex], num = cur && (cur.querySelector('.rs-num') || cur), old = td.querySelector('b');
+      if (!num || !old || !num.textContent.trim()) return;
+      var cs = getComputedStyle(cur);
+      ['text-align', 'padding-left', 'padding-right', 'direction'].forEach(function (p) { td.style.setProperty(p, cs.getPropertyValue(p), 'important'); });
+      old.style.position = 'relative'; old.style.left = '0px';
+      old.style.left = (left(num) - left(old)) + 'px';
+    });
+  }
+  document.addEventListener('DOMContentLoaded', run);
+  window.addEventListener('load', run);
+  window.addEventListener('beforeprint', run);
+  window.addEventListener('resize', run);
+})();
+</script>
 {% endmacro %}
 
 

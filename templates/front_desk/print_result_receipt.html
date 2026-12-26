@@ -26,7 +26,7 @@
   .f.rdy span { min-height: 1em; }
   .f.sx i { flex: 1; align-self: stretch; border-bottom: 1px dotted #333; }
   .f.sx { gap: 0; } .f.sx b { padding-right: 2mm; border-bottom: 1px dotted transparent; }
-  .f.sx > span { flex: none; min-width: 12mm; text-align: right; }
+  .f.sx > span { flex: none; min-width: 12mm; text-align: right; padding-right: 2mm; }
   .f > span[contenteditable] { white-space: nowrap; }
   .f > span#tests { white-space: normal; }
   .rdybar input[type=datetime-local] { width: 190px; } .rdybar input[type=text] { width: 170px; }
@@ -38,6 +38,11 @@
   .slip { position: absolute; margin: 0; background: transparent; }
   .in { width: 130mm; background: #fff; }
   @media print { #sheet { margin: 0; min-height: 0; } }
+  @media print {
+    body.v407 #sheet { width: auto !important; height: auto !important; overflow: visible !important; }
+    body.v407 .slip { position: static !important; width: 100% !important; max-width: 130mm !important; margin: 0 auto !important; }
+    body.v407 .in { width: 100% !important; }
+  }
 </style>
 </head>
 <body>
@@ -47,18 +52,21 @@
   <a href="{{ url_for('dashboard') }}" style="padding:8px 14px;border-radius:6px;background:#475569;color:#fff;text-decoration:none;font-size:14px">🏠 الشاشة الرئيسية</a>
   <button type="button" id="pr">🖨️ طباعة الوصل</button>
   {% if bm %}<a href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}" target="_blank">📝 تعهد النخاع</a>{% endif %}
-  <label>الورقة <select id="paper"><option value="148x210">A5</option><option value="105x148">A6</option><option value="74x105">A7 (صغيرة جداً)</option><option value="210x297">A4</option><option value="c">مقاس خاص</option></select></label>
+  <label>الورقة <select id="paper"><option value="auto">تلقائي (حسب ورقة الطابعة)</option><option value="148x210">A5</option><option value="105x148">A6</option><option value="74x105">A7 (صغيرة جداً)</option><option value="210x297">A4</option><option value="c">مقاس خاص</option></select></label>
   <span id="custom" style="display:none">عرض <input type="number" id="cw" value="100" min="55" max="210"> × طول <input type="number" id="ch" value="120" min="60" max="297"> مم</span>
   <label>اتجاه الورقة <select id="ori"><option value="p">عمودي</option><option value="l">أفقي</option></select></label>
   <label>حجم الوصل <select id="sz"><option value="1">كبير</option><option value="0.75">متوسط</option><option value="0.55">صغير</option></select></label>
-  <label>مكان الوصل <select id="pos">
+  <label>هامش الأمان mm <input type="number" id="mg" value="8" min="3" max="20"></label>
+<label>تحريك يمين(+)/يسار(−) <input type="number" id="dx" value="0"></label>
+<label>تحريك جوه(+)/فوگ(−) <input type="number" id="dy" value="0"></label>
+<label>مكان الوصل <select id="pos">
     <option value="tc">أعلى الوسط</option><option value="tr">أعلى اليمين</option><option value="tl">أعلى اليسار</option>
     <option value="mc">وسط الورقة</option><option value="mr">وسط اليمين</option><option value="ml">وسط اليسار</option>
     <option value="bc">أسفل الوسط</option><option value="br">أسفل اليمين</option><option value="bl">أسفل اليسار</option></select></label>
   <a href="{{ url_for('print_visit_barcode', visit_id=visit['id']) }}" target="_blank">🏷️ طباعة ملصق الباركود</a>
   <label>اسم المختبر <input type="text" id="t" value="{{ slip_title }}"></label>
-  <label>صيغة Sex/Age <select id="sxFmt"><option value="short">F/23Y</option><option value="full">Female/23Year</option></select></label>
-  <b style="color:#166534">نسخة v399</b>
+  <label>صيغة العمر/الجنس <select id="sxFmt"><option value="agefull">65 year / male</option><option value="short" selected>65Y/M</option><option value="full">Male/65Year</option></select></label>
+  <b style="color:#166534">نسخة v405</b>
 </div>
 <div class="bar">التحاليل على الوصل:
   {% for a in abbrs %}<label><input type="checkbox" class="tk" value="{{ a }}" {% if saved_tests is none or a in saved_tests.split(' ، ') %}checked{% endif %}> {{ a }}</label>{% endfor %}
@@ -76,7 +84,7 @@
 <div id="sheet"><div class="slip"><div class="in">
   <h1 id="title" contenteditable="true">{{ slip_title }}</h1>
   <div class="f"><b contenteditable="true">اسم المريض:</b> <span contenteditable="true">{{ visit['full_name'] }}</span></div>
-  <div class="f sx" dir="ltr"><i></i><b contenteditable="true">Sex/Age:-</b><span id="sexAge" contenteditable="true" data-short="{{ sex_age }}" data-full="{{ sex_age_full }}">{{ sex_age }}</span></div>
+  <div class="f sx" dir="ltr"><i></i><span id="sexAge" contenteditable="true" data-short="{{ sex_age }}" data-full="{{ sex_age_full }}" data-agefull="{{ age_sex }}">{{ age_sex }}</span><b id="sxLbl" contenteditable="true">:- Age/Sex</b></div>
   <div class="f"><b contenteditable="true">الفحوصات:</b> <span dir="auto" id="tests" contenteditable="true">{{ saved_tests if saved_tests is not none else abbrs|join(' ، ') }}</span></div>
   <div class="f"><b contenteditable="true">{{ time_label }}</b> <span contenteditable="true"><bdi dir="rtl">{{ drawn_at }}</bdi></span></div>
   <div class="f rdy" id="rdyRow" style="display:{{ 'flex' if show_ready else 'none' }}"><b id="rdyLbl" contenteditable="true">{{ ready_label }}</b> <span id="rdyVal" dir="auto" contenteditable="true">{{ ready_text or (ready_at|replace('T', ' ')) }}</span></div>
@@ -95,20 +103,30 @@
   var t = document.getElementById('t');
   (function () {
     var sel = document.getElementById('sxFmt'), el = document.getElementById('sexAge');
-    function show() { el.textContent = el.getAttribute('data-' + sel.value); }
-    try { if (localStorage.getItem('lisSexFmt') === 'full') sel.value = 'full'; } catch (e) {}
+    function show() { el.textContent = el.getAttribute('data-' + sel.value); if (sel.value === 'short') el.textContent = el.textContent.split('/').reverse().join('/'); document.getElementById('sxLbl').textContent = ':- Age/Sex'; }
+    try { var f = localStorage.getItem('lisAgeFmt4'); if (f) sel.value = f; } catch (e) {}
     show();
-    sel.onchange = function () { show(); try { localStorage.setItem('lisSexFmt', sel.value); } catch (e) {} };
+    sel.onchange = function () { show(); try { localStorage.setItem('lisAgeFmt4', sel.value); } catch (e) {} };
   })();
-  var IDS = ['paper', 'ori', 'sz', 'pos', 'cw', 'ch'], E = {};
+  var IDS = ['paper', 'ori', 'sz', 'pos', 'cw', 'ch', 'mg', 'dx', 'dy'], E = {};
   IDS.forEach(function (i) { E[i] = document.getElementById(i); });
   var sheet = document.getElementById('sheet'), slip = document.querySelector('.slip'), box = document.querySelector('.slip .in');
   function place() {
+    if (E.paper.value === 'auto') {   // v404: بدون قياس ورقة ثابت، المتصفح يوسّط الوصل داخل حدود الطابعة
+      document.getElementById('custom').style.display = 'none';
+      box.style.zoom = 1; box.style.width = '100%';
+      sheet.style.width = 'auto'; sheet.style.height = 'auto'; sheet.style.overflow = 'visible';
+      slip.style.position = 'static'; slip.style.margin = '0 auto'; slip.style.maxWidth = '100%';
+      slip.style.width = (130 * (+E.sz.value || 1)) + 'mm';
+      document.getElementById('pg').textContent = '@page { margin: 8mm; }';
+      return;
+    }
+    box.style.width = ''; sheet.style.overflow = ''; slip.style.position = ''; slip.style.margin = ''; slip.style.maxWidth = '';
     var custom = E.paper.value === 'c';
     document.getElementById('custom').style.display = custom ? 'inline' : 'none';
     var d = custom ? [Math.max(55, Math.min(210, +E.cw.value || 100)), Math.max(60, Math.min(297, +E.ch.value || 120))] : E.paper.value.split('x').map(Number);
     var land = E.ori.value === 'l', pw = land ? Math.max(d[0], d[1]) : d[0], ph = land ? Math.min(d[0], d[1]) : d[1];
-    var m = 4;                                   // هامش لا تطبع فيه أغلب الطابعات
+    var m = Math.max(3, Math.min(20, +E.mg.value || 8));                                   // هامش لا تطبع فيه أغلب الطابعات
     box.style.zoom = 1;
     var h0 = box.offsetHeight * 25.4 / 96;       // طول الوصل الطبيعي بالمليمتر
     var width = Math.min(130, pw - 2 * m) * (+E.sz.value || 1);
@@ -117,15 +135,26 @@
     box.style.zoom = z;
     sheet.style.width = pw + 'mm'; sheet.style.height = (ph - .5) + 'mm';
     slip.style.width = sw + 'mm';
-    slip.style.left = (h === 'l' ? m : h === 'r' ? pw - m - sw : (pw - sw) / 2) + 'mm';
-    slip.style.top = (v === 't' ? m : v === 'b' ? ph - m - sh - .5 : (ph - sh) / 2) + 'mm';
+    slip.style.left = (h === 'l' ? m : h === 'r' ? pw - m - sw : (pw - sw) / 2) + (+E.dx.value || 0) + 'mm';
+    slip.style.top = (v === 't' ? m : v === 'b' ? ph - m - sh - .5 : (ph - sh) / 2) + (+E.dy.value || 0) + 'mm';
     document.getElementById('pg').textContent = '@page { size: ' + pw + 'mm ' + ph + 'mm; margin: 0; }';
   }
-  try { var saved = JSON.parse(localStorage.getItem('lisSlip4') || '{}'); IDS.forEach(function (i) { if (saved[i]) E[i].value = saved[i]; }); } catch (e) {}
+  try { var saved = JSON.parse(localStorage.getItem('lisSlip5') || '{}'); IDS.forEach(function (i) { if (saved[i]) E[i].value = saved[i]; }); } catch (e) {}
   place();
+  // v407: A5 والتوسيط بالوسط: عند الطباعة يتوسّط الوصل داخل ورقة الطابعة الفعلية حتى ما ينقص طرفه
+  function safePrint() {
+    var mid = E.pos.value.charAt(1) === 'c' && !(+E.dx.value) && !(+E.dy.value);
+    if (!mid || (E.paper.value !== '148x210' && E.paper.value !== 'auto')) return;
+    document.body.classList.add('v407');
+    var size = E.paper.value === 'auto' ? '' : 'size: A5 ' + (E.ori.value === 'l' ? 'landscape' : 'portrait') + '; ';
+    document.getElementById('pg').textContent = '@page { ' + size + 'margin: 8mm; }';
+    box.style.zoom = E.ori.value === 'l' ? 0.7 : (+E.sz.value || 1);
+  }
+  window.addEventListener('beforeprint', safePrint);
+  window.addEventListener('afterprint', function () { document.body.classList.remove('v407'); place(); });
   IDS.forEach(function (i) { E[i].onchange = function () {
     place();
-    try { var o = {}; IDS.forEach(function (k) { o[k] = E[k].value; }); localStorage.setItem('lisSlip4', JSON.stringify(o)); } catch (e) {}
+    try { var o = {}; IDS.forEach(function (k) { o[k] = E[k].value; }); localStorage.setItem('lisSlip5', JSON.stringify(o)); } catch (e) {}
   }; });
   // إعادة الحساب إذا تغيّر محتوى الوصل أو اكتمل تحميل الـQR
   window.addEventListener('load', place);

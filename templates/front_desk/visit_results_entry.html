@@ -41,7 +41,7 @@
   </span>
   <a class="btn small" target="_blank" href="{{ url_for('labels_center', visit_id=visit['id']) }}"
      title="باركودات إضافية: أنابيب قسم محدد/تحاليل محددة، باركود الطلب بأنماط، وملصق التحاليل الخارجية">🏷 مركز الباركودات</a>
-  <a class="btn small secondary" target="_blank" href="{{ url_for('print_request_label', visit_id=visit['id']) }}"
+  <a id="pcReqPrint" class="btn small secondary" target="_blank" href="{{ url_for('print_request_label', visit_id=visit['id']) }}"
      title="ملصق خاص بورقة طلب المريض — محتواه وقياسه وعدده مستقل عن باركود الأنابيب">🏷 باركود الطلب</a>
   <a class="btn small secondary" target="_blank" href="{{ url_for('print_visit_portal_qr', visit_id=visit['id']) }}"
      title="طباعة QR يمسحه المريض بموبايله لمشاهدة نتائجه (غير باركود القناني)">📱 QR المريض</a>
@@ -622,14 +622,14 @@
         fieldIn(box, 'PT Control').addEventListener('input', function () {
           this.dataset.userEdited = '1';
         });
-        recalcPt();
+        if (!fieldIn(box, 'PT Control').value.trim()) recalcPt();   // v409: المحفوظ يبقى عند الفتح
       }
       if (hasPtt) {
         fieldIn(box, 'PTT').addEventListener('input', recalcPtt);
         fieldIn(box, 'PTT Control').addEventListener('input', function () {
           this.dataset.userEdited = '1';
         });
-        recalcPtt();
+        if (!fieldIn(box, 'PTT Control').value.trim()) recalcPtt();   // v409: المحفوظ يبقى عند الفتح
       }
     });
   });
@@ -3265,6 +3265,15 @@ window.__aiSymResolve = function (values) {
     if (!e) return 'null';
     return e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 3).join('.') : '');
   }
+  /* v406: الأشرطة والأزرار العائمة (fixed/sticky) مو عطل: الحقل يطلع من جواها بالتمرير */
+  function floating(e) {
+    for (var n = e; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (n.id === 'lisBar') return true;
+      var p = getComputedStyle(n).position;
+      if ((p === 'fixed' || p === 'sticky') && (n.offsetHeight < window.innerHeight * 0.4 || n.offsetWidth < window.innerWidth * 0.4)) return true;
+    }
+    return false;
+  }
   function diagnose() {
     var bad = [], seen = {};
     inputs().forEach(function (el) {
@@ -3272,7 +3281,7 @@ window.__aiSymResolve = function (values) {
       var r = el.getBoundingClientRect();
       if (r.width < 5 || r.height < 5 || r.bottom < 0 || r.top > window.innerHeight) return;
       var top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (top && top !== el && !el.contains(top) && !(top.contains && top.contains(el))) {   /* v288e: العنصر الأب (مثل div.main) ليس حاجباً — الحقل فقط مقصوص بحدود الصفحة/التمرير */
+      if (top && !floating(top) && top !== el && !el.contains(top) && !(top.contains && top.contains(el))) {   /* v288e: العنصر الأب (مثل div.main) ليس حاجباً — الحقل فقط مقصوص بحدود الصفحة/التمرير */
         var k = desc(top);
         if (!seen[k]) { seen[k] = 1; bad.push(k + ' ← يحجب ' + el.name); }
       }

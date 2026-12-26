@@ -7617,6 +7617,22 @@ def _v393_sex_age(db, visit, full=False):
     return "/".join(x for x in (word, age) if x)
 
 
+def _v400_age_sex(db, visit):
+    """65 year / male"""
+    full = _v393_sex_age(db, visit, True)
+    r = db.execute("SELECT age, age_unit FROM patients WHERE id=?", (visit["patient_id"],)).fetchone()
+    if not r or r["age"] in (None, ""):
+        return full.lower()
+    unit = AGE_UNIT_FULL_WORD.get(r["age_unit"] or "Years", "Year").lower()
+    sex = full.split("/")[0].lower() if "/" in full else ""
+    return " / ".join(x for x in ("%s %s" % (r["age"], unit), sex) if x)
+
+
+def _v400_coag_one(names):
+    """PT و INR يكتبان PT,INR"""
+    return list(dict.fromkeys("PT,INR" if str(n).strip().upper() in ("PT", "INR", "PT,INR") else n for n in names))
+
+
 def _v396_received(visit):
     """العينة مستلمة من مختبر آخر / مستشفى (الزيارة مسجّلة على جهة محيلة)."""
     return bool(str(visit["center_name"] or "").strip())
@@ -7655,8 +7671,8 @@ def print_result_receipt(visit_id):
                      else (get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")))
     return render_template(
         "front_desk/print_result_receipt.html", visit=visit, bal=_visit_balance(db, visit_id),
-        abbrs=_v388_order(_slip_abbr(t) for t in tests),
-        saved_tests=(lambda s: None if s is None else " ، ".join(_v388_order(x.strip() for x in re.split(r"[،,]", str(s)))))(_json_setting(db, "slip_v_%d" % visit_id).get("tests")),
+        abbrs=_v400_coag_one(_v388_order(_slip_abbr(t) for t in tests)), age_sex=_v400_age_sex(db, visit),
+        saved_tests=(lambda s: None if s is None else " ، ".join(_v400_coag_one(_v388_order(x.strip() for x in re.split(r"[،,]", str(s))))))(_json_setting(db, "slip_v_%d" % visit_id).get("tests")),
         qr=_slip_portal_qr(db, visit_id),
         drawn_at=_v390_drawn_at(db, visit, _v396_received(visit)),
         time_label="تاريخ ووقت استلام العينة:" if _v396_received(visit) else "تاريخ ووقت سحب الدم:",
@@ -11747,6 +11763,58 @@ def build_layout_view(db, style_override=None, cfg=None, theme_override=None):
             "row_gap": cfg.get("row_gap", 8), "line_gap": cfg.get("line_gap", 2)}
 
 
+def _v400_prev_inr(db, visit_id, pt_history, decimals=1):
+    """INR السابق لكل تاريخ PT سابق: المحفوظ بتلك الزيارة إن وجد، وإلا يُحسب من PT السابق بنفس معادلة البرنامج
+    (PT / MNPT) ^ ISI. بدون ISI لا يُحسب شي."""
+    out = []
+    try:
+        me = db.execute("SELECT p.full_name, p.gender, v.created_at FROM visits v JOIN patients p ON p.id=v.patient_id WHERE v.id=?", (visit_id,)).fetchone()
+        for h in pt_history or []:
+            m = re.search(r"(\d{1,4})\D(\d{1,2})\D(\d{1,4})", str(h.get("date") or ""))
+            if not m or not me:
+                continue
+            a, b, c = m.groups()
+            day = "%04d-%02d-%02d" % ((int(a), int(b), int(c)) if len(a) == 4 else (int(c), int(b), int(a)))
+            rows = db.execute(
+                "SELECT lower(tp.name) AS n, r.value_text AS t, r.value_numeric AS x FROM visits v JOIN patients p ON p.id=v.patient_id "
+                "JOIN orders o ON o.visit_id=v.id JOIN order_tests ot ON ot.order_id=o.id JOIN results r ON r.order_test_id=ot.id "
+                "JOIN test_parameters tp ON tp.id=r.test_parameter_id WHERE lower(trim(p.full_name))=lower(trim(?)) AND p.gender=? "
+                "AND substr(v.created_at,1,10)=? AND v.id<>? AND v.created_at<? AND ot.status IN ('Completed','Verified')",
+                (me["full_name"], me["gender"], day, visit_id, me["created_at"])).fetchall()
+            old = {_v93_norm(r["n"]): (r["t"] if r["t"] not in (None, "") else r["x"]) for r in rows}
+            val = old.get("inr", old.get("inr2"))
+            if val in (None, ""):
+                def num(*vals):
+                    for v in vals:
+                        try:
+                            f = float(str(v).replace(",", "."))
+                            if f > 0:
+                                return f
+                        except (TypeError, ValueError):
+                            pass
+                    return None
+                pt = num(h.get("value"))
+                mnpt = num(old.get("mnpt"), old.get("ptmnpt"), get_setting(db, "inr_mnpt", ""), 13)
+                isi = num(old.get("isi"), get_setting(db, "inr_isi", ""))
+                if not pt or not isi:
+                    continue
+                val = "%.*f" % (decimals, (pt / mnpt) ** isi)
+            out.append({"date": h["date"], "value": val, "value2": None})
+    except Exception:
+        app.logger.exception("v400 previous INR")
+    return out
+
+
+def _v400_fill_inr(db, visit_id, rows):
+    def key(r):
+        return re.sub(r"[^a-z]", "", str(r.get("param_name") or r.get("name") or "").lower())
+    pt = next((r for r in rows if key(r) == "pt" and r.get("history")), None)
+    for r in rows:
+        if pt and key(r) == "inr" and not r.get("history"):
+            cur = str(r.get("result") or "")
+            r["history"] = _v400_prev_inr(db, visit_id, pt["history"], len(cur.split(".")[1]) if "." in cur else 1)
+
+
 def _history_with_unit2(hist_list, factor):
     out = []
     for h in hist_list or []:
@@ -12492,6 +12560,9 @@ def _print_combined_panel_core(visit_id):
         all_rows[i] = r
     for _g in panel_groups:
         _g["rows"] = _v263_coag_sort(_g["rows"])
+    _v400_fill_inr(db, visit_id, all_rows)
+    for _g in panel_groups:
+        _v400_fill_inr(db, visit_id, _g["rows"])
     _filled = [r for r in all_rows if r.get("result") not in (None, "")]
     _only_coag = bool(_filled) and all(_v263_coag_rank(_nm388(r)) < 9 for r in _filled)
     # v392: لو كل أقسام الورقة تخثر (مثلاً ومعها Factor أو Mixing) يبقى العنوان Coagulation Tests
@@ -14224,6 +14295,8 @@ def _print_report_impl_v79(order_test_id):
     row_ctx = {"notes": get_row_notes(db, ot["visit_id"]), "extra_values": get_extra_col_values(db)}
     hist_all = (get_previous_history(db, ot["visit_id"], ot["test_definition_id"], prev_count_eff, layout_cfg["prev_order"])
                 if result_show_prev else {})
+    if hist_all and hist_all.get("PT") and not hist_all.get("INR"):   # v400
+        hist_all = dict(hist_all, INR=_v400_prev_inr(db, ot["visit_id"], hist_all["PT"]))
 
     cbc_groups = None
     if ot["test_code"] == "CBC":
@@ -29015,6 +29088,7 @@ _V382_CSS = ("<style id=\"v382name\">.patient-info-v2 .info-col:first-child{flex
              ".patient-info-v2 .info-col:last-child{flex:1 1 0!important;min-width:0}"
              ".patient-info-v2 .info-row{grid-template-columns:108px 12px auto!important}"
              ".patient-info-v2 .info-val{white-space:nowrap!important}"
+             ".prev-label{text-transform:none!important}"
              ".patient-info-v2 .info-col:last-child{flex:0 0 auto!important}</style>"
              "<script>(function(){function f(){document.querySelectorAll('.patient-info-v2').forEach(function(b){"
              "var v=b.querySelectorAll('.info-col:first-child .info-row:nth-child(-n+2) .info-val'),s=14.5;"
@@ -29109,6 +29183,8 @@ _V390_CSS = """<style id="lis-v390">
 
 
 def _v382_css(html):
+    if isinstance(html, str):
+        html = html.replace("PREVIOUS RESULT", "Previous Result")   # v403
     if not isinstance(html, str) or "patient-info-v2" not in html or 'id="v382name"' in html:
         return html
     # الوحدات النصية تتوحد من السيرفر أيضاً (البوابة تحذف السكربتات). رموز مثل mg/dL وfL تبقى كما هي.
@@ -29262,8 +29338,10 @@ cloud_sync.build_payload = _v376_build_payload
 
 # ---------------- v391: زر «إعادة رفع النتيجة بالبوابة» بصفحة إدخال النتائج وبطاقة المريض ----------------
 _V391_BTN = """<button type="button" id="lis-v391-up" class="no-print">⬆️ إعادة رفع النتيجة بالبوابة</button>
-<style>#lis-v391-up{position:fixed;right:16px;bottom:16px;z-index:9997;background:#15803D;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:700 14px Tahoma,Arial,sans-serif;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#lis-v391-up:disabled{opacity:.6;cursor:wait}@media print{#lis-v391-up{display:none!important}}</style>
-<script>(function(){var b=document.getElementById('lis-v391-up');b.onclick=function(){
+<style>#visitResultsForm{padding-bottom:90px}#lis-v391-up::after{content:" · v410";font-size:10px;opacity:.8}#lis-v391-up{position:fixed;right:16px;bottom:16px;z-index:9997;background:#15803D;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:700 14px Tahoma,Arial,sans-serif;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#lis-v391-up:disabled{opacity:.6;cursor:wait}@media print{#lis-v391-up{display:none!important}}</style>
+<script>(function(){var b=document.getElementById('lis-v391-up');
+var rq=document.getElementById('pcReqPrint');var sv=document.querySelector('.col .bottom');if(rq){rq.after(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 10px;margin:0 4px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(document.getElementById('lisDeptBar')){document.getElementById('lisDeptBar').appendChild(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 12px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(sv){sv.before(b);b.style.cssText='position:static;margin-top:auto;align-self:flex-start;flex:0 0 auto';sv.style.marginTop='0'}
+b.onclick=function(){
 var t=b.textContent;b.disabled=true;b.textContent='⏳ جاري الرفع...';
 fetch('/api/visits/__VID__/portal-sync',{method:'POST',headers:{'X-Requested-With':'fetch'}})
 .then(function(r){return r.json()}).then(function(j){alert((j.ok?'✅ ':'⚠️ تعذّر الرفع: ')+(j.message||''))})
@@ -29466,6 +29544,37 @@ def _v393_wrap_pack():
 
 
 _v393_wrap_pack()
+
+
+# ---------------- v404: div#lisBar لا يحجب أي حقل كتابة بأي صفحة ----------------
+_V404_JS = r"""<script id="lis-v404">(function(){
+var F='input:not([type=hidden]),textarea,select,[contenteditable="true"]';
+var KEEP='button,a,input,select,textarea,label,summary,[onclick],[role=button],[contenteditable="true"]';
+document.addEventListener('mousedown',function(e){
+  var t=e.target; if(!t.closest||!t.closest('#lisBar')||t.closest(KEEP)||getComputedStyle(t).cursor==='pointer')return;
+  var u=document.elementsFromPoint(e.clientX,e.clientY);
+  for(var i=0;i<u.length;i++){var f=u[i];if(!f.closest('#lisBar')&&f.matches(F)&&!f.disabled){e.preventDefault();f.focus();return;}}
+},true);
+document.addEventListener('focusin',function(e){
+  var f=e.target; if(!f.matches||!f.matches(F)||f.closest('#lisBar'))return;
+  var r=f.getBoundingClientRect(),top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+  if(top&&top!==f){for(var n=top;n&&n!==document.body;n=n.parentElement){var p=getComputedStyle(n).position;
+    if((p==='fixed'||p==='sticky')&&!n.contains(f)){f.scrollIntoView({block:'center'});break;}}}
+});
+})();</script>"""
+
+
+@app.after_request
+def _v404_unblock(resp):
+    try:
+        if resp.status_code == 200 and resp.mimetype == "text/html" and not resp.direct_passthrough:
+            h = resp.get_data(as_text=True)
+            i = h.rfind("</body>")
+            if i >= 0 and 'id="lis-v404"' not in h:
+                resp.set_data(h[:i] + _V404_JS + h[i:])
+    except Exception:
+        app.logger.exception("v404 unblock")
+    return resp
 
 
 if __name__ == "__main__":

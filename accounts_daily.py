@@ -41,9 +41,46 @@ def db_open():
 NICE = {"RETIC": "Retic", "BFRETIC": "BF, Retic", "FLUIDEXAM": "Fluid", "BMBIOPSY": "BM Biopsy", "LIPID": "Lipid",
         "VITD3": "Vit D", "HBSAG": "HBsAg", "WBCDIFF": "WBC diff", "HBPREP": "HbH prep", "SICKLE": "Sickling", "A1C": "HbA1c"}
 
+CASED = {"IRON": "Iron", "IRONP": "Iron profile", "TBIL": "T.Bil", "BLOODUREA": "Blood urea", "LIPIDPROFIL": "Lipid profile", "LIPIDPROFILE": "Lipid profile", "COAG": "Coag", "BLANK": "Blank"}
+
+def pretty(n):
+    """CREATININE -> Creatinine (المختصرات القصيرة مثل CBC و ALT تبقى كما هي)."""
+    n = str(n or "").strip()
+    if n.upper() in CASED and n.isupper():
+        return CASED[n.upper()]
+    return n.capitalize() if len(n) >= 6 and n.isalpha() and n.isupper() else n
+
+_PTINR = re.compile(r"\bPT\s*[,،+]\s*INR\b", re.I)
+
+def split_tests(text):
+    """تقسيم نص التحاليل مع إبقاء PT,INR تحليلاً واحداً."""
+    out = [x.strip().replace("\x01", ",") for x in re.split("[,،]", _PTINR.sub("PT\x01INR", text or "")) if x.strip()]
+    return ["PT,INR" if x.upper() in ("PT", "INR", "PT,INR") else x for x in dict.fromkeys(out)]
+
+def one_coag(items):
+    """[(الاسم، المبلغ)] : PT و INR سطر واحد باسم PT,INR (INR ناتج حسابي من PT)."""
+    out, at = [], None
+    for n, x in items:
+        if str(n).upper() in ("PT", "INR", "PT,INR"):
+            if at is None:
+                at = len(out)
+                out.append(("PT,INR", x))
+            else:
+                out[at] = ("PT,INR", out[at][1] + x)
+        else:
+            out.append((n, x))
+    return out
+
+def fluid_name(db, ot_id, name):
+    """Fluid -> Fluid (CSF) حسب خانة Specimen بنتيجة التحليل."""
+    r = db.execute("""SELECT r.value_text FROM results r JOIN test_parameters tp ON tp.id=r.test_parameter_id
+        WHERE r.order_test_id=? AND lower(tp.name) LIKE 'specimen%' AND COALESCE(r.value_text,'')<>''""", (ot_id,)).fetchone()
+    kind = (r[0] if r else "").strip()
+    return f"{name} ({kind})" if kind else name
+
 def short_names(db):
     """{الاسم الكامل: المختصر} — المختصر اليدوي (short_name) أولاً ثم رمز التحليل."""
-    return {r["name"]: re.sub(r"^(PT|INR)2$", r"\1", (r["short_name"] or "").strip() or NICE.get((r["code"] or "").upper(), r["code"] or r["name"]))
+    return {r["name"]: pretty(re.sub(r"^(PT|INR)2$", r"\1", (r["short_name"] or "").strip() or NICE.get((r["code"] or "").upper(), r["code"] or r["name"])))
             for r in db.execute("SELECT name, code, short_name FROM test_definitions")}
 
 _TITLE = re.compile(r"^\s*(الدكتورة|الدكتور|دكتورة|دكتور|د\s*[.\-]?|dr\.?)\s*", re.I)
@@ -112,7 +149,7 @@ def load(db, p):
             LEFT JOIN doctors dr ON dr.id=v.doctor_id LEFT JOIN referral_centers rc ON rc.id=v.referral_center_id
             WHERE substr(v.created_at,1,10) BETWEEN ? AND ? ORDER BY v.created_at""", span(p)).fetchall():
         v = dict(v)
-        tests = db.execute("""SELECT td.name, ot.forwarded_lab_name AS lab, ot.forwarded_cost AS cost, ot.hidden_from_log AS hid, COALESCE(%s,0) AS pr
+        tests = db.execute("""SELECT ot.id AS ot_id, td.code, td.name, ot.forwarded_lab_name AS lab, ot.forwarded_cost AS cost, ot.hidden_from_log AS hid, COALESCE(%s,0) AS pr
             FROM order_tests ot JOIN orders o ON o.id=ot.order_id JOIN test_definitions td ON td.id=ot.test_definition_id
             WHERE o.visit_id=?""" % pc, (v["id"],)).fetchall()
         tests = list(tests)
@@ -121,16 +158,22 @@ def load(db, p):
         if _inr and _pt:   # v388: INR دائماً بعد PT
             tests = [t for t in tests if t not in _inr]
             tests[tests.index(_pt[0]) + 1:tests.index(_pt[0]) + 1] = _inr
-        v["tl"] = [(sn.get(t["name"], t["name"]), float(t["pr"] or 0)) for t in tests if not t["hid"]]
-        v["tests"] = ", ".join(sn.get(t["name"], t["name"]) for t in tests if not t["hid"])
-        v["sent"] = [(short_lab(t["lab"]), sn.get(t["name"], t["name"]), t["cost"] or 0) for t in tests if t["lab"]]
+        def shown_name(t):
+            n = sn.get(t["name"], t["name"])
+            if (t["code"] or "").upper() == "FLUIDEXAM" or n.lower() in ("fluid", "fluid examination"):
+                return fluid_name(db, t["ot_id"], n)
+            return n
+        named = [(shown_name(t), t) for t in tests]
+        v["tl"] = one_coag([(n, float(t["pr"] or 0)) for n, t in named if not t["hid"]])
+        v["tests"] = ", ".join(n for n, _ in v["tl"])
+        v["sent"] = [(short_lab(t["lab"]), n, t["cost"] or 0) for n, t in named if t["lab"]]
         v["fees"] = [(sd(a), sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
         # visits.expenses تشمل كلفة المرسَل، فنطرحها حتى لا تنحسب مرتين
         v["exp"] = max((v["expenses"] or 0) - sum(s[2] for s in v["sent"]), 0)
         v["ref_s"] = ov.get(f'{v["id"]}|ref') or short_ref(v["center"], v["doc"])
         v["ex_s"] = ov.get(f'{v["id"]}|examt') or "، ".join(dict.fromkeys(f[0] for f in v["fees"])) or (sd(v.get("examining_doctor")) if v.get("examining_doctor") else "")
         v["ref"] = short_lab(v["center"]) if v["center"] else dr_name(short_lab(v["doc"]))
-        v["n"] = sum(1 for t in tests if not t["hid"])
+        v["n"] = len(v["tl"])
         v["age_t"] = age_short(v["age"], v["age_unit"])
         v["sex"] = (v["gender"] or "")[:1].upper()
         k = f'{v["id"]}|'
@@ -139,10 +182,15 @@ def load(db, p):
         v["notes"], v["paid"], v["exp"] = o("notes", v["notes"]), float(o("paid", v["paid"])), float(o("exp", v["exp"]))
         if k + "tests" in ov:
             v["tests"] = ov[k + "tests"]
-            v["tl"] = [(x.strip(), 1.0) for x in re.split("[,،]", v["tests"]) if x.strip()]
+            v["tl"] = [(x, 1.0) for x in split_tests(v["tests"])]
+            v["tests"] = ", ".join(x for x, _ in v["tl"])
             v["n"] = len(v["tl"])
         v["sent"] = [(l, n, float(o(f"sent|{l}|{n}", c))) for l, n, c in v["sent"]]
         v["fees"] = [(a, n, float(o(f"fee|{a}|{n}", x))) for a, n, x in v["fees"]]
+        by_lab = {}
+        for l, n, c in v["sent"]:
+            by_lab.setdefault(l, []).append((n, c))
+        v["sent"] = [(l, n, c) for l, items in by_lab.items() for n, c in one_coag(items)]
         v["sent_t"] = ov.get(k + "sentt") or "، ".join(f"{n} ({c:,.0f})" for _, n, c in v["sent"])
         elig = {r["id"] for r in d.get_examining_tests(db)}
         v["nofee"] = db.execute("""SELECT COUNT(*) FROM order_tests ot JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=? AND COALESCE(ot.fee_waived,0)=0
@@ -227,7 +275,7 @@ CSS = """<title>حسابات {{p.replace("_"," - ")}}</title><meta charset="utf-
 h2,h3{margin:4px 0;color:#205072} table{width:100%;border-collapse:collapse;margin:4px 0 12px}
 th{white-space:nowrap} th,td{border:1px solid #cbd5e1;padding:4px 5px;text-align:center} td.w,.e[data-k$="|paid"]{white-space:nowrap} [contenteditable=true]{background:#fef9c3;outline:1px dashed #ca8a04}
 th{background:#dbeafe;white-space:nowrap} thead{display:table-header-group} tfoot{display:table-row-group} tfoot td, tr.tot td{background:#e2e8f0;font-weight:bold} tr{break-inside:avoid} h3{break-after:avoid}
-.sum{width:45%;break-inside:avoid} .net td{background:#dcfce7;font-weight:bold} .flow td.off{background:#f1f5f9;color:#64748b} .flow .sm{border-top:1px solid #94a3b8;margin-top:3px;padding-top:2px} .flow td.final{background:#dcfce7} .flow{font-size:10.5px} .flow.wrap th,.flow.wrap td{white-space:normal} .tt{width:75%;margin-right:0} .flow th,.flow td{padding:1px 3px;white-space:nowrap;line-height:1.25} .flow{margin-top:6px}
+.sum{width:auto;min-width:260px;margin-inline:auto;break-inside:avoid} .net td{background:#dcfce7;font-weight:bold} .flow td.off{background:#f1f5f9;color:#64748b} .flow .sm{border-top:1px solid #94a3b8;margin-top:3px;padding-top:2px} .flow td.final{background:#dcfce7} .flow{font-size:10.5px} .flow.wrap th,.flow.wrap td{white-space:normal} .msum{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;justify-content:space-between} .side{display:contents} .msum h3{font-size:13px;margin:0 0 3px;text-align:center} .msum table{width:auto;margin:0 auto} .msum .flow th{height:30px;padding:2px 6px} .msum .flow td{height:18px;padding:1px 6px} .side .sm{max-width:260px} .flow th,.flow td{padding:1px 3px;white-space:nowrap;line-height:1.25} .flow{margin-top:6px}
 .bar{margin-bottom:16px} header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px} header small{color:#64748b;font-size:13px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0} .tiles div{background:#fff;border:1px solid #e2e8f0;border-top:3px solid #205072;border-radius:10px;padding:10px;color:#64748b} .tiles b{display:block;font-size:21px;color:#0f172a}
 nav{display:flex;flex-wrap:wrap;border-bottom:2px solid #e2e8f0} nav a{padding:9px 16px;cursor:pointer;color:#64748b;font-size:13px} nav a.on{color:#205072;font-weight:bold;border-bottom:3px solid #205072}
@@ -263,7 +311,7 @@ function mv(d){if(!qm.value)return;var a=qm.value.split('-'),x=new Date(Date.UTC
 function nz(t){return t.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ /g,'').toLowerCase()}
 function flt(){var q=nz(qq.value);document.querySelectorAll('.qs a').forEach(a=>a.hidden=!nz(a.dataset.n).includes(q))}</script>
 <div class="cap">مجاميع المختبر كله — {{'يوم' if p|length==10 else 'شهر' if p|length==7 else 'الفترة'}} {{shown.replace('_',' إلى ')}}</div><div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% if mtiles %}<div class="cap">مجاميع المختبر كله — شهر {{p[:7]}} (تراكمي)</div><div class="tiles">{% for n,val in mtiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% endif %}
-{% if alerts %}<details class="al"><summary>⚠ {{alerts|length}} ملاحظة تحتاج مراجعة قبل الطباعة</summary>{% for x in alerts %}<div>{{x}}</div>{% endfor %}</details>{% endif %}
+{% if alerts %}<details class="al"><summary>⚠ {{alerts|length}} ملاحظة تحتاج مراجعة قبل الطباعة</summary>{% for i,x in alerts %}<div{% if ui and i %} onclick="vd({{i}})" style="cursor:pointer;color:#205072;text-decoration:underline" title="اضغط للتعديل"{% endif %}>{{x}}</div>{% endfor %}</details>{% endif %}
 <nav>{% for k,n in [('view','الحسابات'),('name','كشف باسم'),('exp','الصرفيات'),('leave','أجور الإجازة'),('pay','التسديد'),('off','أيام العطل'),('set','الإعدادات')] %}<a data-t="{{k}}" onclick="tab('{{k}}')">{{n}}</a>{% endfor %}</nav>
 <section id="view"><div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}">{{n}}</a>{% endfor %}</div><form><label>يوم<input type="date" name="p" value="{{p if p|length==10 else today}}"></label><button>عرض</button></form>
 <form><label>شهر<input type="month" name="p" value="{{p[:7]}}"></label><button>عرض</button></form>
@@ -309,23 +357,58 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 {% if gs %}<table style="width:70%;margin:8px auto"><thead><tr><th colspan="3">صرفيات المختبر لهذا اليوم (غير خاصة بمريض)</th></tr><tr><th>النوع</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>{% for g in gs %}<tr><td>{{g.kind}}</td><td class="e" data-k="x|{{g.id}}|note">{{g.note}}</td><td class="e" data-k="x|{{g.id}}|amount">{{money(g.amount)}}</td></tr>{% endfor %}</tbody></table>{% endif %}
 <table class="sum"><tr><td>الوارد</td><td>{{money(t.paid)}}</td></tr><tr><td>الصرفيات</td><td>{{money(t.vexp+t.gexp)}}</td></tr><tr><td>المختبرات المرسل لها</td><td>{{money(t.sent)}}</td></tr>{% if t.ex %}<tr><td>أجور الطبيب الفاحص</td><td>{{money(t.ex.values()|sum)}}</td></tr>{% endif %}<tr class="net"><td>الصافي</td><td>{{money(t.net)}}</td></tr></table>
 {% else %}<p>لا توجد بيانات.</p>{% endfor %}{% endif %}
-{% if p|length!=10 %}<h3>ملخص نهاية الشهر</h3>
+{% if p|length!=10 %}<style>/* v402: ورقة واحدة عمودية */
+@page{size:A4 portrait;margin:6mm}
+.msum table[data-t=days] thead th:nth-child(5),.msum table[data-t=days] tbody td:nth-child(5),.msum table[data-t=days] tfoot td:nth-child(4){display:none}
+.msum{display:grid!important;gap:8px;align-items:start;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.msum.l2{grid-template-columns:minmax(0,1fr)}.msum:not(.l2)>div:first-child{grid-row:span 2}.msum.l3{grid-template-columns:repeat(2,minmax(0,1fr))}.msum.l3>div:first-child{grid-row:auto;grid-column:1/-1}
+.msum>div,.msum .side{width:auto!important;min-width:0}.msum table{width:100%!important;table-layout:auto}
+.msum th,.msum td{padding:2px 4px!important;font-size:11px!important}
+@media print{ #lay{display:none}}</style>
+<label id="lay">ترتيب الورقة: <select><option value="">عمودين: اليومي | المختبرات والتحاليل</option><option value="l2">كل الجداول واحد جوه الثاني</option><option value="l3">اليومي فوگ، وجوه المختبرات بصف التحاليل</option></select></label>
+<h3>ملخص نهاية الشهر</h3>
 <div>أيام العمل: {{days|selectattr(1)|list|length}} — المرضى: {{count}} — الفحوصات: {{month.n}}</div>
-<table class="flow"><thead><tr><th>التاريخ</th><th>اليوم</th><th>المجموع الكلي</th><th>الصرفيات</th><th>المختبرات المرسل لها</th><th>المختبرات المرسلة لنا</th><th>أجور الطبيب الفاحص</th><th>الصافي</th></tr></thead><tbody>
-{% for day,vs,gs,t in days %}<tr><td class="w" dir="ltr">{{day}}</td><td>{{wd(day)}}</td>{% if vs or gs %}<td>{{money(t.paid)}}</td><td>{{money(t.vexp+t.gexp)}}</td><td>{% for n,a in t.labs.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td>{% for n,a in t.cen.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td>{% for n,a in t.ex.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td><b>{{money(t.net)}}</b></td>{% else %}<td colspan="6" class="off">المختبر في عطلة</td>{% endif %}</tr>
-{% else %}<tr><td colspan="8">لا توجد بيانات.</td></tr>{% endfor %}</tbody>
+{% if ui %}<div style="color:#1d4ed8;margin:4px 0">لتعديل الملف: اضغط «تعديل» فوق، غيّر أي خانة، ثم «حفظ التعديلات». مسح الخانة يرجّع القيمة الأصلية.</div>{% endif %}
+<div class="msum"><div><h3>الحساب اليومي</h3><table class="flow" data-t="days"><thead><tr><th>التاريخ</th><th>اليوم</th><th>المجموع الكلي</th><th>الصرفيات</th><th>المختبرات المرسل لها</th><th>أجور الطبيب الفاحص</th><th>الصافي</th></tr></thead><tbody>
+{% for day,vs,gs,t in days %}<tr><td class="w" dir="ltr">{{day}}</td><td>{{wd(day)}}</td>{% if vs or gs %}<td>{{money(t.paid)}}</td><td>{{money(t.vexp+t.gexp)}}</td><td>{% for n,a in t.labs.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td>{% for n,a in t.ex.items() %}{{n}}: {{money(a)}}{% if not loop.last %} | {% endif %}{% else %}—{% endfor %}</td><td><b>{{money(t.net)}}</b></td>{% else %}<td colspan="5" class="off">المختبر في عطلة</td>{% endif %}</tr>
+{% else %}<tr><td colspan="7">لا توجد بيانات.</td></tr>{% endfor %}</tbody>
 <tfoot><tr><td colspan="2">المجموع الكلي</td><td>{{money(month.paid)}}</td><td>{{money(month.vexp+month.gexp)}}</td>
 <td>{% for n,a in labs.items() %}<div>{{n}}: {{money(a)}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.sent)}}</div></td>
-<td>{% for n,a in cen.items() %}<div>{{n}}: {{money(a)}}</div>{% endfor %}<div class="sm">المجموع: {{money(cen.values()|sum)}}</div></td>
 <td>{% for n,a in examiners.items() %}<div>{{n}}: {{money(a[0]+a[1])}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.fees+leave)}}</div></td>
-<td class="final">{{money(month.net-leave)}}</td></tr></tfoot></table>
-<script>(function(){function f(){document.querySelectorAll('table.paged').forEach(function(t){var s=11,w=t.parentElement.clientWidth;t.style.fontSize='';while(t.offsetWidth>w+1&&s>7){s-=.5;t.querySelectorAll('th,td').forEach(function(c){c.style.fontSize=s+'px'})}})}f();addEventListener('beforeprint',f)})()</script>
-<script>(function(){var t=document.querySelector('.flow');if(!t)return;var s=10.5,w=t.parentElement.clientWidth;while(t.offsetWidth>w+1&&s>7.5){s-=.5;t.style.fontSize=s+'px'}if(t.offsetWidth>w+1)t.classList.add('wrap')})()</script>
+<td class="final">{{money(month.net-leave)}}</td></tr></tfoot></table></div>
+<div class="side">{% if senders %}<div><h3>المختبرات المرسِلة لنا</h3><table class="flow" data-t="senders"><thead><tr><th>ت</th><th>المختبر / الجهة</th><th>عدد المرضى</th><th>الحساب النهائي</th></tr></thead><tbody>
+{% for n,k,a in senders %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="2">المجموع</td><td>{{senders|sum(attribute=1)}}</td><td class="final">{{money(senders|sum(attribute=2))}}</td></tr></tfoot></table></div>{% endif %}
 <div style="break-inside:avoid"><h3>عدد التحاليل ومبالغها لهذا الشهر</h3>
-<table class="flow tt"><thead><tr><th style="width:36px">ت</th><th>اسم التحليل</th><th style="width:70px">العدد</th><th style="width:110px">المبلغ الكلي</th></tr></thead><tbody>
+<table class="flow tt" data-t="tests"><thead><tr><th>ت</th><th>اسم التحليل</th><th>العدد</th><th>المبلغ الكلي</th></tr></thead><tbody>
 {% for n,k,a in trows %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% else %}<tr><td colspan="4">لا توجد تحاليل.</td></tr>{% endfor %}</tbody>
 <tfoot><tr><td colspan="2">المجموع</td><td>{{trows|sum(attribute=1)}}</td><td class="final">{{money(trows|sum(attribute=2))}}</td></tr></tfoot></table>
-<div class="sm" style="font-size:9px;color:#64748b">مبلغ كل تحليل = حصته من وارد زيارته (بنسبة سعره)، لذلك مجموع هذا الجدول يطابق المجموع الكلي للوارد.</div></div>{% endif %}
+<div class="sm" style="font-size:9px;color:#64748b">مبلغ كل تحليل = حصته من وارد زيارته (بنسبة سعره)، لذلك مجموع هذا الجدول يطابق المجموع الكلي للوارد.</div></div></div></div>
+<script>(function(){
+const OV={{mc|tojson}},MK={{mkey|tojson}};
+const num=t=>{const s=t.replace(/,/g,'').trim();return /^-?\\d+(\\.\\d+)?$/.test(s)?+s:null};
+const put=(c,v)=>{(c.querySelector('b')||c).textContent=v};
+const fmt=x=>Math.round(x).toLocaleString('en-US');
+document.querySelectorAll('.msum table[data-t]').forEach(tb=>{
+ const t=tb.dataset.t,kc=t==='days'?0:1,delta={};
+ const tag=(c,row,i)=>{const k='mc|'+MK+'|'+t+'|'+row+'|'+i;c.dataset.k=k;c.classList.add('e');return OV[k]};
+ [...tb.tBodies[0].rows].forEach(r=>{if(r.cells.length<3||r.querySelector('[colspan]'))return;
+  const row=r.cells[kc].textContent.trim();
+  [...r.cells].forEach((c,i)=>{if(i<=kc)return;const v=tag(c,row,i);if(v===undefined)return;
+   const a=num(c.textContent),b=num(v);put(c,b===null?v:fmt(b));if(a===null||b===null)return;delta[i]=(delta[i]||0)+b-a;
+   if(t==='days'&&(i===2||i===3)){const net=r.cells[6],d=(i===2?1:-1)*(b-a);put(net,fmt((num(net.textContent)||0)+d));delta[6]=(delta[6]||0)+d}})});
+ let col=0;[...tb.tFoot.rows[0].cells].forEach(c=>{const i=col;col+=c.colSpan;if(c.querySelector('div')||c.colSpan>1)return;
+  const a=num(c.textContent);if(delta[i]&&a!==null)put(c,fmt(a+delta[i]));
+  const v=tag(c,'__total',i);if(v!==undefined)put(c,v)});
+});
+})()</script>
+{% if month.sent %}<div>المرسل لها: {% for n,a in labs.items() %}{{n}}: {{money(a)}} — {% endfor %}المجموع {{money(month.sent)}}</div>{% endif %}
+<script>(function(){const g=document.querySelector('.msum'),s=document.querySelector('#lay select'),w=g.parentElement,b=document.body;
+try{s.value=localStorage.getItem('lisMonthLay')||''}catch(e){}
+const set=()=>{g.className='msum '+s.value;try{localStorage.setItem('lisMonthLay',s.value)}catch(e){}};s.onchange=set;set();
+const fit=()=>{b.style.zoom=1;w.style.width='748px';let z=1;for(let i=0;i<4;i++){z=Math.min(1,1060/w.offsetHeight);w.style.width=748/z+'px'}z=Math.min(z,1060/w.offsetHeight);b.style.zoom=z};
+addEventListener('beforeprint',fit);addEventListener('afterprint',()=>{b.style.zoom=1;w.style.width=''});
+{% if not ui %}addEventListener('load',fit);{% endif %}})()</script>{% endif %}
 {% endif %}</div>
 <script>
 const HIDE={{hide|tojson}},PEND={};
@@ -358,9 +441,11 @@ async function share(){if(editing)return alert('احفظ التعديلات أو
  alert('تنزّل الملف. افتح الواتساب وأرفقه بالمحادثة.');window.open('https://web.whatsapp.com')}
 {% else %}
 // تقسيم الجداول على الأوراق مع مجموع لكل ورقة
-const H={{H}};let used=0;
-for(const el of [...document.querySelector('.sheet').children]){
- if(el.tagName==='SCRIPT'||el.classList.contains('flow'))continue;
+const H={{H}},W={{W}},SH=document.querySelector('.sheet');
+function fit(min){for(let z=1;z>=min-.001;z-=.02){SH.style.width=(W/z)+'px';if(SH.scrollHeight*z<=H-6){SH.style.zoom=z;return true}}SH.style.width='';return false}
+if(!fit({{'0.45' if (not kind and p|length!=10) else '0.6'}})){let used=0;
+for(const el of [...SH.children]){
+ if(el.tagName==='SCRIPT'||el.classList.contains('msum'))continue;
  const h=el.offsetHeight+10;
  if(!el.classList.contains('paged')){if(used+h>H){const v=el.previousElementSibling,k=v&&v.tagName==='H3'?v:el;k.classList.add('brk');used=k===el?0:k.offsetHeight+10}used+=h;continue}
  const head=el.tHead,foot=el.tFoot.rows[0],rows=[...el.tBodies[0].rows],hs=rows.map(r=>r.offsetHeight);
@@ -377,7 +462,7 @@ for(const el of [...document.querySelector('.sheet').children]){
   body.append(sub);if(i===pages.length-1&&pages.length>1){const g=foot.cloneNode(true);g.className='tot';body.append(g)}
   el.before(t)});
  el.remove();used=u;
-}
+}}
 {% endif %}
 </script>{% if ui %}<script>(function(){
 var f=[...document.querySelectorAll('#view>form')];if(f.length){var s=document.createElement('select');f.forEach((x,i)=>{var l=[...x.querySelectorAll('label')].map(e=>e.firstChild.textContent.trim());s.add(new Option(l[0]==='من'?'من – إلى':l[0]==='من شهر'?'عدة أشهر':l[0],i))});
@@ -526,6 +611,14 @@ def build(p, kind="", name="", ui=False):
                 labs[l] = labs.get(l, 0) + cost
             for doc, _, fee in v["fees"]:
                 ex.setdefault(doc, [0, 0])[0] += fee
+        senders = {}
+        for v in visits:
+            if v["center"]:
+                s = senders.setdefault(norm(v["center"]), {"names": [], "n": 0, "sum": 0})
+                s["names"].append(short_lab(v["center"]))
+                s["n"] += 1
+                s["sum"] += v["paid"]
+        c["senders"] = sorted(((max(set(s["names"]), key=s["names"].count), s["n"], s["sum"]) for s in senders.values()), key=lambda r: (-r[2], -r[1]))
         c.update(trows=[r for r in test_table(visits)[0] if not request.values.get('test','').strip() or request.values['test'].strip().lower() in r[0].lower()], tfilter=request.values.get('test','').strip(), days=days, month=totals(visits, general), labs=labs, cen=cen, examiners=ex, count=len(visits),
                  leave=sum(leaves.values()), names=every,
                  title=("الحسابات اليومية " if len(p) == 10 else "الحسابات الشهرية " if len(p) == 7 else "حسابات الفترة ") + p.replace("_", " إلى "))
@@ -538,13 +631,13 @@ def build(p, kind="", name="", ui=False):
     alerts, spell = [], {}
     for v in visits:
         who = f'{v["day"]} — {v["full_name"]}: '
-        if not v["paid"]: alerts.append(who + "المبلغ صفر")
-        if any(not x[2] for x in v["sent"]): alerts.append(who + "تحليل مرسل بلا سعر")
-        if v["nofee"]: alerts.append(who + "تحليل فحص بلا طبيب فاحص أو بلا أجر")
+        if not v["paid"]: alerts.append((v["id"], who + "المبلغ صفر"))
+        if any(not x[2] for x in v["sent"]): alerts.append((v["id"], who + "تحليل مرسل بلا سعر"))
+        if v["nofee"]: alerts.append((v["id"], who + "تحليل فحص بلا طبيب فاحص أو بلا أجر"))
         if v["ref"]:
             key = re.sub("[أإآ]", "ا", v["ref"]).replace("ة", "ه").replace("ى", "ي").replace(" ", "")
             spell.setdefault(key, set()).add(v["ref"])
-    alerts += ["اسم مكتوب بأكثر من شكل: " + " / ".join(sorted(x)) for x in spell.values() if len(x) > 1]
+    alerts += [(0, "اسم مكتوب بأكثر من شكل: " + " / ".join(sorted(x))) for x in spell.values() if len(x) > 1]
     due, pays, stamp = {}, [], ""
     if len(p) == 7:
         for v in visits:
@@ -586,6 +679,8 @@ def build(p, kind="", name="", ui=False):
     eov = dict(db.execute("SELECT k, val FROM acc_edit").fetchall())
     c["hide"] = [k[5:] for k, v in eov.items() if k.startswith("hide|") and v]
     c["tkey"] = f"title|{p}|{kind}|{name}"
+    c["mkey"] = lo[:7] if lo[:7] == hi[:7] else p
+    c["mc"] = {k: v for k, v in eov.items() if k.startswith(f"mc|{c['mkey']}|")}
     import lis_acc_plus
     xm = p[:7]
     c.update(xm=xm, xlist=[dict(x) for x in db.execute("SELECT * FROM acc_expense WHERE substr(day,1,7)=? ORDER BY day DESC, id DESC", (xm,))],
@@ -700,9 +795,96 @@ def args():
     kind = request.values.get("kind", "")
     return p, kind if kind in KINDS else "", request.values.get("name", "")
 
+# ---------------- v403: مقارنة الشهر بالسابق + فتح التفاصيل بالضغط ----------------
+def month_stats(db, ym):
+    visits, general = load(db, ym)
+    t = totals(visits, general)
+    leave = sum(r["amount"] for r in db.execute("SELECT amount FROM acc_leave WHERE month=?", (ym,)))
+    s = dict(money={"الوارد": t["paid"], "الصرفيات": t["vexp"] + t["gexp"], "المختبرات المرسل لها": t["sent"],
+                    "أجور الفاحصين": t["fees"] + leave, "الصافي (الربح)": t["net"] - leave,
+                    "عدد المرضى": len(visits), "عدد التحاليل": t["n"]},
+             tests={n: k for n, k, _ in test_table(visits)[0]}, docs={}, labs={}, exam={}, days={})
+    for v in visits:
+        s["days"][v["day"]] = s["days"].get(v["day"], 0) + v["paid"]
+        key, who = ("labs", short_lab(v["center"])) if v["center"] else ("docs", v["ref"])
+        if who:
+            s[key][who] = s[key].get(who, 0) + 1
+        for n in {f[0] for f in v["fees"]}:
+            s["exam"][n] = s["exam"].get(n, 0) + 1
+    return s
+
+
+def compare_html(ym):
+    from markupsafe import escape
+    y, m = int(ym[:4]), int(ym[5:7])
+    prev = f"{y - (m == 1)}-{(m - 2) % 12 + 1:02d}"
+    db = db_open()
+    try:
+        a, b = month_stats(db, prev), month_stats(db, ym)
+    finally:
+        db.close()
+
+    def table(title, head, x, y_, link=""):
+        rows = ""
+        keys = list(dict.fromkeys(list(y_) + list(x)))
+        if link != "money":
+            keys.sort(key=lambda k: (-y_.get(k, 0), -x.get(k, 0)))
+        for k in keys:
+            old, new = x.get(k, 0), y_.get(k, 0)
+            d = new - old
+            color = "#15803d" if d > 0 else "#b91c1c" if d < 0 else "#64748b"
+            pct = f" ({d / old:+.0%})" if old else ""
+            rows += (f"<tr data-cmp='{link}'><td>{escape(k)}</td><td>{old:,.0f}</td><td>{new:,.0f}</td>"
+                     f"<td dir='ltr' style='color:{color}'>{d:+,.0f}{pct}</td></tr>")
+        return (f"<div class='cmp'><h3>{title}</h3><table><thead><tr><th>{head}</th><th>{prev}</th><th>{ym}</th>"
+                f"<th>الفرق</th></tr></thead><tbody>{rows or '<tr><td colspan=4>لا توجد بيانات</td></tr>'}</tbody></table></div>")
+
+    ext = ""
+    if b["days"]:
+        for label, fn in (("أعلى يوم وارد", max), ("أقل يوم وارد", min)):
+            day = fn(b["days"], key=b["days"].get)
+            ext += (f"<tr data-cmp='day' data-day='{day}'><td>{label}</td><td>{day}</td>"
+                    f"<td>{DAYS[date.fromisoformat(day).weekday()]}</td><td>{b['days'][day]:,.0f}</td></tr>")
+        ext = f"<div class='cmp'><h3>أعلى وأقل يوم</h3><table><tbody>{ext}</tbody></table></div>"
+    return ("<style>.cmpw{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;max-width:1200px;margin:14px auto}"
+            ".cmp{flex:1 1 340px}.cmp td:first-child{text-align:right}</style><div class='cmpw'>"
+            + ext + table("الأرباح والأعداد", "البند", a["money"], b["money"], "money")
+            + table("التحاليل حسب النوع", "التحليل", a["tests"], b["tests"])
+            + table("المختبرات المرسلة لنا (عدد المرضى)", "المختبر", a["labs"], b["labs"], "ref")
+            + table("الأطباء المرسلين (عدد المرضى)", "الطبيب", a["docs"], b["docs"], "ref")
+            + table("الأطباء الفاحصين (عدد المرضى)", "الطبيب", a["exam"], b["exam"], "exam")
+            + "</div>")
+
+
+DRILL_JS = r"""<style>body:not(.editing) td{cursor:pointer}td:hover{box-shadow:inset 0 0 0 1px #2563eb55}</style>
+<script>(function(){var P=%s;
+function nz(t){return (t||'').replace(/[\u0623\u0625\u0622]/g,'\u0627').replace(/\u0629/g,'\u0647').replace(/\u0649/g,'\u064a').replace(/\s/g,'').toLowerCase()}
+function go(p,k,n){location.href='/accounts?p='+p+(k?'&kind='+k+'&name='+encodeURIComponent(n):'')}
+document.addEventListener('click',function(e){
+ if(e.target.closest('a,button,input,select,label,form,[contenteditable=true]'))return;
+ var td=e.target.closest('td');if(!td)return;var tr=td.closest('tr'),month=P.slice(0,7);
+ if(tr.dataset.day)return go(tr.dataset.day);
+ var links=[].slice.call(document.querySelectorAll('.qs a[data-k]'));
+ function find(t,k){return links.filter(function(a){return nz(a.dataset.n)===nz(t)&&(!k||a.dataset.k===k)})[0]}
+ var a=find(td.textContent,tr.dataset.cmp);
+ if(a)return go(P,a.dataset.k,a.dataset.n);
+ var d=tr.textContent.match(/\d{4}-\d\d-\d\d/);if(d)return go(d[0]);
+ for(var i=0;i<tr.cells.length;i++){a=find(tr.cells[i].textContent,tr.dataset.cmp);if(a)return go(P,a.dataset.k,a.dataset.n)}
+});})();</script>"""
+
+
 @bp.route("/accounts")
 def page():
-    return build(*args(), ui=True)[0]
+    p, kind, name = args()[:3]
+    html = build(*args(), ui=True)[0]
+    extra = DRILL_JS % json.dumps(p)
+    if len(p) == 7 and not kind and not name:
+        try:
+            extra = compare_html(p) + extra
+        except Exception:
+            current_app.logger.exception("v403 compare")
+    i = html.rfind("</body>")
+    return html + extra if i < 0 else html[:i] + extra + html[i:]
 
 @bp.route("/accounts/summary")
 def summary():
