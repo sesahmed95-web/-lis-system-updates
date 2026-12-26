@@ -29338,7 +29338,7 @@ cloud_sync.build_payload = _v376_build_payload
 
 # ---------------- v391: زر «إعادة رفع النتيجة بالبوابة» بصفحة إدخال النتائج وبطاقة المريض ----------------
 _V391_BTN = """<button type="button" id="lis-v391-up" class="no-print">⬆️ إعادة رفع النتيجة بالبوابة</button>
-<style>#visitResultsForm{padding-bottom:90px}#lis-v391-up::after{content:" · v410";font-size:10px;opacity:.8}#lis-v391-up{position:fixed;right:16px;bottom:16px;z-index:9997;background:#15803D;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:700 14px Tahoma,Arial,sans-serif;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#lis-v391-up:disabled{opacity:.6;cursor:wait}@media print{#lis-v391-up{display:none!important}}</style>
+<style>#visitResultsForm{padding-bottom:90px}#lis-v391-up{position:fixed;right:16px;bottom:16px;z-index:9997;background:#15803D;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:700 14px Tahoma,Arial,sans-serif;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#lis-v391-up:disabled{opacity:.6;cursor:wait}@media print{#lis-v391-up{display:none!important}}</style>
 <script>(function(){var b=document.getElementById('lis-v391-up');
 var rq=document.getElementById('pcReqPrint');var sv=document.querySelector('.col .bottom');if(rq){rq.after(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 10px;margin:0 4px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(document.getElementById('lisDeptBar')){document.getElementById('lisDeptBar').appendChild(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 12px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(sv){sv.before(b);b.style.cssText='position:static;margin-top:auto;align-self:flex-start;flex:0 0 auto';sv.style.marginTop='0'}
 b.onclick=function(){
@@ -29574,6 +29574,48 @@ def _v404_unblock(resp):
                 resp.set_data(h[:i] + _V404_JS + h[i:])
     except Exception:
         app.logger.exception("v404 unblock")
+    return resp
+
+
+# ---------------- v411: صفحات البرنامج تنفتح داخل البرنامج + الأزرار العائمة ما تتراكب ----------------
+_V411_JS = r"""<script id="lis-v411">(function(){
+if(window.__lis411)return;window.__lis411=1;
+function internal(u){try{var a=new URL(u,location.href);if(a.origin!==location.origin)return null;
+ if(/\.(pdf|xlsx|docx|zip|csv)$|export|download|xlsx|\/pdf/i.test(a.pathname))return null;
+ if(a.pathname===location.pathname&&a.search===location.search&&a.hash)return null;return a}catch(e){return null}}
+function openIn(a){var w=document.createElement('div');w.className='lis411';w.style.cssText='position:fixed;inset:0;z-index:100200;background:#fff;display:flex;flex-direction:column';
+ var x=document.createElement('button');x.type='button';x.textContent='✕ إغلاق والرجوع';x.style.cssText='align-self:flex-start;margin:4px 8px;padding:6px 16px;border:0;border-radius:8px;background:#b91c1c;color:#fff;font:700 14px Tahoma;cursor:pointer';
+ var f=document.createElement('iframe');f.style.cssText='flex:1;border:0;width:100%';x.onclick=function(){w.remove()};
+ var here=location.pathname;f.onload=function(){try{var p=f.contentWindow.location.pathname;if(p===here)w.remove();else if(p==='/'||p==='/dashboard'){location.href=p}}catch(e){}};
+ f.src=a.href;w.appendChild(x);w.appendChild(f);document.body.appendChild(w);return f}
+var o=window.open;window.open=function(u,n,feat){var a=u&&internal(u);if(!a)return o.apply(window,arguments);return openIn(a).contentWindow};
+document.addEventListener('click',function(e){if(e.defaultPrevented)return;var l=e.target.closest&&e.target.closest('a[href]');
+ if(!l||!l.target||/^_(self|top|parent)$/.test(l.target)||l.hasAttribute('download'))return;var a=internal(l.getAttribute('href'));if(a){e.preventDefault();openIn(a)}});
+document.addEventListener('submit',function(e){var f=e.target;if(f.target==='_blank'&&(f.method||'get').toLowerCase()==='get'&&!e.defaultPrevented){var a=internal(f.action);if(a){e.preventDefault();a.search=new URLSearchParams(new FormData(f));openIn(a)}}});
+function tidy(){if(!document.body)return;var H=innerHeight,els=[];
+ document.querySelectorAll('body *').forEach(function(el){if(el.hasAttribute('data-lis411')){el.style.bottom=el.getAttribute('data-lis411');el.removeAttribute('data-lis411')}
+  var c=getComputedStyle(el);if((c.position!=='fixed'&&c.position!=='sticky')||c.display==='none'||c.visibility==='hidden')return;
+  var r=el.getBoundingClientRect();if(!r.width||!r.height||r.width>360||r.height>100||r.bottom<H-260||r.top>=H)return;
+  if(el.parentElement.closest('[data-lis411c]'))return;el.setAttribute('data-lis411c','1');els.push(el)});
+ els.sort(function(a,b){return b.getBoundingClientRect().bottom-a.getBoundingClientRect().bottom});var done=[];
+ els.forEach(function(el){el.removeAttribute('data-lis411c');var r=el.getBoundingClientRect(),t=r.top,b=r.bottom,moved=true;
+  while(moved){moved=false;done.forEach(function(d){if(r.left<d.right&&r.right>d.left&&t<d.bottom&&b>d.top){var h=b-t;b=d.top-8;t=b-h;moved=true}})}
+  if(b!==r.bottom){var was=el.style.bottom,nb=(parseFloat(getComputedStyle(el).bottom)+r.bottom-b)+'px';el.setAttribute('data-lis411',was);el.style.setProperty('bottom',nb,'important')}
+  done.push({left:r.left,right:r.right,top:t,bottom:b})})}
+setInterval(tidy,2500);addEventListener('load',tidy);addEventListener('resize',tidy);
+})();</script>"""
+
+
+@app.after_request
+def _v411_inject(resp):
+    try:
+        if resp.status_code == 200 and resp.mimetype == "text/html" and not resp.direct_passthrough:
+            h = resp.get_data(as_text=True)
+            i = h.rfind("</body>")
+            if i >= 0 and 'id="lis-v411"' not in h:
+                resp.set_data(h[:i] + _V411_JS + h[i:])
+    except Exception:
+        app.logger.exception("v411")
     return resp
 
 

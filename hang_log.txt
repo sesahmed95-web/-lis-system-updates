@@ -5468,3 +5468,48 @@
     return self._sslobj.write(data)
 
 [2026-12-25T16:40:36] SLOW 9.6s POST /api/visits/57/portal-sync? (api_portal_sync)
+[2026-12-26T12:37:08] HANG 7s+ /front-desk/visits/57/print/combined-panel?show_prev=1&auto=1&_ts=1798277820902&topdf=1 (print_combined_panel)
+  File "C:\Python314\Lib\threading.py", line 1044, in _bootstrap
+    self._bootstrap_inner()
+  File "C:\Python314\Lib\threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+  File "C:\Python314\Lib\threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+  File "C:\Python314\Lib\socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "C:\Python314\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "C:\Python314\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 399, in handle
+    super().handle()
+  File "C:\Python314\Lib\http\server.py", line 496, in handle
+    self.handle_one_request()
+  File "C:\Python314\Lib\http\server.py", line 484, in handle_one_request
+    method()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 371, in run_wsgi
+    execute(self.server.app)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\werkzeug\serving.py", line 332, in execute
+    application_iter = app(environ, start_response)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 1536, in __call__
+    return self.wsgi_app(environ, start_response)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 1511, in wsgi_app
+    response = self.full_dispatch_request()
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 920, in full_dispatch_request
+    return self.finalize_request(rv)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 941, in finalize_request
+    response = self.process_response(response)
+  File "C:\Users\Mas\AppData\Roaming\Python\Python314\site-packages\flask\app.py", line 1319, in process_response
+    response = self.ensure_sync(func)(response)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\app.py", line 28005, in _v208_topdf
+    _v86_html_to_pdf(html, request.url_root, pdf_path)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\app.py", line 29216, in _v86_html_to_pdf
+    return _v382_pdf0(_v382_css(html_content), url_root, pdf_path)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\app.py", line 28732, in _v86_html_to_pdf
+    return _v313_orig_html_to_pdf(_v313_render_arrows(html_content), url_root, pdf_path)
+  File "C:\Users\Mas\Documents\GitHub\-lis-system-updates\app.py", line 22099, in _v86_html_to_pdf
+    th.join(_V86_PDF_TIMEOUT)
+  File "C:\Python314\Lib\threading.py", line 1133, in join
+    self._os_thread_handle.join(timeout)
+
+[2026-12-26T12:37:12] SLOW 11.9s GET /front-desk/visits/57/print/combined-panel?show_prev=1&auto=1&_ts=1798277820902&topdf=1 (print_combined_panel)
