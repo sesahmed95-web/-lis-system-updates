@@ -6,7 +6,7 @@
 <title>فاتورة {{ visit['full_name'] }}</title>
 <style>
   /* v321: فاتورة — الحجم الافتراضي A5، وكل الخيارات تنحفظ كافتراضي من زر «حفظ كافتراضي». */
-  @page { size: {{ o.paper }} portrait; margin: 6mm; }
+  @page { size: {{ o.paper }} portrait; margin: 0; }   /* v416: بلا تاريخ/رابط المتصفح */
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body { font-family: "{{ o.font }}", "Segoe UI", Tahoma, Arial, sans-serif; color: #1E293B; background: #E8EDF2; }   /* v322: الخط من خيارات الفاتورة */
@@ -30,7 +30,12 @@
   .pill.unpaid { color: #991B1B; background: #FEE2E2; border-color: #FCA5A5; }
   .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 10px; font-size: .95em; }   /* v323: عمودان مثل التقارير */
   .meta .col > div { display: flex; gap: 6px; padding: 1.5px 0; }
-  .meta b { color: var(--mut); font-weight: 600; flex: 0 0 5.6em; }
+  .meta b { color: var(--mut); font-weight: 600; flex: 0 0 auto; white-space: nowrap; }
+  .meta .col { min-width: 0; }
+  .meta .col > div > span { min-width: 0; }
+  .portal-qr { text-align: center; font-size: .78em; color: var(--mut); }
+  .meta .col > .portal-qr { display: block; margin-top: 4px; }
+  .portal-qr img { width: 24mm; height: 24mm; display: block; margin: 0 auto; image-rendering: pixelated; }
   table.items { width: 100%; border-collapse: collapse; margin-bottom: 10px; direction: ltr; }   /* v325: اسم التحليل يسار ثم المبلغ */
   table.items th { background: var(--brand); color: #fff; padding: 5px 8px; text-align: left; font-size: .95em; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   table.items td { padding: {{ {'compact': '2px 8px', 'normal': '5px 8px', 'relaxed': '9px 8px'}[o.rows] }}; border-bottom: 1px solid var(--line); }
@@ -78,11 +83,11 @@
     body { background: #fff; }
     .panel, #invToast, .topbar { display: none !important; }
     .app { display: block; padding: 0; }
-    .preview .sheet { box-shadow: none; padding: 0; width: auto; min-height: 0; }
+    .preview .sheet { box-shadow: none; margin: 0 auto; padding: 6mm; min-height: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   }
   {% if pdf %}
   body { background: #fff; }
-  .sheet { width: auto; min-height: {{ {'A4': '283mm', 'A5': '196mm', 'A6': '133mm'}[o.paper] }}; padding: 0; box-shadow: none; }
+  .sheet { min-height: {{ {'A4': '296mm', 'A5': '209mm', 'A6': '147mm'}[o.paper] }}; padding: 6mm; box-shadow: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   {% endif %}
 </style>
 </head>
@@ -114,16 +119,16 @@
   <div class="meta">
     <div class="col">
       <div><b>اسم المريض:</b> <span>{{ visit['full_name'] }}</span></div>
-      {% if o.age == '1' and age_txt %}<div><b>العمر:</b> <span>{{ age_txt }}</span></div>{% endif %}
-      {% if gender_ar %}<div><b>الجنس:</b> <span>{{ gender_ar }}</span></div>{% endif %}
-      {% if o.doctor == '1' and doctor %}<div><b>الطبيب المحيل:</b> <span>{{ doctor['full_name'] }}</span></div>{% endif %}
-      {% if o.sender == '1' and from_lab %}<div><b>المختبر المُرسِل:</b> <span>{{ from_lab }}</span></div>{% endif %}
+      {% if o.age == '1' and age_txt %}<div><b>العمر/الجنس:-</b> <span>{{ age_txt }}{% if gender_ar %} / {{ gender_ar }}{% endif %}</span></div>{% elif gender_ar %}<div><b>الجنس:</b> <span>{{ gender_ar }}</span></div>{% endif %}
+      {% if o.doctor == '1' and doctor %}<div><b>الطبيب المرسل:</b> <span>{{ doctor['full_name'] }}</span></div>{% endif %}
+      {% if o.sender == '1' and from_lab %}<div><b>المختبر المرسل:</b> <span>{{ from_lab }}</span></div>{% endif %}
     </div>
     <div class="col">
       {% if visit['sample_no'] %}<div><b>رقم العينة:</b> <bdi dir="ltr">{{ visit['sample_no'] }}</bdi></div>{% endif %}
       {% if o.regno == '1' %}<div><b>رقم المريض:</b> <bdi dir="ltr">{{ visit['registration_number'] }}</bdi></div>{% endif %}
       <div><b>التاريخ:</b> <bdi dir="ltr">{{ created }}</bdi></div>
       {% if o.patphone == '1' and visit['phone'] %}<div><b>الهاتف:</b> <bdi dir="ltr">{{ visit['phone'] }}</bdi></div>{% endif %}
+      {% if portal_qr %}<div class="portal-qr"><img src="{{ portal_qr }}" alt="QR">امسح لعرض النتيجة</div>{% endif %}
     </div>
   </div>
 
@@ -133,7 +138,7 @@
       {% for it in items %}
       <tr>{% if o.num == '1' %}<td class="n">{{ loop.index }}</td>{% endif %}
         <td class="nm">{{ it.name }}</td>
-        <td class="p">{% if it.waived %}<span class="free">مجاني</span>{% else %}{{ it.price|v321_money }}{% endif %}</td></tr>
+        <td class="p">{% if o.prices != '1' %}&nbsp;{% elif it.waived %}<span class="free">مجاني</span>{% else %}{{ it.price|v321_money }}{% endif %}</td></tr>
       {% else %}
       <tr><td colspan="3" style="text-align:center;color:#64748B;">لا توجد تحاليل</td></tr>
       {% endfor %}
@@ -162,13 +167,16 @@
 {% else %}
 <div class="app inv-page">
   <div class="topbar">
-    <button type="button" onclick="window.print()">🖨 طباعة <kbd>Enter</kbd></button>
+    <button type="button" class="wa" onclick="invDirect('A5', this)">🖨 طباعة مباشرة (ورقة A5)</button>
+    <button type="button" class="wa" onclick="invDirect('A4', this)">🖨 مباشرة (ورقة A4)</button>
+    <button type="button" class="sec" onclick="window.print()">طباعة المتصفح <kbd>Enter</kbd></button>
     <a class="sec" id="invPdf2" href="#" target="_blank">💾 PDF</a>
     {% if visit['phone'] %}<button type="button" class="wa" onclick="invSend(0, this)">📱 واتساب</button>
     <button type="button" class="wa" onclick="invSend(1, this)">📱 مع النتائج</button>{% endif %}
     <button type="button" class="sec" onclick="invSend(0, this, 1)" title="يحفظ الملف بمجلد الشهر ويفتح المجلد">📂 حفظ PDF وفتح المجلد</button>
     <button type="button" class="sec" onclick="invSend(1, this, 1)">📂 مع النتائج</button>
     <button type="button" class="sec" onclick="document.body.classList.toggle('showopts');try{localStorage.invOpts=document.body.classList.contains('showopts')?1:0}catch(e){}">⚙ إعدادات الفاتورة</button>
+    <button type="button" class="sec" onclick="var c=document.getElementById('o_prices');c.checked=!c.checked;reload()">{% if o.prices == '1' %}🙈 إخفاء أسعار التحاليل{% else %}💲 إظهار أسعار التحاليل{% endif %}</button>
     <span class="sp"></span>
     <a class="sec" href="{{ url_for('dashboard') }}">🔙 رجوع للرئيسية</a>
     <button type="button" class="x" onclick="invClose()" title="إغلاق (Esc)">✕ إغلاق</button>
@@ -197,7 +205,14 @@
     <div class="fld"><span>تسمية «المدفوع»</span><input type="text" id="o_lbl_paid" value="{{ o.lbl_paid }}"></div>
     <div class="fld"><span>تسمية «المتبقي»</span><input type="text" id="o_lbl_rem" value="{{ o.lbl_rem }}"></div>
     <hr>
-    {% for k, t in [('logo','الشعار'),('address','عنوان المختبر'),('phone','هاتف المختبر'),('email','بريد المختبر'),('regno','رقم الفاتورة/الزيارة'),('status','ختم الحالة (مدفوعة…)'),('age','العمر'),('patphone','هاتف المريض'),('doctor','الطبيب المحيل'),('sender','المختبر المُرسِل'),('num','ترقيم التحاليل'),('name_ar','اسم التحليل بالعربي (إن وُجد)'),('discount','سطر التخفيض'),('paid','المدفوع'),('sign','سطر توقيع المستلم + ختم المختبر'),('remaining','المتبقي')] %}
+    <label class="row"><input type="checkbox" id="o_prices" {{ 'checked' if o.prices == '1' }}> إظهار أسعار التحاليل</label>
+    <label class="row"><input type="checkbox" id="o_group" {{ 'checked' if o.group == '1' }}> جمع التحاليل بسعر واحد</label>
+    <div class="fld"><span>المجموعات (+ بين التحاليل، ؛ بين المجموعات)</span><input type="text" id="o_groups" dir="ltr" value="{{ o.groups }}"></div>
+    <div class="hint">أو أشّر على تحاليل هذه الفاتورة واضغط الزر:</div>
+    {% for n in test_names %}<label class="row" dir="ltr"><input type="checkbox" class="pick" value="{{ n }}"> {{ n }}</label>{% endfor %}
+    <button type="button" class="sec" onclick="invGroup()">➕ جمع المؤشرة بسعر واحد</button>
+    <hr>
+    {% for k, t in [('logo','الشعار'),('address','عنوان المختبر'),('phone','هاتف المختبر'),('email','بريد المختبر'),('regno','رقم الفاتورة/الزيارة'),('status','ختم الحالة (مدفوعة…)'),('age','العمر'),('patphone','هاتف المريض'),('doctor','الطبيب المرسل'),('sender','المختبر المُرسِل'),('num','ترقيم التحاليل'),('name_ar','اسم التحليل بالعربي (إن وُجد)'),('discount','سطر التخفيض'),('paid','المدفوع'),('sign','سطر توقيع المستلم + ختم المختبر'),('remaining','المتبقي')] %}
     <label class="row"><input type="checkbox" id="o_{{ k }}" {{ 'checked' if o[k] == '1' }}> {{ t }}</label>
     {% endfor %}
     <div class="fld"><span>ملاحظة أسفل الفاتورة</span><input type="text" id="o_note" value="{{ o.note }}"></div>
@@ -216,16 +231,31 @@
 <div id="invToast"></div>
 <script>
   var VID = {{ visit['id'] }};
-  var KEYS = ['paper','size','lab_name','cur','note','font','color','lab_fs','hdr_align','tbl','rows','title','foot','lbl_total','lbl_disc','lbl_net','lbl_paid','lbl_rem'], CHK = {{ ['logo','address','phone','email','regno','age','patphone','doctor','sender','num','name_ar','discount','paid','remaining','status','sign']|tojson }};
+  var KEYS = ['paper','size','lab_name','cur','note','font','color','lab_fs','hdr_align','tbl','rows','title','foot','lbl_total','lbl_disc','lbl_net','lbl_paid','lbl_rem','groups'], CHK = {{ ['logo','address','phone','email','regno','age','patphone','doctor','sender','num','name_ar','discount','paid','remaining','status','sign','prices','group']|tojson }};
   function vals() {
     var o = {};
     KEYS.forEach(function (k) { o[k] = document.getElementById('o_' + k).value; });
     CHK.forEach(function (k) { o[k] = document.getElementById('o_' + k).checked ? '1' : '0'; });
     return o;
   }
+  function invGroup() {
+    var p = [].map.call(document.querySelectorAll('#invPanel .pick:checked'), function (e) { return e.value; });
+    if (p.length < 2) { toast('أشّر على تحليلين على الأقل', true); return; }
+    var box = document.getElementById('o_groups'), used = p.map(function (x) { return x.toLowerCase(); });
+    var rest = box.value.split(/[;؛]/).map(function (g) { return g.split('+').map(function (x) { return x.trim(); }).filter(function (x) { return x && used.indexOf(x.toLowerCase()) < 0; }).join('+'); }).filter(function (g) { return g.indexOf('+') > 0; });
+    box.value = [p.join('+')].concat(rest).join('; ');
+    document.getElementById('o_group').checked = true; document.getElementById('o_prices').checked = true; reload();
+  }
+  function invDirect(paper, btn) {
+    btn.disabled = true;
+    fetch('/api/direct-print/invoice/' + VID + '?' + qs() + '&paper=' + paper, { method: 'POST' })
+      .then(function (r) { return r.json(); }).then(function (d) { toast(d.message, !d.ok); })
+      .catch(function () { toast('تعذّرت الطباعة المباشرة', true); })
+      .finally(function () { btn.disabled = false; });
+  }
   function qs() { return new URLSearchParams(vals()).toString(); }
   function reload() { location.replace(location.pathname + '?' + qs()); }
-  document.querySelectorAll('#invPanel select, #invPanel input').forEach(function (e) { e.addEventListener('change', reload); });
+  document.querySelectorAll('#invPanel select, #invPanel input:not(.pick)').forEach(function (e) { e.addEventListener('change', reload); });
   document.getElementById('invPdf').href = document.getElementById('invPdf2').href = '/front-desk/visits/' + VID + '/print/invoice.pdf?dl=1&' + qs();
   try { if (localStorage.invOpts === '1') document.body.classList.add('showopts'); } catch (e) {}
   function invClose() { if (window.opener || history.length <= 1) { window.close(); } else { history.back(); } setTimeout(function () { if (!window.closed) location.href = '{{ url_for('dashboard') }}'; }, 400); }

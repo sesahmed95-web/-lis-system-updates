@@ -11825,6 +11825,22 @@ def _v400_prev_inr(db, visit_id, pt_history, decimals=1):
     return out
 
 
+def _v416_inr_history(db, visit_id, hist):
+    """يكمّل INR السابق لكل تاريخ PT سابق ما إله INR محفوظ، مهما كان اسم الباراميتر (PT / PT2)."""
+    key = lambda n: re.sub(r"[^a-z]", "", str(n or "").lower())
+    pk = next((k for k in (hist or {}) if key(k) == "pt" and hist[k]), None)
+    if not pk:
+        return hist
+    ik = next((k for k in hist if key(k) == "inr"), "INR")
+    have = list(hist.get(ik) or [])
+    dates = {h.get("date") for h in have}
+    extra = _v400_prev_inr(db, visit_id, [h for h in hist[pk] if h.get("date") not in dates])
+    if not extra:
+        return hist
+    merged = {h.get("date"): h for h in have + extra}
+    return dict(hist, **{ik: [merged[h["date"]] for h in hist[pk] if h.get("date") in merged]})
+
+
 def _v400_fill_inr(db, visit_id, rows):
     def key(r):
         return re.sub(r"[^a-z]", "", str(r.get("param_name") or r.get("name") or "").lower())
@@ -14317,8 +14333,7 @@ def _print_report_impl_v79(order_test_id):
     row_ctx = {"notes": get_row_notes(db, ot["visit_id"]), "extra_values": get_extra_col_values(db)}
     hist_all = (get_previous_history(db, ot["visit_id"], ot["test_definition_id"], prev_count_eff, layout_cfg["prev_order"])
                 if result_show_prev else {})
-    if hist_all and hist_all.get("PT") and not hist_all.get("INR"):   # v400
-        hist_all = dict(hist_all, INR=_v400_prev_inr(db, ot["visit_id"], hist_all["PT"]))
+    hist_all = _v416_inr_history(db, ot["visit_id"], hist_all)
 
     # v415: النتيجة المرفقة بالزر تصل لـ CBC وكل القوالب (كانت تعتمد على الدمج اليدوي فقط)
     if prev_count_eff == 0:
@@ -29006,11 +29021,12 @@ _V321_INV_DEFAULTS = {
     "font": "Segoe UI", "color": "#205072", "title": "فاتورة", "foot": "نتمنى لكم الشفاء العاجل", "hdr_align": "center",
     "tbl": "lines", "rows": "normal", "lab_fs": "100", "lbl_total": "مجموع أسعار التحاليل", "lbl_disc": "التخفيض", "lbl_net": "الصافي",
     "lbl_paid": "المدفوع", "lbl_rem": "المتبقي", "sign": "0",
+    "prices": "1", "group": "1", "groups": "CBC+BF+Retic",   # v417
 }
-_V322_INV_TEXT = ("cur", "lab_name", "note", "title", "foot", "lbl_total", "lbl_disc", "lbl_net", "lbl_paid", "lbl_rem", "color", "font", "lab_fs")
+_V322_INV_TEXT = ("cur", "lab_name", "note", "title", "foot", "lbl_total", "lbl_disc", "lbl_net", "lbl_paid", "lbl_rem", "color", "font", "lab_fs", "groups")
 _V322_FONTS = ("Segoe UI", "Tahoma", "Arial", "Times New Roman", "Calibri", "Verdana", "Georgia")
 _V321_INV_CHECKS = ("logo", "address", "phone", "email", "regno", "age", "patphone", "doctor", "sender", "num",
-                    "name_ar", "discount", "paid", "remaining", "status", "sign")
+                    "name_ar", "discount", "paid", "remaining", "status", "sign", "prices", "group")
 
 
 def _v321_inv_options(db, args=None):
@@ -29032,6 +29048,7 @@ def _v321_inv_options(db, args=None):
     for k in _V321_INV_CHECKS:
         o[k] = "1" if str(o[k]) == "1" else "0"
     o["note"] = o["note"][:300]
+    o["groups"] = (o["groups"] or "")[:600]
     o["cur"] = (o["cur"] or "")[:12]
     # v322: قيم التنسيق (تُنظَّف لأنها تدخل بالـCSS)
     if o["font"] not in _V322_FONTS:
@@ -29053,6 +29070,27 @@ def _v321_inv_options(db, args=None):
     return o
 
 
+def _v417_key(s):
+    k = "".join(ch for ch in str(s or "").lower() if ch.isalnum())
+    return {"bloodfilm": "bf", "reticulocyte": "retic", "reticulocytecount": "retic", "reticcount": "retic",
+            "completebloodcount": "cbc"}.get(k, k)
+
+
+def _v417_group(items, spec):
+    """v417: كل مجموعة (CBC+BF+Retic ؛ ...) تصير سطراً واحداً بمجموع أسعارها. المجاميع الكلية ما تتغير."""
+    for group in str(spec or "").replace("؛", ";").split(";"):
+        wanted = {_v417_key(x) for x in group.split("+")} - {""}
+        hit = [it for it in items if it["keys"] & wanted]
+        if len(hit) < 2:
+            continue
+        one = {"name": " + ".join(it["name"] for it in hit), "price": sum(it["price"] for it in hit),
+               "waived": all(it["waived"] for it in hit), "keys": set()}
+        at = items.index(hit[0])
+        items = [it for it in items if it not in hit]
+        items.insert(at, one)
+    return items
+
+
 def _v321_invoice_ctx(db, visit_id, o):
     visit = db.execute(
         "SELECT v.*, p.full_name, p.age, p.age_unit, p.gender, p.phone, "
@@ -29062,7 +29100,7 @@ def _v321_invoice_ctx(db, visit_id, o):
     if not visit:
         return None
     rows = db.execute(
-        "SELECT ot.id, td.name, td.name_ar, ot.fee_waived, COALESCE(ot.price, td.price) as price "
+        "SELECT ot.id, td.name, td.code, td.name_ar, ot.fee_waived, COALESCE(ot.price, td.price) as price "
         "FROM order_tests ot JOIN test_definitions td ON td.id = ot.test_definition_id "
         "JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=? ORDER BY ot.id", (visit_id,)).fetchall()
     items = []
@@ -29074,7 +29112,11 @@ def _v321_invoice_ctx(db, visit_id, o):
         nm = r["name"] or ""
         if o["name_ar"] == "1" and (r["name_ar"] or "").strip() and (r["name_ar"] or "").strip() != nm:
             nm = "%s — %s" % (nm, r["name_ar"].strip())
-        items.append({"name": nm, "price": price, "waived": waived})
+        items.append({"name": nm, "price": price, "waived": waived, "base": r["name"] or "",
+                      "keys": {_v417_key(r["name"]), _v417_key(r["code"])} - {""}})
+    test_names = [it["base"] for it in items]
+    if o["prices"] == "1" and o["group"] == "1":
+        items = _v417_group(items, o["groups"])
     invoice = db.execute("SELECT * FROM invoices WHERE visit_id=?", (visit_id,)).fetchone()
     home_fee = float(visit["home_visit_fee"] or 0) if "home_visit_fee" in visit.keys() else 0.0
     extra = float(invoice["extra_charges"] or 0) if invoice and "extra_charges" in invoice.keys() else 0.0
@@ -29095,7 +29137,7 @@ def _v321_invoice_ctx(db, visit_id, o):
     age_txt = ("%s %s" % (visit["age"], unit_ar)) if visit["age"] not in (None, "") else ""
     created = str(visit["created_at"] or "")[:16].replace("T", " ")
     return {
-        "visit": visit, "items": items, "invoice": invoice, "doctor": doctor,
+        "visit": visit, "items": items, "test_names": test_names, "invoice": invoice, "doctor": doctor,
         "gross": gross, "home_fee": home_fee, "extra": extra, "discount": discount,
         "net": net, "paid": paid, "remaining": remaining,
         "lab_name": lab_name, "lab_address": (get_setting(db, "lab_address", "") or "").strip(),
@@ -29123,7 +29165,29 @@ def _v321_invoice_html(visit_id, args=None, pdf=False):
     ctx = _v321_invoice_ctx(db, visit_id, o)
     if ctx is None:
         return None
-    return render_template("front_desk/print_invoice.html", o=o, pdf=pdf, **ctx)
+    return render_template("front_desk/print_invoice.html", o=o, pdf=pdf, portal_qr=_slip_portal_qr(db, visit_id), **ctx)
+
+
+@app.route("/api/direct-print/<kind>/<int:visit_id>", methods=["POST"])
+@login_required
+def v418_direct_print(kind, visit_id):
+    """طباعة الوصل/الفاتورة على الطابعة الافتراضية بقياس A5 أو A4 يحدده البرنامج."""
+    import direct_print
+    paper = "A4" if request.args.get("paper") == "A4" else "A5"
+    if kind == "receipt":
+        html = print_result_receipt(visit_id)
+    elif kind == "invoice":
+        html = _v321_invoice_html(visit_id, request.args, pdf=True)
+    else:
+        html = None
+    if not isinstance(html, str):
+        return jsonify(ok=False, message="الزيارة غير موجودة"), 404
+    try:
+        info = direct_print.print_html(html, request.url_root, paper)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.exception("direct print")
+        return jsonify(ok=False, message="تعذرت الطباعة المباشرة: %s" % exc)
+    return jsonify(ok=True, message="انرسلت للطابعة: %s" % info)
 
 
 @app.route("/api/invoice-options", methods=["POST"])
@@ -29559,7 +29623,7 @@ cloud_sync.build_payload = _v376_build_payload
 _V391_BTN = """<button type="button" id="lis-v391-up" class="no-print">⬆️ إعادة رفع النتيجة بالبوابة</button>
 <style>#visitResultsForm{padding-bottom:90px}#lis-v391-up{position:fixed;right:16px;bottom:16px;z-index:9997;background:#15803D;color:#fff;border:0;border-radius:10px;padding:11px 18px;font:700 14px Tahoma,Arial,sans-serif;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.3)}#lis-v391-up:disabled{opacity:.6;cursor:wait}@media print{#lis-v391-up{display:none!important}}</style>
 <script>(function(){var b=document.getElementById('lis-v391-up');
-var rq=document.getElementById('pcReqPrint');var sv=document.querySelector('.col .bottom');if(rq){rq.after(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 10px;margin:0 4px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(document.getElementById('lisDeptBar')){document.getElementById('lisDeptBar').appendChild(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 12px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(sv){sv.before(b);b.style.cssText='position:static;margin-top:auto;align-self:flex-start;flex:0 0 auto';sv.style.marginTop='0'}
+var rq=document.getElementById('pcReqPrint')||[].slice.call(document.querySelectorAll('button')).find(function(x){return x.textContent.indexOf('طباعة النتائج المكتملة')>=0});var sv=document.querySelector('.col .bottom');if(rq){rq.after(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 10px;margin:0 4px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(document.getElementById('lisDeptBar')){document.getElementById('lisDeptBar').appendChild(b);b.style.cssText='position:static;border:0;border-radius:8px;padding:5px 12px;background:#15803D;color:#fff;font-weight:700;cursor:pointer';}else if(sv){sv.before(b);b.style.cssText='position:static;margin-top:auto;align-self:flex-start;flex:0 0 auto';sv.style.marginTop='0'}
 b.onclick=function(){
 var t=b.textContent;b.disabled=true;b.textContent='⏳ جاري الرفع...';
 fetch('/api/visits/__VID__/portal-sync',{method:'POST',headers:{'X-Requested-With':'fetch'}})

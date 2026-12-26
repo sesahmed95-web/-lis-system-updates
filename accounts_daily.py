@@ -46,6 +46,8 @@ CASED = {"IRON": "Iron", "IRONP": "Iron profile", "TBIL": "T.Bil", "BLOODUREA": 
 def pretty(n):
     """CREATININE -> Creatinine (المختصرات القصيرة مثل CBC و ALT تبقى كما هي)."""
     n = str(n or "").strip()
+    if " " in n:   # S. CREATININE -> S. Creatinine
+        return re.sub(r"\b[A-Z]{6,}\b", lambda m: m.group(0).capitalize(), n)
     if n.upper() in CASED and n.isupper():
         return CASED[n.upper()]
     return n.capitalize() if len(n) >= 6 and n.isalpha() and n.isupper() else n
@@ -54,7 +56,7 @@ _PTINR = re.compile(r"\bPT\s*[,،+]\s*INR\b", re.I)
 
 def split_tests(text):
     """تقسيم نص التحاليل مع إبقاء PT,INR تحليلاً واحداً."""
-    out = [x.strip().replace("\x01", ",") for x in re.split("[,،]", _PTINR.sub("PT\x01INR", text or "")) if x.strip()]
+    out = [pretty(x.strip().replace("\x01", ",")) for x in re.split("[,،]", _PTINR.sub("PT\x01INR", text or "")) if x.strip()]
     return ["PT,INR" if x.upper() in ("PT", "INR", "PT,INR") else x for x in dict.fromkeys(out)]
 
 def one_coag(items):
@@ -362,7 +364,8 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 .msum table[data-t=days] thead th:nth-child(5),.msum table[data-t=days] tbody td:nth-child(5),.msum table[data-t=days] tfoot td:nth-child(4){display:none}
 .msum{display:grid!important;gap:8px;align-items:start;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
 .msum.l2{grid-template-columns:minmax(0,1fr)}.msum:not(.l2)>div:first-child{grid-row:span 2}.msum.l3{grid-template-columns:repeat(2,minmax(0,1fr))}.msum.l3>div:first-child{grid-row:auto;grid-column:1/-1}
-.msum>div,.msum .side{width:auto!important;min-width:0}.msum table{width:100%!important;table-layout:auto}
+.msum>div,.msum .side{width:auto!important;min-width:0}.msum table{width:auto!important;max-width:100%;margin:0 auto!important;table-layout:auto}
+.msum .side .sm{max-width:240px;margin:2px auto;white-space:normal}
 .msum th,.msum td{padding:2px 4px!important;font-size:11px!important}
 @media print{ #lay{display:none}}</style>
 <label id="lay">ترتيب الورقة: <select><option value="">عمودين: اليومي | المختبرات والتحاليل</option><option value="l2">كل الجداول واحد جوه الثاني</option><option value="l3">اليومي فوگ، وجوه المختبرات بصف التحاليل</option></select></label>
@@ -375,7 +378,7 @@ function rng(f,n){var F=document.getElementById(f),d=new Date(),y=d.getFullYear(
 <tfoot><tr><td colspan="2">المجموع الكلي</td><td>{{money(month.paid)}}</td><td>{{money(month.vexp+month.gexp)}}</td>
 <td>{% for n,a in labs.items() %}<div>{{n}}: {{money(a)}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.sent)}}</div></td>
 <td>{% for n,a in examiners.items() %}<div>{{n}}: {{money(a[0]+a[1])}}</div>{% endfor %}<div class="sm">المجموع: {{money(month.fees+leave)}}</div></td>
-<td class="final">{{money(month.net-leave)}}</td></tr></tfoot></table></div>
+<td class="final">{{money(month.net-leave)}}</td></tr></tfoot></table>{% if month.sent %}<h3 style="margin-top:10px">المختبرات المرسل لها</h3><table class="flow"><thead><tr><th>المختبر</th><th>الحساب النهائي</th></tr></thead><tbody>{% for n,a in labs.items() %}<tr><td>{{n}}</td><td>{{money(a)}}</td></tr>{% endfor %}</tbody><tfoot><tr><td>المجموع</td><td class="final">{{money(month.sent)}}</td></tr></tfoot></table>{% endif %}</div>
 <div class="side">{% if senders %}<div><h3>المختبرات المرسِلة لنا</h3><table class="flow" data-t="senders"><thead><tr><th>ت</th><th>المختبر / الجهة</th><th>عدد المرضى</th><th>الحساب النهائي</th></tr></thead><tbody>
 {% for n,k,a in senders %}<tr><td>{{loop.index}}</td><td>{{n}}</td><td>{{k}}</td><td>{{money(a)}}</td></tr>{% endfor %}</tbody>
 <tfoot><tr><td colspan="2">المجموع</td><td>{{senders|sum(attribute=1)}}</td><td class="final">{{money(senders|sum(attribute=2))}}</td></tr></tfoot></table></div>{% endif %}
@@ -402,7 +405,6 @@ document.querySelectorAll('.msum table[data-t]').forEach(tb=>{
   const v=tag(c,'__total',i);if(v!==undefined)put(c,v)});
 });
 })()</script>
-{% if month.sent %}<div>المرسل لها: {% for n,a in labs.items() %}{{n}}: {{money(a)}} — {% endfor %}المجموع {{money(month.sent)}}</div>{% endif %}
 <script>(function(){const g=document.querySelector('.msum'),s=document.querySelector('#lay select'),w=g.parentElement,b=document.body;
 try{s.value=localStorage.getItem('lisMonthLay')||''}catch(e){}
 const set=()=>{g.className='msum '+s.value;try{localStorage.setItem('lisMonthLay',s.value)}catch(e){}};s.onchange=set;set();
@@ -862,7 +864,7 @@ function nz(t){return (t||'').replace(/[\u0623\u0625\u0622]/g,'\u0627').replace(
 function go(p,k,n){location.href='/accounts?p='+p+(k?'&kind='+k+'&name='+encodeURIComponent(n):'')}
 document.addEventListener('click',function(e){
  if(e.target.closest('a,button,input,select,label,form,[contenteditable=true]'))return;
- var td=e.target.closest('td');if(!td)return;var tr=td.closest('tr'),month=P.slice(0,7);
+ var td=e.target.closest('td');if(!td||td.classList.contains('pname'))return;var tr=td.closest('tr'),month=P.slice(0,7);
  if(tr.dataset.day)return go(tr.dataset.day);
  var links=[].slice.call(document.querySelectorAll('.qs a[data-k]'));
  function find(t,k){return links.filter(function(a){return nz(a.dataset.n)===nz(t)&&(!k||a.dataset.k===k)})[0]}

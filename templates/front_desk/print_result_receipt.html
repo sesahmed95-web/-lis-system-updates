@@ -52,7 +52,7 @@
   <a href="{{ url_for('dashboard') }}" style="padding:8px 14px;border-radius:6px;background:#475569;color:#fff;text-decoration:none;font-size:14px">🏠 الشاشة الرئيسية</a>
   <button type="button" id="pr">🖨️ طباعة الوصل</button>
   {% if bm %}<a href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}" target="_blank">📝 تعهد النخاع</a>{% endif %}
-  <label>الورقة <select id="paper"><option value="auto">تلقائي (حسب ورقة الطابعة)</option><option value="148x210">A5</option><option value="105x148">A6</option><option value="74x105">A7 (صغيرة جداً)</option><option value="210x297">A4</option><option value="c">مقاس خاص</option></select></label>
+  <label>الورقة <select id="paper"><option value="148x210">A5</option><option value="105x148">A6</option><option value="74x105">A7 (صغيرة جداً)</option><option value="210x297">A4</option><option value="c">مقاس خاص</option></select></label>
   <span id="custom" style="display:none">عرض <input type="number" id="cw" value="100" min="55" max="210"> × طول <input type="number" id="ch" value="120" min="60" max="297"> مم</span>
   <label>اتجاه الورقة <select id="ori"><option value="p">عمودي</option><option value="l">أفقي</option></select></label>
   <label>حجم الوصل <select id="sz"><option value="1">كبير</option><option value="0.75">متوسط</option><option value="0.55">صغير</option></select></label>
@@ -68,6 +68,20 @@
   <label>صيغة العمر/الجنس <select id="sxFmt"><option value="agefull">65 year / male</option><option value="short" selected>65Y/M</option><option value="full">Male/65Year</option></select></label>
   <b style="color:#166534">نسخة v405</b>
 </div>
+<div class="bar">
+  <button type="button" onclick="lisDirect('A5', this)">🖨 طباعة مباشرة (ورقة A5)</button>
+  <button type="button" onclick="lisDirect('A4', this)">🖨 مباشرة (ورقة A4)</button>
+  <span id="dpMsg"></span>
+</div>
+<script>
+function lisDirect(paper, btn) {
+  var m = document.getElementById('dpMsg'); btn.disabled = true; m.textContent = '⏳ جاري الطباعة…';
+  fetch('/api/direct-print/receipt/{{ visit['id'] }}?paper=' + paper, { method: 'POST' })
+    .then(function (r) { return r.json(); }).then(function (d) { m.textContent = d.message; })
+    .catch(function () { m.textContent = 'تعذّرت الطباعة المباشرة'; })
+    .finally(function () { btn.disabled = false; });
+}
+</script>
 <div class="bar">التحاليل على الوصل:
   {% for a in abbrs %}<label><input type="checkbox" class="tk" value="{{ a }}" {% if saved_tests is none or a in saved_tests.split(' ، ') %}checked{% endif %}> {{ a }}</label>{% endfor %}
   <span>(وتقدر تكتب على السطر نفسه)</span>
@@ -112,15 +126,7 @@
   IDS.forEach(function (i) { E[i] = document.getElementById(i); });
   var sheet = document.getElementById('sheet'), slip = document.querySelector('.slip'), box = document.querySelector('.slip .in');
   function place() {
-    if (E.paper.value === 'auto') {   // v404: بدون قياس ورقة ثابت، المتصفح يوسّط الوصل داخل حدود الطابعة
-      document.getElementById('custom').style.display = 'none';
-      box.style.zoom = 1; box.style.width = '100%';
-      sheet.style.width = 'auto'; sheet.style.height = 'auto'; sheet.style.overflow = 'visible';
-      slip.style.position = 'static'; slip.style.margin = '0 auto'; slip.style.maxWidth = '100%';
-      slip.style.width = (130 * (+E.sz.value || 1)) + 'mm';
-      document.getElementById('pg').textContent = '@page { margin: 8mm; }';
-      return;
-    }
+    if (E.paper.value === 'auto' || !E.paper.value) E.paper.value = '148x210';   // v416: دائماً قياس محدد وهامش صفر (بلا تاريخ/عنوان المتصفح)
     box.style.width = ''; sheet.style.overflow = ''; slip.style.position = ''; slip.style.margin = ''; slip.style.maxWidth = '';
     var custom = E.paper.value === 'c';
     document.getElementById('custom').style.display = custom ? 'inline' : 'none';
@@ -139,22 +145,11 @@
     slip.style.top = (v === 't' ? m : v === 'b' ? ph - m - sh - .5 : (ph - sh) / 2) + (+E.dy.value || 0) + 'mm';
     document.getElementById('pg').textContent = '@page { size: ' + pw + 'mm ' + ph + 'mm; margin: 0; }';
   }
-  try { var saved = JSON.parse(localStorage.getItem('lisSlip5') || '{}'); IDS.forEach(function (i) { if (saved[i]) E[i].value = saved[i]; }); } catch (e) {}
+  try { var saved = JSON.parse(localStorage.getItem('lisSlip6') || '{}'); IDS.forEach(function (i) { if (saved[i]) E[i].value = saved[i]; }); } catch (e) {}
   place();
-  // v407: A5 والتوسيط بالوسط: عند الطباعة يتوسّط الوصل داخل ورقة الطابعة الفعلية حتى ما ينقص طرفه
-  function safePrint() {
-    var mid = E.pos.value.charAt(1) === 'c' && !(+E.dx.value) && !(+E.dy.value);
-    if (!mid || (E.paper.value !== '148x210' && E.paper.value !== 'auto')) return;
-    document.body.classList.add('v407');
-    var size = E.paper.value === 'auto' ? '' : 'size: A5 ' + (E.ori.value === 'l' ? 'landscape' : 'portrait') + '; ';
-    document.getElementById('pg').textContent = '@page { ' + size + 'margin: 8mm; }';
-    box.style.zoom = E.ori.value === 'l' ? 0.7 : (+E.sz.value || 1);
-  }
-  window.addEventListener('beforeprint', safePrint);
-  window.addEventListener('afterprint', function () { document.body.classList.remove('v407'); place(); });
   IDS.forEach(function (i) { E[i].onchange = function () {
     place();
-    try { var o = {}; IDS.forEach(function (k) { o[k] = E[k].value; }); localStorage.setItem('lisSlip5', JSON.stringify(o)); } catch (e) {}
+    try { var o = {}; IDS.forEach(function (k) { o[k] = E[k].value; }); localStorage.setItem('lisSlip6', JSON.stringify(o)); } catch (e) {}
   }; });
   // إعادة الحساب إذا تغيّر محتوى الوصل أو اكتمل تحميل الـQR
   window.addEventListener('load', place);
