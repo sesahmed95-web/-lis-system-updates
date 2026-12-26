@@ -610,6 +610,7 @@
       <tbody>
         <tr><td>
           <div id="rptResults">{% block report_body %}{% endblock %}</div>
+          {% if ot is defined and ot %}{{ cbc_curves(ot)|safe }}{% endif %}
           {% include "reports/partials/hdr_fit.html" %}{% include "reports/partials/title_override.html" %}
           {% include "reports/partials/fmt_style.html" %}{% if is_design_preview %}{% include "reports/partials/fmt_editor.html" %}{% endif %}
 

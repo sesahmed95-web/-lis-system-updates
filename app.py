@@ -23864,6 +23864,32 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
             return jsonify(ok=False, error="ما قدرت أقرأ طلباً واضحاً من هذه الصورة. جرّب صورة أوضح أو أدخله يدوياً.")
         return jsonify(ok=True, requests=out)
 
+    @bp.route("/ai/api/extract-abbr", methods=["POST"])
+    def ai_extract_abbr():
+        """يقرأ المختصرات/صور الخلايا ويرجّعها للمراجعة — لا يحفظ شيئاً."""
+        if not session.get("user_id"):
+            return jsonify(ok=False, error="سجّل الدخول أولاً."), 401
+        cfg = _cfg()
+        if not cfg["enabled"] or not (cfg["key"] or cfg.get("vkey")):
+            return jsonify(ok=False, error="فعّل المساعد وأدخل مفتاح الذكاء من الإعدادات.")
+        img = str((request.get_json(silent=True) or {}).get("image") or "")
+        if not img or len(img) > 7000000:
+            return jsonify(ok=False, error="الصورة فارغة أو كبيرة جداً.")
+        prompt = ('This image is from a hematology lab: a list of abbreviations/symbols with meanings, a hand-drawn cell symbol, or a blood cell photo. '
+                  'Return JSON only: {"items":[{"field":"RBC|WBC|Platelet|Conclusion|*","code":"","glyph":"","meaning":""}]}. '
+                  'Copy written codes and meanings exactly. For a single cell picture or drawing give one item naming the morphology; if unsure return an empty list. Never guess.')
+        try:
+            m = re.search(r"\{.*\}", _call_ai_vision(cfg, prompt, img, "image/jpeg"), re.S)
+            rows = json.loads(m.group(0)).get("items") if m else []
+        except _AIErr as e:
+            return jsonify(ok=False, error=str(e))
+        except Exception:
+            rows = []
+        items = [{k: str(r.get(k) or "")[:300] for k in ("field", "code", "glyph", "meaning")} for r in (rows or [])[:60] if isinstance(r, dict)]
+        if not items:
+            return jsonify(ok=False, error="ما قدرت أقرأ شيئاً واضحاً. اكتب المعنى يدوياً.")
+        return jsonify(ok=True, items=items)
+
     @bp.route("/ai/api/extract-prices", methods=["POST"])
     def ai_extract_prices():
         """v206: يقرأ قائمة أسعار/كلف مختبر شريك من صورة ويرجّع صفوف للمراجعة — ما يحفظ شي."""
@@ -28199,37 +28225,149 @@ button.g{background:#e2e8f0;color:#14213D}button.x{background:#b91c1c}
 .pal button{font-size:20px;padding:4px 10px;background:#f1f5f9;color:#14213D;border:1px solid #cbd5e1}
 table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #e2e8f0;padding:6px;text-align:right;vertical-align:top;font-size:13px}
 td img{height:34px;border:1px solid #cbd5e1;border-radius:4px}
-#cv{max-width:100%;border:1px dashed #64748b;cursor:crosshair;display:none}
+#cv{touch-action:none;background:#fff;max-width:100%;border:1px dashed #64748b;cursor:crosshair;display:none}
 </style></head><body>
-<div class="c"><a href="/" style="text-decoration:none">🔙 الرئيسية</a></div>
+<div class="c"><button type="button" id="bk">↩ رجوع للصفحة السابقة</button> &nbsp; <a href="/" style="text-decoration:none">🏠 الرئيسية</a></div>
 <div class="c"><h2>إضافة / تعديل</h2>
 <div class="r"><input id="f" placeholder="الحقل: RBC أو WBC أو Conclusion أو * للكل" style="width:260px" value="*">
 <input id="c" placeholder="كود قصير (مثلاً tc)" dir="ltr" style="width:170px">
 <input id="g" placeholder="الرمز" style="width:90px;font-size:18px;text-align:center">
 <textarea id="m" rows="2" placeholder="المعنى الكامل (يقبل عدة أسطر)" dir="ltr" style="flex:1;min-width:240px"></textarea></div>
 <div class="pal r" id="pal"></div>
-<div class="r"><label>📷 رمز من صورة: <input type="file" id="fi" accept="image/*"></label><span style="color:#64748b">حدّد بالماوس الجزء المطلوب من الرسمة</span></div>
+<div class="r"><label>📁 صورة: <input type="file" id="fi" accept="image/*"></label>
+<button type="button" class="g" id="cam">📷 الكاميرا</button><button type="button" class="g" id="drw">✏️ رسم باليد</button>
+<button type="button" class="g" id="full">استعمال الصورة كاملة</button><button type="button" id="ai">🤖 اقرأ المختصرات من الصورة</button></div>
+<div style="color:#64748b">حدّد بالماوس أو الإصبع الجزء المطلوب. الصورة تبقى ظاهرة بعد الحفظ حتى تقص منها مختصر ثاني.</div>
+<div id="vb" style="display:none"><video id="vd" autoplay playsinline style="max-width:100%"></video><br><button type="button" id="snap">التقاط</button></div>
+<div id="ail"></div>
 <canvas id="cv"></canvas><div class="r"><img id="pv" style="height:50px;display:none;border:1px solid #cbd5e1">
 <button id="sv">حفظ</button><button class="g" id="cl">جديد</button></div><div id="msg" style="color:#b91c1c"></div></div>
 <div class="c"><h2>القاموس</h2><table><thead><tr><th>الحقل</th><th>الكود</th><th>الرمز</th><th>المعنى</th><th>صورة</th><th>الاستعمال</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
 <script>
 var items=[],cur=0,img='';
-['⊙','◯','⬭','⬯','💧','⌇','●','○','▲','✚','✱','⇒','▶','↓','↑'].forEach(function(s){var b=document.createElement('button');b.type='button';b.textContent=s;b.onclick=function(){document.getElementById('g').value=s};document.getElementById('pal').appendChild(b)});
+var SY=[];
+function syms(){fetch('/api/abbr/symbols',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){SY=j.items||[];var P=document.getElementById('pal');P.innerHTML='';SY.forEach(function(x){var b=document.createElement('button');b.type='button';b.textContent=x.glyph;b.title=x.name;b.onclick=function(){g.value=x.glyph;msg.textContent=x.glyph+' : '+x.name};P.appendChild(b)});[['➕ رمز',0],['✏️ تعديل رمز',1],['🗑 حذف رمز',2]].forEach(function(o){var b=document.createElement('button');b.type='button';b.textContent=o[0];b.style.fontSize='13px';b.onclick=function(){symEdit(o[1])};P.appendChild(b)});load()})}
+function symEdit(mode){var gl=g.value.trim()||(prompt('الرمز:')||'').trim();if(!gl)return;var old=SY.filter(function(x){return x.glyph===gl})[0],nm='';if(mode===2){if(!old||!confirm('حذف الرمز '+gl+' من الأزرار؟'))return}else{nm=prompt('اسم الرمز '+gl+':',old?old.name:'');if(!nm)return}post('/api/abbr/symbols',{glyph:gl,name:nm,delete:mode===2}).then(syms)}
+function post(u,o){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){return r.json()})}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function load(){fetch('/api/abbr',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){items=j.items||[];var h='';items.forEach(function(e,i){h+='<tr><td>'+esc(e.field)+'</td><td dir="ltr">'+esc(e.code)+'</td><td style="font-size:20px">'+esc(e.glyph)+'</td><td dir="ltr" style="white-space:pre-line">'+esc(e.meaning)+'</td><td>'+(e.image?'<img src="'+e.image+'">':'')+'</td><td>'+e.uses+'</td><td><button class="g" onclick="ed('+i+')">تعديل</button> <button class="x" onclick="del('+e.id+')">حذف</button></td></tr>'});document.getElementById('tb').innerHTML=h})}
+function load(){fetch('/api/abbr',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){items=j.items||[];var h='';items.forEach(function(e,i){h+='<tr><td>'+esc(e.field)+'</td><td dir="ltr">'+esc(e.code)+'</td><td style="font-size:20px" title="'+esc(symName(e.glyph))+'">'+esc(e.glyph)+'</td><td dir="ltr" style="white-space:pre-line">'+esc(e.meaning)+'</td><td>'+(e.image?'<img src="'+e.image+'">':'')+'</td><td>'+e.uses+'</td><td><button class="g" onclick="ed('+i+')">تعديل</button> <button class="x" onclick="del('+e.id+')">حذف</button></td></tr>'});document.getElementById('tb').innerHTML=h})}
 function ed(i){var e=items[i];cur=e.id;img=e.image||'';f.value=e.field;c.value=e.code;g.value=e.glyph;m.value=e.meaning;pv.src=img;pv.style.display=img?'':'none';scrollTo(0,0)}
 function del(id){if(!confirm('حذف هذا السطر؟'))return;fetch('/api/abbr/delete',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).then(load)}
-function clr(){cur=0;img='';f.value='*';c.value='';g.value='';m.value='';pv.style.display='none';cv.style.display='none';msg.textContent=''}
+function clr(){cur=0;img='';f.value='*';c.value='';g.value='';m.value='';pv.style.display='none';msg.textContent=''}
 document.getElementById('cl').onclick=clr;
 document.getElementById('sv').onclick=function(){fetch('/api/abbr/save',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:cur||null,field:f.value,code:c.value,glyph:g.value,meaning:m.value,image:img})}).then(function(r){return r.json()}).then(function(j){if(j.ok){clr();load()}else msg.textContent=j.error||'تعذر الحفظ'})};
-var im0=null,sx=0,sy=0,dr=false,ctx=cv.getContext('2d');
-fi.onchange=function(){var fl=fi.files[0];if(!fl)return;var u=URL.createObjectURL(fl);im0=new Image();im0.onload=function(){var k=Math.min(1,700/im0.width);cv.width=im0.width*k;cv.height=im0.height*k;ctx.drawImage(im0,0,0,cv.width,cv.height);cv.style.display='block'};im0.src=u};
-function pos(e){var r=cv.getBoundingClientRect(),t=e.touches?e.touches[0]:e;return[(t.clientX-r.left)*cv.width/r.width,(t.clientY-r.top)*cv.height/r.height]}
-cv.onmousedown=function(e){var p=pos(e);sx=p[0];sy=p[1];dr=true};
-cv.onmousemove=function(e){if(!dr)return;var p=pos(e);ctx.drawImage(im0,0,0,cv.width,cv.height);ctx.strokeStyle='#dc2626';ctx.lineWidth=2;ctx.strokeRect(sx,sy,p[0]-sx,p[1]-sy)};
-cv.onmouseup=function(e){if(!dr)return;dr=false;var p=pos(e),x=Math.min(sx,p[0]),y=Math.min(sy,p[1]),w=Math.abs(p[0]-sx),h=Math.abs(p[1]-sy);if(w<8||h<8)return;var o=document.createElement('canvas'),k=Math.min(1,160/Math.max(w,h));o.width=w*k;o.height=h*k;ctx.drawImage(im0,0,0,cv.width,cv.height);o.getContext('2d').drawImage(cv,x,y,w,h,0,0,o.width,o.height);img=o.toDataURL('image/png');pv.src=img;pv.style.display=''};
+function symName(k){var x=SY.filter(function(y){return y.glyph===k})[0];return x?x.name:''}
+var im0=null,sx=0,sy=0,dr=false,draw=false,stream=null,ctx=cv.getContext('2d');
+function show(u){draw=false;im0=new Image();im0.onload=function(){var k=Math.min(1,900/Math.max(im0.width,im0.height));cv.width=im0.width*k;cv.height=im0.height*k;ctx.drawImage(im0,0,0,cv.width,cv.height);cv.style.display='block';whole()};im0.src=u}
+function shrink(src,x,y,w,h,max,type){var o=document.createElement('canvas'),k=Math.min(1,max/Math.max(w,h));o.width=w*k;o.height=h*k;var c2=o.getContext('2d');c2.fillStyle='#fff';c2.fillRect(0,0,o.width,o.height);c2.drawImage(src,x,y,w,h,0,0,o.width,o.height);return o.toDataURL(type,0.85)}
+function setimg(u){img=u;pv.src=u;pv.style.display=''}
+function whole(){if(cv.style.display!=='none')setimg(shrink(cv,0,0,cv.width,cv.height,360,'image/jpeg'))}
+full.onclick=function(){if(im0&&!draw)ctx.drawImage(im0,0,0,cv.width,cv.height);whole()};
+fi.onchange=function(){if(fi.files[0])show(URL.createObjectURL(fi.files[0]))};
+function stop(){if(stream)stream.getTracks().forEach(function(t){t.stop()});stream=null;vb.style.display='none'}
+cam.onclick=function(){if(stream){stop();return}function fb(){fi.setAttribute('capture','environment');fi.click();fi.removeAttribute('capture');msg.textContent='تعذر فتح الكاميرا المباشرة، اختر الصورة من الملفات.'}if(!navigator.mediaDevices){fb();return}navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(st){stream=st;vd.srcObject=st;vb.style.display=''}).catch(fb)};
+snap.onclick=function(){var o=document.createElement('canvas');o.width=vd.videoWidth;o.height=vd.videoHeight;if(!o.width)return;o.getContext('2d').drawImage(vd,0,0);show(o.toDataURL('image/jpeg',0.92));stop()};
+drw.onclick=function(){stop();draw=true;im0=null;img='';pv.style.display='none';cv.width=360;cv.height=240;cv.style.display='block';ctx.fillStyle='#fff';ctx.fillRect(0,0,360,240)};
+function pos(e){var r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]}
+cv.onpointerdown=function(e){var p=pos(e);sx=p[0];sy=p[1];dr=true;cv.setPointerCapture(e.pointerId);if(draw){ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(sx,sy)}};
+cv.onpointermove=function(e){if(!dr)return;var p=pos(e);if(draw){ctx.lineTo(p[0],p[1]);ctx.stroke();return}ctx.drawImage(im0,0,0,cv.width,cv.height);ctx.strokeStyle='#dc2626';ctx.lineWidth=2;ctx.strokeRect(sx,sy,p[0]-sx,p[1]-sy)};
+cv.onpointerup=function(e){if(!dr)return;dr=false;if(draw){whole();return}var p=pos(e),x=Math.min(sx,p[0]),y=Math.min(sy,p[1]),w=Math.abs(p[0]-sx),h=Math.abs(p[1]-sy);ctx.drawImage(im0,0,0,cv.width,cv.height);if(w<8||h<8)return;setimg(shrink(cv,x,y,w,h,360,'image/png'))};
+ai.onclick=function(){if(cv.style.display==='none'){msg.textContent='اختر أو صوّر صورة أولاً.';return}if(im0&&!draw)ctx.drawImage(im0,0,0,cv.width,cv.height);ail.textContent='جاري قراءة الصورة...';post('/ai/api/extract-abbr',{image:cv.toDataURL('image/jpeg',0.9).split(',')[1]}).then(function(j){ail.textContent=j.ok?'راجع ثم اضغط «نقل» واضغط حفظ:':(j.error||'تعذرت القراءة');(j.items||[]).forEach(function(x){var d=document.createElement('div'),b=document.createElement('button');b.type='button';b.className='g';b.textContent='نقل';b.onclick=function(){c.value=x.code;g.value=x.glyph;m.value=x.meaning;f.value=x.field||'*';cur=0;scrollTo(0,0)};d.textContent=[x.field,x.code,x.glyph,x.meaning].filter(Boolean).join(' | ')+'  ';d.appendChild(b);ail.appendChild(d)})}).catch(function(){ail.textContent='تعذرت القراءة.'})};
+bk.onclick=function(){stop();var u=new URLSearchParams(location.search).get('back');if(!u||u.charAt(0)!=='/'||u.charAt(1)==='/'||u.indexOf(String.fromCharCode(92))>=0)u='';if(window.opener){window.close();setTimeout(function(){location.href=u||'/'},600)}else if(u)location.href=u;else history.back()};
+syms();
 load();
 </script></body></html>"""
+
+
+_V412_SYMS = [("⊙", "Target cells"), ("◯", "دائرة كبيرة"), ("⬭", "Cigar cells"), ("⬯", "شكل بيضوي"), ("💧", "Tear drop cells"),
+              ("⌇", "Fragmented RBCs"), ("●", "دائرة ممتلئة"), ("○", "دائرة صغيرة"), ("▲", "مثلث"), ("✚", "علامة زائد"),
+              ("✱", "نجمة"), ("⇒", "يؤدي إلى"), ("▶", "مؤشر"), ("↓", "منخفض / Decreased"), ("↑", "مرتفع / Increased")]
+
+
+@app.route("/api/abbr/symbols", methods=["GET", "POST"])
+@login_required
+def v412_symbols():
+    db = get_db()
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='abbr_symbols'").fetchone():
+        db.execute("CREATE TABLE abbr_symbols (glyph TEXT PRIMARY KEY, name TEXT NOT NULL)")
+        db.executemany("INSERT INTO abbr_symbols VALUES (?, ?)", _V412_SYMS)
+        db.commit()
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        gl, nm = str(d.get("glyph") or "").strip()[:8], str(d.get("name") or "").strip()[:80]
+        if gl and d.get("delete"):
+            db.execute("DELETE FROM abbr_symbols WHERE glyph=?", (gl,))
+        elif gl and nm:
+            db.execute("INSERT INTO abbr_symbols VALUES (?, ?) ON CONFLICT(glyph) DO UPDATE SET name=excluded.name", (gl, nm))
+        db.commit()
+    return jsonify(ok=True, items=[dict(r) for r in db.execute("SELECT glyph, name FROM abbr_symbols ORDER BY rowid")])
+
+
+def _v412_curves_html(ot):
+    """صورة منحنيات جهاز CBC أسفل نتائج تقرير CBC فقط. أي خطأ يرجّع فراغ حتى لا يتأثر التقرير."""
+    try:
+        db = get_db()
+        row = db.execute("SELECT c.data d FROM cbc_curves c JOIN order_tests t ON t.id=c.order_test_id "
+                         "JOIN test_definitions td ON td.id=t.test_definition_id WHERE t.id=? AND td.code='CBC'", (ot["id"],)).fetchone()
+        if row:
+            return ('<div style="text-align:center;margin-top:6px;page-break-inside:avoid">'
+                    '<img src="%s" style="max-width:100%%;max-height:34mm"></div>' % row["d"])
+    except Exception:
+        pass
+    return ""
+
+
+app.jinja_env.globals["cbc_curves"] = _v412_curves_html
+
+
+@app.route("/api/cbc-curves/<int:order_test_id>", methods=["POST"])
+@login_required
+def v412_curves_save(order_test_id):
+    db = get_db()
+    data = str((request.get_json(silent=True) or {}).get("image") or "")
+    if data and (not re.fullmatch(r"data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+", data) or len(data) > 900000):
+        return jsonify(ok=False, error="صورة غير صالحة أو كبيرة")
+    db.execute("CREATE TABLE IF NOT EXISTS cbc_curves (order_test_id INTEGER PRIMARY KEY, data TEXT)")
+    if data:
+        db.execute("INSERT OR REPLACE INTO cbc_curves VALUES (?, ?)", (order_test_id, data))
+    else:
+        db.execute("DELETE FROM cbc_curves WHERE order_test_id=?", (order_test_id,))
+    db.commit()
+    return jsonify(ok=True)
+
+
+_V412_CURVES_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>منحنيات CBC</title>
+<style>body{font:15px Tahoma,sans-serif;background:#f1f5f9;margin:0;padding:14px}button{padding:8px 14px;border:0;border-radius:8px;background:#26529C;color:#fff;margin:4px;cursor:pointer}canvas,img{max-width:100%;background:#fff}#cv{touch-action:none;cursor:crosshair}</style></head><body>
+<button id="bk">↩ رجوع</button> <b id="nm"></b><p><select id="ot"></select> <label>صورة شاشة الجهاز: <input type="file" id="fi" accept="image/*"></label></p>
+<p>يقص المنحنيات تلقائياً (ترتيب شاشة DxH 520). إذا القص غير دقيق اختر المنحنى واسحب مربعاً حوله.</p>
+<select id="wh"><option value="0">RBC</option><option value="1">PLT</option><option value="2">Scattergram</option></select><br><canvas id="cv"></canvas>
+<h3>الذي سيطبع أسفل النتائج</h3><img id="pv"><br><button id="sv">حفظ</button><button id="rm">حذف المنحنيات</button><div id="msg"></div>
+<script>
+var L=__DATA__,im=null,x=cv.getContext('2d'),R=[[.44,.662,.2,.14],[.742,.478,.202,.14],[.16,.748,.145,.207]],out='',sx,sy,dr=false;
+L.forEach(function(o){ot.add(new Option(o.name,o.id))});if(!L.length)msg.textContent='لا يوجد CBC بهذه الزيارة.';
+function saved(){var o=L[ot.selectedIndex];out='';pv.src=o&&o.data||''}ot.onchange=saved;saved();
+function base(){x.drawImage(im,0,0,cv.width,cv.height);x.strokeStyle='#dc2626';x.lineWidth=2;R.forEach(function(r){x.strokeRect(r[0]*cv.width,r[1]*cv.height,r[2]*cv.width,r[3]*cv.height)})}
+function make(){var o=document.createElement('canvas'),H=260,W=R.map(function(r){return r[2]*im.width/(r[3]*im.height)*H});o.width=W[0]+W[1]+W[2]+40;o.height=H;var c=o.getContext('2d'),p=0;c.fillStyle='#fff';c.fillRect(0,0,o.width,H);R.forEach(function(r,i){c.drawImage(im,r[0]*im.width,r[1]*im.height,r[2]*im.width,r[3]*im.height,p,0,W[i],H);p+=W[i]+20});out=o.toDataURL('image/jpeg',.9);pv.src=out}
+fi.onchange=function(){if(!fi.files[0])return;im=new Image();im.onload=function(){var k=Math.min(1,900/im.width);cv.width=im.width*k;cv.height=im.height*k;base();make()};im.src=URL.createObjectURL(fi.files[0])};
+function pos(e){var r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
+cv.onpointerdown=function(e){if(!im)return;var p=pos(e);sx=p[0];sy=p[1];dr=true;cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=function(e){if(!dr)return;dr=false;var p=pos(e),w=Math.abs(p[0]-sx),h=Math.abs(p[1]-sy);if(w<.02||h<.02)return;R[+wh.value]=[Math.max(0,Math.min(sx,p[0])),Math.max(0,Math.min(sy,p[1])),w,h];base();make()};
+function send(d){var o=L[ot.selectedIndex];if(!o)return;fetch('/api/cbc-curves/'+o.id,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:d})}).then(function(r){return r.json()}).then(function(j){msg.textContent=j.ok?'تم ✔':j.error;if(j.ok){o.data=d;saved()}})}
+sv.onclick=function(){if(out)send(out);else msg.textContent='اختر صورة أولاً.'};rm.onclick=function(){if(confirm('حذف؟'))send('')};
+bk.onclick=function(){if(window.opener){window.close()}else history.back()};
+</script></body></html>"""
+
+
+@app.route("/cbc-curves/<int:visit_id>")
+@login_required
+def v412_curves_page(visit_id):
+    db = get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS cbc_curves (order_test_id INTEGER PRIMARY KEY, data TEXT)")
+    rows = db.execute("SELECT t.id id, td.name name, c.data data FROM order_tests t JOIN orders o ON o.id=t.order_id "
+                      "JOIN test_definitions td ON td.id=t.test_definition_id LEFT JOIN cbc_curves c ON c.order_test_id=t.id "
+                      "WHERE o.visit_id=? AND td.code='CBC'", (visit_id,)).fetchall()
+    data = json.dumps([dict(r) for r in rows]).replace("<", "\\u003c")
+    return Response(_V412_CURVES_PAGE.replace("__DATA__", data), mimetype="text/html")
 
 
 @app.route("/abbr-dictionary")

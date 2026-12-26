@@ -3163,7 +3163,7 @@ window.__aiSymResolve = function (values) {
 (function () {
   var D = [], pop = null, list = [], sel = 0, tgt = null, tok = null;
   function load() { fetch('/api/abbr', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) { D = j.items || []; }).catch(function () {}); }
-  load();
+  load(); window.addEventListener('focus', load);
   function ok(el) { return el && el.tagName === 'TEXTAREA' && (el.hasAttribute('data-param-name') || /lm-note|st-note|st-v|st-stx/.test(el.className)); }
   function fieldOK(e, el) {
     var f = String(e.field || '*').toLowerCase().trim(); if (f === '*') return true;
@@ -3197,6 +3197,7 @@ window.__aiSymResolve = function (values) {
     list.forEach(function (e, i) {
       var d = document.createElement('div'); d.style.cssText = 'padding:5px 10px;cursor:pointer;white-space:pre-line;' + (i === sel ? 'background:#26529C;color:#fff' : '');
       d.textContent = (e.glyph ? e.glyph + '  ' : '') + (e.code ? e.code + '  —  ' : '') + e.meaning.replace(/\n/g, ' ');
+      if (e.image) { var im = document.createElement('img'); im.src = e.image; im.style.cssText = 'height:28px;margin-right:8px;vertical-align:middle'; d.appendChild(im); }
       d.addEventListener('mousedown', function (ev) { ev.preventDefault(); accept(i); });
       pop.appendChild(d);
     });
@@ -3227,9 +3228,11 @@ window.__aiSymResolve = function (values) {
   }, true);
   document.addEventListener('focusout', function () { setTimeout(close, 150); }, true);
   window.addEventListener('load', function () {
-    var a = document.createElement('a'); a.href = '/abbr-dictionary'; a.target = '_blank'; a.className = 'no-print'; a.textContent = '📖 قاموس الاختصارات';
+    var a = document.createElement('a'); a.href = '/abbr-dictionary?back=' + encodeURIComponent(location.pathname + location.search); a.target = '_blank'; a.className = 'no-print'; a.textContent = '📖 قاموس الاختصارات';
     a.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:9000;background:#26529C;color:#fff;padding:6px 12px;border-radius:16px;font:12px Tahoma;text-decoration:none';
     document.body.appendChild(a);
+    var b = document.createElement('a'); b.href = '/cbc-curves/{{ visit.id }}'; b.className = 'no-print'; b.textContent = '📈 منحنيات CBC';
+    b.target = '_blank'; b.style.cssText = a.style.cssText; b.style.bottom = '44px'; document.body.appendChild(b);
   });
 })();
 </script>
