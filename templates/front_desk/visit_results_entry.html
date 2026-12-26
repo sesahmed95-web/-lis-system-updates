@@ -54,6 +54,25 @@
     <span id="prevVisitsCountMsg" class="muted" style="font-size:11px;"></span>
   </label>
   <script>
+    document.addEventListener('DOMContentLoaded', function () {   /* v414: زر إرفاق النتيجة السابقة */
+      var sel = document.getElementById('prevVisitsCount'); if (!sel) return;
+      sel.closest('label').style.display = 'none';
+      fetch('/api/visits/{{ visit['id'] }}/prev-available').then(function (r) { return r.json(); }).then(function (d) {
+        if (!d.ok || !d.count) return;
+        var box = document.createElement('span'), more = sel.closest('details');
+        function btn(text, n) {
+          var b = document.createElement('button'); b.type = 'button'; b.className = 'btn small' + (+sel.value === n ? '' : ' secondary'); b.textContent = text;
+          b.onclick = function () { sel.value = String(n); lisSavePrevCount(n); draw(); }; box.appendChild(b);
+        }
+        function draw() {
+          box.innerHTML = '';
+          if (+sel.value === 0) { btn('📎 إرفاق النتيجة السابقة', 1); return; }
+          for (var i = 1; i <= d.count; i++) btn(i === 1 ? '✓ آخر نتيجة' : 'آخر ' + i, i);
+          btn('✖ بدون السابقة', 0);
+        }
+        draw(); more.parentNode.insertBefore(box, more);
+      });
+    });
     function lisSavePrevCount(v) {
       var fd = new FormData(); fd.append('count', v);
       fetch("{{ url_for('api_set_visit_prev_count', visit_id=visit['id']) }}", {method: 'POST', body: fd})
@@ -2722,17 +2741,39 @@ window.lisCamShoot = window.lisCamShoot || function (onFile) {
     q('.lm-up').onclick = function () {
       var f = (q('.lm-file').files && q('.lm-file').files[0]) || _picked;
       if (!f) { msg('اختر صورة أولاً (زر «اختر صورة»، أو الصق لقطة بـ Ctrl+V، أو اسحبها هنا).', true); return; }
-      var fd = new FormData(); fd.append('file', f); fd.append('mode', q('.lm-mode').value);
+      draft('put', { file: f, name: f.name, mode: q('.lm-mode').value });   /* v413: نسخة محلية حتى يكتمل الرفع */
+      var fd = new FormData(); fd.append('file', f, f.name); fd.append('mode', q('.lm-mode').value);
       msg('جاري الرفع والتنظيف…');
       fetch('/api/order-tests/' + id + '/media', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (d) {
+        draft('delete'); var rb = q('.lm-resume'); if (rb) rb.remove();
         if (!d.ok) { msg(d.error || 'فشل الرفع', true); return; }
         q('.lm-file').value = ''; _picked = null; q('.lm-fname').textContent = ''; msg('تم ✓'); load(); if (window.__hbAuto) window.__hbAuto(id);
         /* غير Hb: اقرأ القيم تلقائياً وعبّها أمام كل باراميتر (للمراجعة، لا يحفظ) */
         if (!(window.__hbAutoMap && window.__hbAutoMap[id]) && document.querySelector('[name^="ot' + id + '_param_"]')) {
           setTimeout(function () { try { if (q('.lm-ai').style.display !== 'none') q('.lm-ai').click(); } catch (e) {} }, 900);
         }
-      }).catch(function () { msg('تعذر الاتصال بالبرنامج', true); });
+      }).catch(function () { msg('ما اكتمل الرفع، الصورة محفوظة على هذه الحاسبة', true); offer(); });
     };
+    function draft(op, val, cb) {
+      try {
+        var o = indexedDB.open('lis_upload_drafts', 1);
+        o.onupgradeneeded = function () { o.result.createObjectStore('d'); };
+        o.onsuccess = function () {
+          var s = o.result.transaction('d', op === 'get' ? 'readonly' : 'readwrite').objectStore('d');
+          var r = op === 'put' ? s.put(val, id) : s[op](id);
+          r.onsuccess = function () { if (cb) cb(r.result); };
+        };
+      } catch (e) {}
+    }
+    function offer() {
+      draft('get', null, function (v) {
+        if (!v || q('.lm-resume')) return;
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'btn small lm-resume'; b.textContent = '↻ إكمال رفع الصورة';
+        b.onclick = function () { q('.lm-mode').value = v.mode; q('.lm-file').value = ''; var f = v.file; if (!f.name) f = new File([f], v.name, { type: f.type }); setPicked(f); q('.lm-up').click(); };
+        q('.lm-up').parentNode.appendChild(b); box.open = true;
+      });
+    }
+    offer();
     q('.lm-thumbs').onclick = function (e) {
       var cb = e.target.closest('[data-crop]');
       if (cb) {

@@ -3,18 +3,19 @@
 {% set rs = report_style('cbc') %}
 {% set esr_blk = cbc_esr_html(order_test_id) if cbc_esr_html is defined else '' %}
 <div id="a4fill">
+{% set pcols = (prev_cols if prev_cols else ([previous_visit_date] if previous_visit_date else [])) if show_prev_values else [] %}
+{% macro hd(key, default) %}<span class="cbc-h" data-k="{{ key }}">{{ cbc_head(key, default) }}</span>{% endmacro %}
 {% if rs.id in ('lab_table', 'lab_plain') %}
 {# ===== ستايل «جدول المختبر» (Investigation / Result / Reference Range according to age / Previous Result) ===== #}
 {% set o = rs.opts %}
-{% set show_prev_col = (rs.id == 'lab_table' and o.show_prev and show_prev_values and previous_visit_date) %}
 {% set can_hide = is_design_preview|default(false) %}
 {% set hidden = o.hide or [] %}
 <style>
   .lt-cbc { width:100%; border-collapse:collapse; direction:ltr; font-family:Arial, Helvetica, sans-serif; font-size:{{ result_value_font_size|default(16) }}px; color:#000; }
   .lt-cbc thead th { border-top:2px solid {{ o.line }}; border-bottom:2px solid {{ o.line }}; padding:6px 8px; text-align:center; font-weight:700;
-                     font-family:"Times New Roman", serif; text-decoration:underline; font-size:1.02em; }
+                     font-family:"Times New Roman", serif; text-decoration:underline; font-size:1em; }
   .lt-cbc thead th.c-name { text-align:left; }
-  .lt-cbc thead th small { font-weight:400; text-decoration:none; font-size:.78em; margin-inline-start:4px; }
+  .lt-cbc thead th small { font-weight:400; text-decoration:none; font-size:1em; margin-inline-start:4px; }
   .lt-cbc td { padding:3px 8px; text-align:center; }
   .lt-cbc td.c-name { text-align:left; font-weight:700; }
   .lt-cbc td.c-res { font-weight:600; }
@@ -36,15 +37,15 @@
   .lt-prevnote b { color:#14213D; }
 </style>
 {% set ucol = o.unit_col %}
-{% set ncols = 3 + (1 if ucol else 0) + (1 if show_prev_col else 0) %}
+{% set ncols = 3 + (1 if ucol else 0) + (pcols|length) %}
 {% if o.title_top %}<div class="lt-title">{{ o.title_text or 'Complete Blood Count (CBC)' }}</div>{% endif %}
 <table class="lt-cbc">
   <thead>
     <tr>
-      <th class="c-name">Investigation</th><th>Result</th>
-      {% if ucol %}<th>Unit</th>{% endif %}
-      <th>Reference Range{% if o.range_note %} <small>({{ o.range_note }})</small>{% endif %}</th>
-      {% if show_prev_col %}<th>{{ o.prev_title or 'Previous Result' }}</th>{% endif %}
+      <th class="c-name">{{ hd('test', 'Test') }}</th><th>{{ hd('result', 'Result') }}</th>
+      {% if ucol %}<th>{{ hd('units', 'Unit') }}</th>{% endif %}
+      <th>{{ hd('range', 'Reference Range') }}{% if o.range_note %} <small>({{ o.range_note }})</small>{% endif %}</th>
+      {% for d in pcols %}<th>{{ hd('previous', o.prev_title or 'Previous Result') }} <small>{{ d }}</small></th>{% endfor %}
     </tr>
   </thead>
   <tbody>
@@ -61,16 +62,13 @@
       <td class="c-res"><span{% if abn %} class="abn"{% endif %}>{{ row.result }}</span>{% if o.show_unit and not ucol and row.unit and rv %}<span class="u">{{ row.unit }}</span>{% endif %}</td>
       {% if ucol %}<td class="c-unit">{{ row.unit }}{% if can_hide %}<button type="button" class="lt-x lt-e" title="تعديل الوحدة" onclick="rsUnit({{ row.name|tojson }}, {{ (row.unit or '')|tojson }})">✎</button>{% endif %}</td>{% endif %}
       <td class="c-ref">{% if lo is not none and hi is not none %}{{ '%g'|format(lo) }}-{{ '%g'|format(hi) }}{% elif lo is not none %}&gt; {{ '%g'|format(lo) }}{% elif hi is not none %}&lt; {{ '%g'|format(hi) }}{% endif %}</td>
-      {% if show_prev_col %}<td class="c-prev">{{ row.previous }}</td>{% endif %}
+      {% for d in pcols %}<td class="c-prev">{% if prev_cols %}{% for h in row.history if h.date == d %}{% if loop.first %}{{ h.value }}{% endif %}{% endfor %}{% else %}{{ row.previous }}{% endif %}</td>{% endfor %}
     </tr>
     {% endif %}
     {% endfor %}{% endfor %}
   </tbody>
   <tfoot><tr><td colspan="{{ ncols }}"></td></tr></tfoot>
 </table>
-{% if show_prev_col %}
-<div class="lt-prevnote">نتائج زيارة سابقة بتاريخ: <b>{{ previous_visit_date }}</b></div>
-{% endif %}
 {# ESR: لو عند المريض ESR بنفس الزيارة ينزل تلقائياً تحت جدول CBC (داخل نفس الورقة) #}
 {{ esr_blk }}
 {% if can_hide %}
@@ -115,24 +113,26 @@ function rsHide(key, row) {
 <style>.cbc-main td:not(:first-child), .cbc-main th { text-align:center !important; }</style>
 <table class="data-table cbc-main" style="text-align:center; direction:ltr;{% if row_spacing_px %} --row-pad-override:{{ row_spacing_px }}px;{% endif %}">
   <tr>
-    <th rowspan="2">Test</th><th rowspan="2">result</th><th rowspan="2">units</th>
-    <th colspan="2">Normal Range (Age and Sex related)</th>
+    <th rowspan="2">{{ hd('test', 'Test') }}</th><th rowspan="2">{{ hd('result', 'result') }}</th><th rowspan="2">{{ hd('units', 'units') }}</th>
+    <th colspan="2">{{ hd('range', 'Normal Range (Age and Sex related)') }}</th>
+    {% for d in pcols %}<th rowspan="2">{{ hd('previous', 'Previous') }} <span style="font-weight:400;">{{ d }}</span></th>{% endfor %}
   </tr>
   <tr>
-    <th>low</th><th>high</th>
+    <th>{{ hd('low', 'low') }}</th><th>{{ hd('high', 'high') }}</th>
   </tr>
   {% for group in cbc_groups %}
     {% if not loop.first %}
-    <tr class="cbc-group-gap"><td colspan="5"></td></tr>
+    <tr class="cbc-group-gap"><td colspan="{{ 5 + pcols|length }}"></td></tr>
     {% endif %}
     {% for row in group %}
     {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and row.flag) else none %}
     <tr{% if row.highlight %} style="background:#FFF59D;"{% endif %}>
       <td class="editable-label" style="text-align:left; font-weight:bold;">{{ row.name }}</td>
-      <td class="res-cell" style="text-align:center;">{% if show_result_flag and row.flag and row.flag != 'Normal' %}<span class="flag-badge" style="{% if auto_color %}color:{{ auto_color }};{% endif %}">{{ row.flag }}</span>{% endif %}<span class="res-num"{% if auto_color %} style="color:{{ auto_color }};"{% endif %}>{{ row.result }}</span>{% if show_prev_values and row.previous %}<span class="prev-inline" style="display:block;">Prev: {{ row.previous }}</span>{% endif %}</td>
+      <td class="res-cell" style="text-align:center;">{% if show_result_flag and row.flag and row.flag != 'Normal' %}<span class="flag-badge" style="{% if auto_color %}color:{{ auto_color }};{% endif %}">{{ row.flag }}</span>{% endif %}<span class="res-num"{% if auto_color %} style="color:{{ auto_color }};"{% endif %}>{{ row.result }}</span></td>
       <td>{{ row.unit }}</td>
       <td style="text-align:center;">{{ row.low }}</td>
       <td style="text-align:center;">{{ row.high }}</td>
+      {% for d in pcols %}<td>{% if prev_cols %}{% for h in row.history if h.date == d %}{% if loop.first %}{{ h.value }}{% endif %}{% endfor %}{% else %}{{ row.previous }}{% endif %}</td>{% endfor %}
     </tr>
     {% endfor %}
   {% endfor %}
@@ -154,4 +154,15 @@ window.addEventListener('load', function () {
 </script>
 {% endif %}
 {% include 'reports/partials/a4_fill.html' %}
+<script>
+/* v415: ضغطتين على عنوان العمود لتعديله (اتركه فارغاً للرجوع للأصلي) */
+document.querySelectorAll('.cbc-h').forEach(function (e) {
+  e.title = 'اضغط مرتين لتعديل العنوان';
+  e.ondblclick = function () {
+    var t = prompt('عنوان العمود:', e.textContent); if (t === null) return;
+    fetch('/api/cbc-headers', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: e.dataset.k, text: t }) })
+      .then(function (r) { return r.json(); }).then(function (j) { if (j.ok) location.reload(); });
+  };
+});
+</script>
 {% endblock %}

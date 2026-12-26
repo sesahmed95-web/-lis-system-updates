@@ -691,7 +691,7 @@
 
           <div class="footer-block">
             {% block extra_note %}{% endblock %}
-            {% if previous_visit_date and (layout_view is not defined or layout_view.show_prev_visit_line) and not (ot and rs_hide_prev_footer(ot)) %}
+            {% if previous_visit_date and not (ot is defined and ot and ot['test_code'] == 'CBC') and (layout_view is not defined or layout_view.show_prev_visit_line) and not (ot and rs_hide_prev_footer(ot)) %}
             <div class="prev-visit-note">زيارة سابقة بتاريخ: {{ previous_visit_date }}</div>
             {% endif %}
             {% set _dbn_list = done_by_notes if (done_by_notes is defined and done_by_notes) else ([done_by_note] if (done_by_note is defined and done_by_note) else []) %}

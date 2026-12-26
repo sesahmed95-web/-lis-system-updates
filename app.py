@@ -71,6 +71,13 @@ from database import (get_db, init_db, hash_password, get_setting, set_setting,
                        peek_next_sample_no, resolve_visit_sample_no)
 from daily_counter import get_patient_number_of_day
 
+_v414_prev_count_orig = effective_prev_count
+
+
+def effective_prev_count(db, visit_id, cfg, has_merge=False):
+    """v414: النتيجة السابقة اختيارية — لا تظهر إلا إذا أرفقها الموظف (أو دمجها يدوياً)."""
+    return _v414_prev_count_orig(db, visit_id, cfg if has_merge else dict(cfg, prev_count=0, prev_default_show=True), has_merge)
+
 # v254: قائمة الاستثناء الافتراضية للطباعة المجمّعة = التحاليل التي تُطبع بورقة لكل تحليل
 # (CBC, BF, BF+Retic, Hb electrophoresis, Retic, Hb.H, Sickling, Fluid, BMA, BMP/BMB).
 # تُضاف فقط إذا لم يحدد المستخدم قائمة خاصة به في «تصميم التقارير» (merged_exclude فارغ).
@@ -5470,12 +5477,25 @@ def api_set_visit_prev_count(visit_id):
     return {"ok": True, "count": n}
 
 
+@app.route("/api/visits/<int:visit_id>/prev-available")
+@login_required
+def v414_prev_available(visit_id):
+    """عدد النتائج السابقة الحقيقية لنفس المريض ونفس تحاليل هذه الزيارة (0 = لا يظهر الزر)."""
+    db = get_db()
+    best = 0
+    for r in db.execute("SELECT DISTINCT t.test_definition_id d FROM order_tests t JOIN orders o ON o.id=t.order_id "
+                        "WHERE o.visit_id=?", (visit_id,)).fetchall():
+        h = get_previous_history(db, visit_id, r["d"], 6, "desc") or {}
+        best = max([best] + [len(v) for v in h.values()])
+    return jsonify(ok=True, count=min(best, 6))
+
+
 @app.route("/api/patients/previous-visit-count-options")
 @login_required
 def api_prev_visit_count_options():
     """خيارات عدد الزيارات السابقة لصفحة \"زيارة جديدة\": الافتراضي من الإعدادات والحد الأقصى."""
     cfg = get_result_layout(get_db())
-    return jsonify({"default": cfg["prev_count"], "max": 20, "order": cfg["prev_order"]})
+    return jsonify({"default": 0, "max": 20, "order": cfg["prev_order"]})
 
 
 @app.route("/api/patients/previous-visit-check")
@@ -12419,6 +12439,7 @@ def _print_combined_panel_core(visit_id):
     # عدد الزيارات السابقة = اختيار الموظف بصفحة "زيارة جديدة" (0 = إلغاء)، وترتيبها من الإعدادات.
     prev_count_eff = effective_prev_count(db, visit_id, layout_cfg, bool(merged_by_test_def))
     prev_toggle_available = prev_count_eff > 0
+    layout_cfg = dict(layout_cfg, prev_default_show=True)
     _sp = request.args.get("show_prev")
     show_prev_values = prev_toggle_available and ((_sp != "0") if _sp is not None else bool(layout_cfg["prev_default_show"]))
     row_ctx = {
@@ -14290,6 +14311,7 @@ def _print_report_impl_v79(order_test_id):
     layout_cfg = get_result_layout(db)
     prev_count_eff = effective_prev_count(db, ot["visit_id"], layout_cfg, matched_merge is not None)
     prev_toggle_available = prev_count_eff > 0
+    layout_cfg = dict(layout_cfg, prev_default_show=True)
     _sp = request.args.get("show_prev")
     result_show_prev = prev_toggle_available and ((_sp != "0") if _sp is not None else bool(layout_cfg["prev_default_show"]))
     row_ctx = {"notes": get_row_notes(db, ot["visit_id"]), "extra_values": get_extra_col_values(db)}
@@ -14297,6 +14319,18 @@ def _print_report_impl_v79(order_test_id):
                 if result_show_prev else {})
     if hist_all and hist_all.get("PT") and not hist_all.get("INR"):   # v400
         hist_all = dict(hist_all, INR=_v400_prev_inr(db, ot["visit_id"], hist_all["PT"]))
+
+    # v415: النتيجة المرفقة بالزر تصل لـ CBC وكل القوالب (كانت تعتمد على الدمج اليدوي فقط)
+    if prev_count_eff == 0:
+        show_prev_values, previous_values, previous_visit_date = False, {}, None
+    _key415 = lambda d: tuple(reversed(str(d).split("/")))
+    prev_cols = []
+    if hist_all and matched_merge is None:
+        prev_cols = sorted({h["date"] for hl in hist_all.values() for h in hl}, key=_key415,
+                           reverse=layout_cfg["prev_order"] != "asc")
+        previous_values = {n: max(hl, key=lambda h: _key415(h["date"]))["value"] for n, hl in hist_all.items() if hl}
+        previous_visit_date = max(prev_cols, key=_key415) if prev_cols else None
+        show_prev_values = bool(prev_cols)
 
     cbc_groups = None
     if ot["test_code"] == "CBC":
@@ -14316,6 +14350,7 @@ def _print_report_impl_v79(order_test_id):
                     "high": rng["high"] if rng else "",
                     "highlight": highlight_by_name.get(name, False),
                     "previous": previous_values.get(name, "") if show_prev_values else "",
+                    "history": hist_all.get(name, []),
                     "flag": res_row["flag"] if res_row else None,
                     "value_align": resolve_value_align(params_by_name_row.get(name)),
                 })
@@ -14334,6 +14369,7 @@ def _print_report_impl_v79(order_test_id):
                     "name": resolve_label(params_by_name_row.get(n)), "result": params.get(n, ""), "unit": units_by_name.get(n, ""),
                     "low": rng["low"] if rng else "", "high": rng["high"] if rng else "", "highlight": False,
                     "previous": previous_values.get(n, "") if show_prev_values else "",
+                    "history": hist_all.get(n, []),
                     "flag": res_row["flag"] if res_row else None, "value_align": resolve_value_align(params_by_name_row.get(n)),
                 })
             if _extra:
@@ -14524,7 +14560,7 @@ def _print_report_impl_v79(order_test_id):
         custom_rows=custom_rows, custom_heading=custom_heading,
         custom_heading_align=custom_heading_align, custom_rows_align=custom_rows_align,
         show_prev_values=show_prev_values, previous_visit_date=previous_visit_date,
-        previous_values=previous_values, repeat_header_on_print=repeat_header_on_print,
+        previous_values=previous_values, prev_cols=prev_cols, repeat_header_on_print=repeat_header_on_print,
         # الأساليب الجديدة (Style A/B + قوائم الستايل/الألوان + النتائج السابقة + ملاحظات الصفوف) تُمرَّر فقط
         # للقالب الجديد custom_v2. باقي التقارير (GUE/GSE/SFA/التخثر/CBC/Blood film/BMA/...) تبقى بدون أي
         # عنصر إضافي بشريط الطباعة.
@@ -28320,6 +28356,34 @@ def _v412_curves_html(ot):
 app.jinja_env.globals["cbc_curves"] = _v412_curves_html
 
 
+def _v415_cbc_head(key, default):
+    try:
+        r = get_db().execute("SELECT text FROM cbc_headers WHERE key=?", (key,)).fetchone()
+        return r["text"] if r else default
+    except Exception:
+        return default
+
+
+app.jinja_env.globals["cbc_head"] = _v415_cbc_head
+
+
+@app.route("/api/cbc-headers", methods=["POST"])
+@login_required
+def v415_cbc_headers():
+    d = request.get_json(silent=True) or {}
+    key, text = str(d.get("key") or ""), str(d.get("text") or "").strip()[:60]
+    if key not in ("test", "result", "units", "range", "low", "high", "previous"):
+        return jsonify(ok=False), 400
+    db = get_db()
+    db.execute("CREATE TABLE IF NOT EXISTS cbc_headers (key TEXT PRIMARY KEY, text TEXT)")
+    if text:
+        db.execute("INSERT OR REPLACE INTO cbc_headers VALUES (?, ?)", (key, text))
+    else:
+        db.execute("DELETE FROM cbc_headers WHERE key=?", (key,))   # فارغ = الرجوع للأصلي
+    db.commit()
+    return jsonify(ok=True)
+
+
 @app.route("/api/cbc-curves/<int:order_test_id>", methods=["POST"])
 @login_required
 def v412_curves_save(order_test_id):
@@ -28345,17 +28409,34 @@ _V412_CURVES_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta char
 <script>
 var L=__DATA__,im=null,x=cv.getContext('2d'),R=[[.44,.662,.2,.14],[.742,.478,.202,.14],[.16,.748,.145,.207]],out='',sx,sy,dr=false;
 L.forEach(function(o){ot.add(new Option(o.name,o.id))});if(!L.length)msg.textContent='لا يوجد CBC بهذه الزيارة.';
-function saved(){var o=L[ot.selectedIndex];out='';pv.src=o&&o.data||''}ot.onchange=saved;saved();
+function open_(u){var n=new Image();n.onload=function(){im=n;var k=Math.min(1,900/im.width);cv.width=im.width*k;cv.height=im.height*k;base();make()};n.src=u}
+function saved(){var o=L[ot.selectedIndex];out='';im=null;cv.width=cv.height=0;pv.src=o&&o.data||'';if(o&&!o.data)open_('/api/cbc-curves/'+o.id+'/source')}ot.onchange=saved;
 function base(){x.drawImage(im,0,0,cv.width,cv.height);x.strokeStyle='#dc2626';x.lineWidth=2;R.forEach(function(r){x.strokeRect(r[0]*cv.width,r[1]*cv.height,r[2]*cv.width,r[3]*cv.height)})}
 function make(){var o=document.createElement('canvas'),H=260,W=R.map(function(r){return r[2]*im.width/(r[3]*im.height)*H});o.width=W[0]+W[1]+W[2]+40;o.height=H;var c=o.getContext('2d'),p=0;c.fillStyle='#fff';c.fillRect(0,0,o.width,H);R.forEach(function(r,i){c.drawImage(im,r[0]*im.width,r[1]*im.height,r[2]*im.width,r[3]*im.height,p,0,W[i],H);p+=W[i]+20});out=o.toDataURL('image/jpeg',.9);pv.src=out}
-fi.onchange=function(){if(!fi.files[0])return;im=new Image();im.onload=function(){var k=Math.min(1,900/im.width);cv.width=im.width*k;cv.height=im.height*k;base();make()};im.src=URL.createObjectURL(fi.files[0])};
+fi.onchange=function(){if(fi.files[0])open_(URL.createObjectURL(fi.files[0]))};
 function pos(e){var r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
 cv.onpointerdown=function(e){if(!im)return;var p=pos(e);sx=p[0];sy=p[1];dr=true;cv.setPointerCapture(e.pointerId)};
 cv.onpointerup=function(e){if(!dr)return;dr=false;var p=pos(e),w=Math.abs(p[0]-sx),h=Math.abs(p[1]-sy);if(w<.02||h<.02)return;R[+wh.value]=[Math.max(0,Math.min(sx,p[0])),Math.max(0,Math.min(sy,p[1])),w,h];base();make()};
 function send(d){var o=L[ot.selectedIndex];if(!o)return;fetch('/api/cbc-curves/'+o.id,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:d})}).then(function(r){return r.json()}).then(function(j){msg.textContent=j.ok?'تم ✔':j.error;if(j.ok){o.data=d;saved()}})}
+saved();
 sv.onclick=function(){if(out)send(out);else msg.textContent='اختر صورة أولاً.'};rm.onclick=function(){if(confirm('حذف؟'))send('')};
 bk.onclick=function(){if(window.opener){window.close()}else history.back()};
 </script></body></html>"""
+
+
+@app.route("/api/cbc-curves/<int:order_test_id>/source")
+@login_required
+def v413_curves_source(order_test_id):
+    """آخر صورة جهاز مرفوعة لهذا التحليل (الأصل الملون) حتى لا تُرفع مرة ثانية."""
+    db = get_db()
+    _ensure_media_tables(db)
+    r = db.execute("SELECT filename FROM lis_result_images WHERE order_test_id=? ORDER BY id DESC LIMIT 1", (order_test_id,)).fetchone()
+    if r:
+        base = os.path.join(UPLOAD_DIR, "result_images", os.path.basename(r["filename"]))
+        for p in (base[:-4] + ".orig.jpg", base):
+            if os.path.isfile(p):
+                return send_file(p)
+    return "", 404
 
 
 @app.route("/cbc-curves/<int:visit_id>")
