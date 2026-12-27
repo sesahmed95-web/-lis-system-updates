@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>وصل استلام #{{ visit['registration_number'] }}</title>
-<style id="pg">@page { size: 148mm 210mm; margin: 0; }</style>
+<style id="pg">@page { margin: 0; }</style>
 <style>
   :root { --w: 130mm; }
   * { box-sizing: border-box; }
@@ -42,6 +42,8 @@
     body.v407 #sheet { width: auto !important; height: auto !important; overflow: visible !important; }
     body.v407 .slip { position: static !important; width: 100% !important; max-width: 130mm !important; margin: 0 auto !important; }
     body.v407 .in { width: 100% !important; }
+    #sheet { width: 100% !important; height: auto !important; overflow: visible !important; margin: 0 !important; }
+    .slip { position: static !important; margin: 8mm auto 0 !important; max-width: calc(100% - 12mm) !important; }
   }
 </style>
 </head>
@@ -112,6 +114,7 @@ function lisDirect(paper, btn) {
   </table>
   <div class="bc">{% if qr %}<figure><img class="qr" src="{{ qr }}" alt="QR"><figcaption contenteditable="true">امسح لعرض النتيجة</figcaption></figure>{% endif %}</div>
   <div class="ad" contenteditable="true">{% if slip_address %}العنوان: {{ slip_address }}<br>{% endif %}{% if slip_phone %}للاستفسار: <b>{{ slip_phone }}</b>{% endif %}</div>
+  <div class="wish" contenteditable="true" style="text-align:center;margin-top:6px;font-weight:700">نتمنى لكم الشفاء العاجل</div>
 </div></div></div>
 <script>
   var t = document.getElementById('t');
@@ -143,7 +146,7 @@ function lisDirect(paper, btn) {
     slip.style.width = sw + 'mm';
     slip.style.left = (h === 'l' ? m : h === 'r' ? pw - m - sw : (pw - sw) / 2) + (+E.dx.value || 0) + 'mm';
     slip.style.top = (v === 't' ? m : v === 'b' ? ph - m - sh - .5 : (ph - sh) / 2) + (+E.dy.value || 0) + 'mm';
-    document.getElementById('pg').textContent = '@page { size: ' + pw + 'mm ' + ph + 'mm; margin: 0; }';
+    document.getElementById('pg').textContent = '@page { margin: 0; }';   // v424: بلا فرض مقاس، حتى يتوسّط على ورقة الطابعة
   }
   try { var saved = JSON.parse(localStorage.getItem('lisSlip6') || '{}'); IDS.forEach(function (i) { if (saved[i]) E[i].value = saved[i]; }); } catch (e) {}
   place();

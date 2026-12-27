@@ -3,6 +3,7 @@
 {% block content %}
 <style>
 .rb-cardmore{position:relative;display:inline-block}.rb-cardmore>summary{list-style:none;cursor:pointer}.rb-cardmore>summary::-webkit-details-marker{display:none}
+.rb-box textarea.st-v{width:100%!important;min-width:0!important;box-sizing:border-box!important}
 .rb-cm{position:absolute;inset-inline-end:0;top:100%;margin-top:4px;z-index:30;background:var(--surface,#fff);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius,10px);box-shadow:var(--shadow,0 2px 8px #0002);padding:8px;display:flex;flex-direction:column;gap:6px;min-width:220px}
 .rb-cm .btn{text-align:start;width:100%}.rb-cm .lis-rt-wrap{display:flex;align-items:center;gap:4px}
 </style>
@@ -544,6 +545,11 @@
       ['MCH', 'MCHC'].forEach(function (name) {
         var el = fieldIn(box, name);
         if (el) el.addEventListener('input', function () { el.dataset.userEdited = '1'; });
+      });
+      // v421: قيمة محفوظة تختلف عن المحسوبة = كتبها الموظف، فلا تنكتب فوقها عند فتح الصفحة
+      [['MCH', 'RBC', 10], ['MCHC', 'HCT', 100]].forEach(function (p) {
+        var el = fieldIn(box, p[0]), hgb = numIn(box, 'HGB'), d = numIn(box, p[1]);
+        if (el && el.value.trim() !== '' && (hgb === null || !d || Math.abs(parseFloat(el.value) - hgb / d * p[2]) > 0.15)) el.dataset.userEdited = '1';
       });
       recalc();
     });

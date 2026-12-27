@@ -29670,6 +29670,8 @@ _V392_NOTE_CSS = """<style id="lis-v392-note">
 
 def _v392_move_note(html):
     """ينقل عبارة «العينة من مختبر آخر» (من أي قالب) إلى مكان واحد: يسار الورقة فوق خط العنوان."""
+    if 'id="fwrap"' in html and 'id="info"' in html:   # v420: التقرير الفارغ يرتّب عبارته بنفسه
+        return html
     parts = _V392_SKIP.split(html)          # الأجزاء الفردية سكربت/ستايل: لا تُلمس
     found, extra = [], []
 

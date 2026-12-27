@@ -28,11 +28,17 @@
     {% endif %}
   </p>
 
-  <table>
+  <style>
+    .vt-wrap{overflow-x:auto}.vt td,.vt th{vertical-align:middle;padding-inline:8px}.vt .nm{min-width:130px}.vt .dt{white-space:nowrap;direction:ltr}
+    .va{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center}.vg{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+    .vt tr.acts td{padding-top:2px;padding-bottom:12px;border-bottom:3px solid rgba(32,80,114,.22)}
+    .vg>span{font-size:11.5px;font-weight:700;opacity:.65}.vg .btn{white-space:nowrap;margin:0}
+  </style>
+  <div class="vt-wrap"><table class="vt">
     <thead><tr>
       <th>{{ t('no_col') }}</th><th>{{ t('name') }}</th><th>{{ t('gender') }}</th><th>{{ t('age') }}</th>
       <th>{{ t('phone') }}</th><th>Test / التحاليل</th><th>الدكتور الفاحص</th><th>{{ t('status') }}</th><th>{{ t('total') }}</th>
-      <th>الواصل / الباقي</th><th>{{ t('date') }}</th><th></th>
+      <th>الواصل / الباقي</th><th>{{ t('date') }}</th>
     </tr></thead>
     <tbody>
       {% for v in visits %}
@@ -40,7 +46,7 @@
       {% set remaining = owed - v['paid_amount'] %}
       <tr>
         <td class="mono">{{ v['registration_number'] }}</td>
-        <td><a href="/patient-card/{{ v['id'] }}" title="فتح معلومات المريض" style="color:inherit;font-weight:700;text-decoration:underline;text-decoration-style:dotted;" onclick="if(window.lisOpenPatientCard){window.lisOpenPatientCard({{ v['id'] }});return false;}">{{ v['full_name'] }}</a></td>
+        <td class="nm"><a href="/patient-card/{{ v['id'] }}" title="فتح معلومات المريض" style="color:inherit;font-weight:700;text-decoration:underline;text-decoration-style:dotted;" onclick="if(window.lisOpenPatientCard){window.lisOpenPatientCard({{ v['id'] }});return false;}">{{ v['full_name'] }}</a></td>
         <td>{{ v['gender'] }}</td>
         <td>{{ v['age'] }}</td>
         <td class="mono">{{ v['phone'] }}</td>
@@ -52,27 +58,37 @@
         </td>
         <td>{{ v['attending_doctor'] or '-' }}</td>
         <td><span class="badge badge-{{ v['status'] }}">{{ v['status'] }}</span></td>
-        <td>{{ "%.0f"|format(v['total']) }}</td>
+        <td><b>{{ "{:,.0f}".format(v['total']) }}</b></td>
         <td>
-          <div>الواصل: {{ "%.0f"|format(v['paid_amount']) }}</div>
+          <div>الواصل: {{ "{:,.0f}".format(v['paid_amount']) }}</div>
           {% if remaining > 0.01 %}
-          <div style="color:#C0392B; font-weight:600;">الباقي: {{ "%.0f"|format(remaining) }}</div>
+          <div style="color:#C0392B; font-weight:600;">الباقي: {{ "{:,.0f}".format(remaining) }}</div>
           {% endif %}
         </td>
-        <td class="muted">{{ v['created_at'] }}</td>
-        <td>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <a class="btn small secondary" href="{{ url_for('visit_edit', visit_id=v['id']) }}" title="تعديل الزيارة">✏️</a>
-            <a class="btn small secondary" href="{{ url_for('print_visit_portal_qr', visit_id=v['id']) }}" title="طباعة QR نتائج المريض (يفتح النتائج بالموبايل)">📱 QR</a>
-            <a class="btn small secondary" href="{{ url_for('print_visit_barcode', visit_id=v['id']) }}" title="ملصق باركود الزيارة (للقناني)">🏷️</a>
-            <a class="btn small secondary" href="{{ url_for('print_sample_barcodes', visit_id=v['id']) }}" title="طباعة ملصقات باركود العينات">🧪🏷️</a>
-            <a class="btn small secondary" href="{{ url_for('print_invoice', visit_id=v['id']) }}" title="طباعة الفاتورة">🧾</a>
-            <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=v['id']) }}" title="وصل استلام النتائج">📋 وصل</a>
-            <a class="btn small" target="_blank" href="{{ url_for('print_result_receipt', visit_id=v['id']) }}">🧾 الوصل</a>
-<a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=v['id'], pdf=1) }}">📄 الوصل PDF</a>
-            {% if needs_bm_consent(v['id']) %}<a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=v['id']) }}" title="تعهد سحب نخاع العظم">📝 تعهد</a><a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=v['id'], pdf=1) }}">📄 التعهد PDF</a>{% endif %}
-            <button class="btn small danger" type="button" title="حذف الزيارة" data-n="{{ v['full_name']|e }} #{{ v['registration_number'] }}"
-                    onclick="lisDelete('visit', {{ v['id'] }}, this.dataset.n)">🗑 حذف</button>
+        <td class="muted dt">{{ (v['created_at'] or '')[:16]|replace('T', ' ') }}</td>
+      </tr>
+      <tr class="acts"><td colspan="11">
+          {# v419: نفس الأزرار كلها، مرتبة بمجموعات #}
+          <div class="va">
+            <div class="vg"><span>الزيارة</span>
+              <a class="btn small secondary" href="{{ url_for('visit_edit', visit_id=v['id']) }}" title="تعديل الزيارة">✏️ تعديل</a>
+              <button class="btn small danger" type="button" title="حذف الزيارة" data-n="{{ v['full_name']|e }} #{{ v['registration_number'] }}"
+                      onclick="lisDelete('visit', {{ v['id'] }}, this.dataset.n)">🗑 حذف</button>
+            </div>
+            <div class="vg"><span>الملصقات</span>
+              <a class="btn small secondary" href="{{ url_for('print_visit_portal_qr', visit_id=v['id']) }}" title="طباعة QR نتائج المريض (يفتح النتائج بالموبايل)">📱 QR</a>
+              <a class="btn small secondary" href="{{ url_for('print_visit_barcode', visit_id=v['id']) }}" title="ملصق باركود الزيارة (للقناني)">🏷️ الزيارة</a>
+              <a class="btn small secondary" href="{{ url_for('print_sample_barcodes', visit_id=v['id']) }}" title="طباعة ملصقات باركود العينات">🧪🏷️ العينات</a>
+            </div>
+            <div class="vg"><span>الوصل</span>
+              <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=v['id']) }}" title="وصل استلام النتائج (معاينة)">📋 معاينة</a>
+              <button class="btn small" type="button" title="طباعة الوصل مباشرة على ورقة A5" onclick="lisSlipNow({{ v['id'] }}, this)">🧾 طباعة A5</button>
+              <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=v['id'], pdf=1) }}">📄 PDF</a>
+            </div>
+            <div class="vg"><span>أوراق</span>
+              <a class="btn small secondary" href="{{ url_for('print_invoice', visit_id=v['id']) }}" title="طباعة الفاتورة">🧾 الفاتورة</a>
+              {% if needs_bm_consent(v['id']) %}<a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=v['id']) }}" title="تعهد سحب نخاع العظم">📝 تعهد</a><a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=v['id'], pdf=1) }}">📄 التعهد PDF</a>{% endif %}
+            </div>
           </div>
           {% if remaining > 0.01 %}
           <form method="POST" action="{{ url_for('pay_invoice', visit_id=v['id']) }}" style="display:flex; gap:6px; margin-top:6px;">
@@ -80,11 +96,20 @@
             <button class="btn small success" type="submit">{{ t('cash') }}</button>
           </form>
           {% endif %}
-        </td>
-      </tr>
+        
+      </td></tr>
       {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </div>
+<script>
+function lisSlipNow(id, btn) {
+  var old = btn.textContent; btn.disabled = true; btn.textContent = '⏳';
+  fetch('/api/direct-print/receipt/' + id + '?paper=A5', { method: 'POST' })
+    .then(function (r) { return r.json(); }).then(function (d) { alert(d.message); })
+    .catch(function () { alert('تعذّرت الطباعة المباشرة'); })
+    .finally(function () { btn.disabled = false; btn.textContent = old; });
+}
+</script>
 {% include "_delete_js.html" %}
 {% endblock %}

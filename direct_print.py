@@ -14,19 +14,16 @@ $img = [System.Drawing.Image]::FromFile($Png)
 try {
   $pd = New-Object System.Drawing.Printing.PrintDocument
   if (-not $pd.PrinterSettings.IsValid) { throw 'No default printer' }
-  $ps = $pd.PrinterSettings.PaperSizes | Where-Object { [string]$_.Kind -eq $Paper } | Select-Object -First 1
-  if (-not $ps) {
-    if ($Paper -eq 'A4') { $ps = New-Object System.Drawing.Printing.PaperSize('LIS A4', 827, 1169) }
-    else { $ps = New-Object System.Drawing.Printing.PaperSize('LIS A5', 583, 827) }
-  }
-  $pd.DefaultPageSettings.PaperSize = $ps
+  # v424: نستعمل ورقة الطابعة الافتراضية نفسها ونوسّط عليها (فرض A5 وبالطابعة A4 كان يزيح الطباعة للجانب)
+  $ps = $pd.DefaultPageSettings.PaperSize
   $pd.DefaultPageSettings.Landscape = $false
   $pd.PrintController = New-Object System.Drawing.Printing.StandardPrintController
   $pd.add_PrintPage({
     param($s, $e)
-    $x = ($e.PageBounds.Width - 583) / 2 - $e.PageSettings.HardMarginX
+    $k = [Math]::Min(1.0, [Math]::Min($e.PageBounds.Width / 583.0, $e.PageBounds.Height / 827.0))
+    $x = ($e.PageBounds.Width - 583 * $k) / 2 - $e.PageSettings.HardMarginX
     $y = 0 - $e.PageSettings.HardMarginY
-    $dst = New-Object System.Drawing.RectangleF($x, $y, 583, 827)
+    $dst = New-Object System.Drawing.RectangleF($x, $y, (583 * $k), (827 * $k))
     $src = New-Object System.Drawing.RectangleF(0, 0, SRCW, SRCH)
     $e.Graphics.DrawImage($img, $dst, $src, [System.Drawing.GraphicsUnit]::Pixel)
     $e.HasMorePages = $false
@@ -41,6 +38,9 @@ def render(html, base_url, folder):
     """يحوّل صفحة الوصل/الفاتورة إلى صورة بقياس A5."""
     css = ("<style>html,body{width:148mm!important;margin:0!important;background:#fff!important;overflow:hidden}"
            ".bar,.topbar,.panel,#invToast{display:none!important}#sheet{margin:0!important;box-shadow:none!important}</style>")
+    # v422: إذا الفاتورة أطول من A5 تتصغّر حتى تطلع كلها بورقة وحدة (قبل كان المجموع ينقص من الأسفل)
+    css += ("<script>addEventListener('load',function(){var b=document.body,h=b.scrollHeight;"
+            "if(h>%d){b.style.transformOrigin='top center';b.style.transform='scale('+(%d/h)+')'}})</script>") % (H + 2, H - 4)
     html = html.replace("<head>", '<head><base href="%s">' % base_url, 1).replace("</body>", css + "</body>", 1)
     src, png = Path(folder, "a.html"), Path(folder, "a.png")
     src.write_text(html, "utf-8")

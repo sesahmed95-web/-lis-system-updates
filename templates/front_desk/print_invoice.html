@@ -6,7 +6,7 @@
 <title>فاتورة {{ visit['full_name'] }}</title>
 <style>
   /* v321: فاتورة — الحجم الافتراضي A5، وكل الخيارات تنحفظ كافتراضي من زر «حفظ كافتراضي». */
-  @page { size: {{ o.paper }} portrait; margin: 0; }   /* v416: بلا تاريخ/رابط المتصفح */
+  @page { margin: 0; }   /* v416: بلا تاريخ/رابط المتصفح */
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body { font-family: "{{ o.font }}", "Segoe UI", Tahoma, Arial, sans-serif; color: #1E293B; background: #E8EDF2; }   /* v322: الخط من خيارات الفاتورة */
@@ -55,7 +55,7 @@
   .totals .r.net { font-weight: 800; font-size: 1.12em; color: var(--brand); border-bottom: 2px solid var(--brand); }
   .totals .r.rem { font-weight: 800; font-size: 1.1em; color: #B91C1C; border-bottom: 0; }
   .note { margin-top: 12px; padding: 6px 9px; border: 1px dashed #B6C2CE; border-radius: 6px; font-size: .9em; color: #334155; white-space: pre-line; }
-  .foot { margin-top: auto; padding-top: 14px; text-align: center; font-size: .84em; color: var(--mut); }
+  .foot { margin-top: 0; padding-top: 14px; text-align: center; font-size: .84em; color: var(--mut); }
 
   /* شريط الخيارات — للشاشة فقط، ما يطلع بالطباعة ولا بملف الـPDF */
   .app { display: flex; gap: 16px; align-items: flex-start; padding: 0 14px 14px; direction: rtl; flex-wrap: wrap; }
@@ -83,6 +83,8 @@
     body { background: #fff; }
     .panel, #invToast, .topbar { display: none !important; }
     .app { display: block; padding: 0; }
+    .meta b { white-space: nowrap; }
+    .preview .sheet, .sheet { width: {{ {'A4': '210mm', 'A5': '148mm', 'A6': '105mm'}[o.paper] }} !important; max-width: 100% !important; box-sizing: border-box; }
     .preview .sheet { box-shadow: none; margin: 0 auto; padding: 6mm; min-height: 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   }
   {% if pdf %}

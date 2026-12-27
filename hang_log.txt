@@ -6719,3 +6719,4 @@
     sock.connect(sa)
 
 [2026-12-26T13:36:15] SLOW 2.2s GET /front-desk/visits/69/results? (visit_results_entry)
+[2026-12-26T20:11:56] SLOW 2.4s GET /accounts/pdf?view=1&p=2026-12-26&il=1&o=l (accounts_daily.pdf)
