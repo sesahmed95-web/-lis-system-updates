@@ -8843,6 +8843,21 @@ def _td_short_name(db, test_def_id):
         return ""
 
 
+def _v427_arch_abbr(name, short_name=None, code=None):
+    """مختصر التحليل بأرشيف الـPDF: الاختصار اليدوي، ثم المتعارف عليه، ثم الكود القصير، ثم الأحرف الأولى."""
+    if (short_name or "").strip():
+        return short_name.strip()
+    low = (name or "").lower()
+    for key, ab in _COMMON_TEST_ABBR:
+        if key in low:
+            return ab
+    cd = _v388_no2(code)
+    if cd and len(cd) <= 8 and not cd.isdigit():
+        return cd
+    words = [w for w in re.split(r"[\s/\-_,()]+", name or "") if w and w[0].isalnum()]
+    return "".join(w[0].upper() for w in words[:6]) if len(words) >= 2 else (name or "")[:10]
+
+
 def _abbr_test(name, short_name=None, code=None):
     """اسم التحليل المختصر لعمود "التحاليل" بالتقرير اليومي: short_name إن وُجد، وإلا المختصر المتعارف عليه
     (جدول أعلاه)، وإلا كود التحليل لو قصير، وإلا الأحرف الأولى من الاسم."""
@@ -15869,12 +15884,12 @@ def pdf_archive():
     _tests_by_visit = {}
     try:
         for t in db.execute(
-                "SELECT o.visit_id AS visit_id, td.name AS test_name, ot.status AS status, MAX(r.entered_at) AS done_at "
+                "SELECT o.visit_id AS visit_id, td.name AS test_name, td.short_name AS short_name, td.code AS code, ot.status AS status, MAX(r.entered_at) AS done_at "
                 "FROM order_tests ot JOIN orders o ON o.id=ot.order_id JOIN test_definitions td ON td.id=ot.test_definition_id "
                 "LEFT JOIN results r ON r.order_test_id=ot.id GROUP BY ot.id ORDER BY ot.id").fetchall():
             _done = t["status"] in ("Completed", "Verified")
             _tests_by_visit.setdefault(t["visit_id"], []).append(
-                {"name": t["test_name"] or "", "done": _done, "date": (str(t["done_at"] or "")[:16].replace("T", " ") if _done else "")})
+                {"name": t["test_name"] or "", "abbr": _v427_arch_abbr(t["test_name"], t["short_name"], t["code"]), "done": _done, "date": (str(t["done_at"] or "")[:16].replace("T", " ") if _done else "")})
     except Exception:
         _tests_by_visit = {}
 
@@ -15899,7 +15914,7 @@ def pdf_archive():
         tests = _tests_by_visit.get(r["visit_id"], [])
         if words:
             hay = _arn(" ".join([str(r["full_name"] or ""), str(r["registration_number"] or ""), str(r["phone"] or ""), _date_keys(r["visit_at"])]
-                                + [t["name"] + " " + _date_keys(t["date"]) for t in tests]))
+                                + [t["name"] + " " + t["abbr"] + " " + _date_keys(t["date"]) for t in tests]))
             if not all(w in hay for w in words):
                 continue
         d = dict(r)
@@ -21151,7 +21166,7 @@ def patient_card(visit_id):
     db = get_db()
     v = _pc_visit(db, visit_id)
     if not v:
-        return "Not found", 404
+        return redirect("/front-desk/visits")   # v426: زيارة محذوفة -> قائمة الزيارات بدل Not found
     tests = [dict(r) for r in db.execute(
         "SELECT ot.id, ot.test_definition_id, ot.status, COALESCE(ot.price,0) AS price, COALESCE(ot.forwarded_lab_name,'') AS fwd_lab, "
         "COALESCE(ot.forwarded_cost,0) AS fwd_cost, td.name, COALESCE(td.short_name,'') AS short_name, td.code AS tcode, td.department, td.sample_type "

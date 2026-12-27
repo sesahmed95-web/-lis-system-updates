@@ -84,5 +84,8 @@ def pack(html, static_folder, static_url="/static"):
     else:
         head, attrs, inner = "", "", re.sub(r"<head\b.*?</head\s*>|</?(html|body)\b[^>]*>|<!doctype[^>]*>", "", h, flags=re.I | re.S)
     styles = "".join(re.findall(r"<style\b[^>]*>.*?</style\s*>", head, flags=re.I | re.S))
-    out = MARK + styles + "<div%s>%s</div>" % (attrs, inner)
+    # v428: التقرير بعرض A4 ثابت واتجاه يسار-يمين مثل الـPDF، ويتصغّر على قدّ شاشة الموبايل (البوابة كانت توسّط النص وتقص الجانب)
+    fit = ".lisfit{direction:ltr;text-align:left;width:850px;margin:0 auto;overflow:hidden}.lisfit .sheet{width:794px!important;margin:0 auto!important;box-shadow:none!important}.lisfit .preview-bar,.lisfit .no-print,.lisfit button,.lisfit select{display:none!important}" + "".join(
+        "@media screen and (max-width:%dpx){.lisfit{zoom:%.3f}}" % (w + 19, (w - 36) / 850) for w in range(880, 299, -20))
+    out = MARK + styles + "<style>%s</style><div class='lisfit'><div%s>%s</div></div>" % (fit, attrs, inner)
     return out if len(out) <= MAX_TOTAL else None

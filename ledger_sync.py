@@ -2859,7 +2859,7 @@ _BLANK_TPL = """<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="ut
  @page{size:A4;margin:0}
  @media print{body{background:#fff}.bar,.pnl{display:none!important}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:10mm 10mm 24mm}.fwrap{position:fixed;left:10mm;right:10mm;bottom:8mm}.body{border:0}[contenteditable]:focus{background:none}}
 </style></head><body>
-<div class="bar no-print"><b>تقرير فارغ — اضغط على أي نص لتعديله، ومن «ترويسة التقرير» احذف أي جزء ثم اطبع</b>
+<div class="bar no-print"><button class="o" type="button" onclick="var m=location.pathname.match(/visits\\/(\\d+)/);location.href=m?'/patient-card/'+m[1]:'/front-desk/patients'">→ رجوع لبيانات المريض</button><button class="o" type="button" onclick="location.href='/dashboard'">🏠 الرئيسية</button><b>تقرير فارغ — اضغط على أي نص لتعديله، ومن «ترويسة التقرير» احذف أي جزء ثم اطبع</b>
  <button class="o" id="bCm" type="button">＋ Comment / Note</button><button class="o" id="bCmMv" type="button" title="نقل التعليق للأعلى/للأسفل">⇅ نقل التعليق</button><button class="o" id="bTog" type="button">⚙ ترويسة التقرير</button><button onclick="window.print()">🖨 طباعة</button></div>
 <div class="pnl no-print" id="pnl">
  <div class="grp"><b>أجزاء الترويسة (شيل العلامة لحذف الجزء من الطباعة)</b><span id="gHd"></span></div>

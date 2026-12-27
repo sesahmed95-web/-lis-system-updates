@@ -212,6 +212,7 @@ function delCard(kind,id){
   var pw=prompt(kind==='patient'?'حذف المريض مع كل زياراته ونتائجه نهائيًا. اكتب كلمة مرور الحذف:':'حذف هذه الزيارة نهائيًا. اكتب كلمة مرور الحذف:'); if(pw===null||pw==='')return;
   post('/api/delete/'+kind+'/'+id,{password:pw}).then(function(d){
     if(!d.ok){alert(d.error||'فشل الحذف');return;}
+    if(window.parent===window){location.replace('/front-desk/visits');return;}   /* v426: الزيارة انحذفت، فلا نعيد تحميل بطاقتها */
     try{window.parent.location.reload();}catch(e){} closeCard();
   });
 }
@@ -219,7 +220,7 @@ function op(u){try{(window.top||window).location.href=u;}catch(e){location.href=
 function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){return r.text().then(function(t){try{return JSON.parse(t);}catch(e){return {ok:false,error:'ردّ غير متوقع من السيرفر (HTTP '+r.status+') '+String(t||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,140)};}});}).catch(function(e){return {ok:false,error:'تعذر الاتصال بالسيرفر: '+(e&&e.message||e)};});}
 function say(id,m,ok){var e=$(id);e.textContent=m;e.className='msg '+(ok?'ok':'er');if(ok)setTimeout(function(){e.textContent='';},2500);}
 function closeCard(){ try{var _o=JSON.parse(sessionStorage.getItem('pcAdd')||'null');if(_o&&_o.vid===PC_VID&&_o.price>0&&!confirm('⚠ لم تسجّل استلام مبلغ التحليل المضاف ('+_o.price+'). تغلق بدون تسجيل؟')){return;} sessionStorage.removeItem('pcAdd');}catch(e){}
-  if(window.parent!==window){window.parent.postMessage({lisCard:'close'},'*');} else {window.close();} }
+  if(window.parent!==window){window.parent.postMessage({lisCard:'close'},'*');} else if(window.opener){window.close();} else if(history.length>1){history.back();} else {location.href='/front-desk/visits';} }
 document.addEventListener('keydown',function(e){if(e.key==='Escape')closeCard();});
 if(window.parent===window){$('xBtn').style.display='none';}
 /* تبويبات (تُحفظ بين إعادة التحميل) */
