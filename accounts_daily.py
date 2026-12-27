@@ -113,23 +113,53 @@ def short_lab(n):
     """مختبر الكرامه -> م.الكرامه"""
     return re.sub(r"^\s*(المختبر|مختبر)\s+", "م.", n or "")
 
+_TAIL = re.compile(r"(\s+(ال[اأ]هلي|التعليمي|العام|الحكومي|الجراحي))+\s*$")
+_INST = re.compile(r"^(?:ال)?(?:مستشف[ىيئ]|مشف[ىي]|مختبرات|مختبر)\s+|^م\s*\.\s*")
+
 def short_ref(center, doc):
-    """حقل الطبيب المرسل المختصر: د.طارق / م.الزهراء (مستشفى) / م.القمه (مختبر)."""
+    """حقل الطبيب المرسل المختصر: د.طارق / م.واسط (مستشفى) / م.القمه (مختبر)."""
     c = (center or "").strip()
     n = c or (doc or "").strip()
-    if not n or n.startswith("م.") or re.match(r"(مركز|عيادة|مجمع|صيدلية)", n):
+    if not n or re.match(r"(مركز|عيادة|مجمع|صيدلية)", n):
         return n
-    m = re.match(r"(?:ال)?(مستشفى|مختبرات|مختبر)\s+(.+)", n)
-    if m:
-        rest = m.group(2)
-        if m.group(1) == "مستشفى":
-            rest = re.sub(r"\s+(التعليمي|العام)$", "", rest)
-        return "م." + rest
+    if _INST.match(n) or _TAIL.search(n):
+        return "م." + _TAIL.sub("", _INST.sub("", n)).strip()
     if c:
         return "م." + n
     if not re.match(r"[\u0600-\u06FF]", n) or re.match(r"(مراجع|طوارئ|ردهة|بدون|لا\s?يوجد)", n):
         return n
     return sd(n)
+
+def ref_shortener(db):
+    """نفس short_ref، لكن إذا طبيبان بنفس الاسم الأول (أو مستشفى أهلي وحكومي بنفس الاسم) يبقى التمييز حتى لا تندمج حساباتهم."""
+    def extra(name):
+        if short_ref("", name).startswith("م."):
+            t = _TAIL.search(name.strip())
+            if not t:
+                return ""
+            return "الأهلي" if "هلي" in t.group(0) else "الحكومي"
+        w = _TITLE.sub("", name.strip()).split()
+        skip = 2 if len(w) > 1 and w[0] in _COMPOUND else 1
+        rest = w[skip:]
+        return " ".join(rest[:2] if len(rest) > 1 and rest[0] in _COMPOUND else rest[:1])
+    seen = {}
+    for table, col in (("doctors", "doctor_id"), ("referral_centers", "referral_center_id")):
+        name_col = "full_name" if table == "doctors" else "name"
+        for r in db.execute(f"SELECT {name_col} FROM {table} WHERE id IN (SELECT {col} FROM visits)").fetchall():
+            n = (r[0] or "").strip()
+            if n:
+                s = short_ref("", n) if table == "doctors" else short_ref(n, "")
+                e = extra(n)
+                if e:
+                    seen.setdefault(s, set()).add(e)
+    def f(center, doc):
+        s = short_ref(center, doc)
+        if len(seen.get(s, ())) > 1:
+            e = extra((center or "").strip() or (doc or "").strip())
+            if e:
+                return f"{s} {e}"
+        return s
+    return f
 
 def span(p):
     """يوم / شهر / من_إلى -> (أول يوم، آخر يوم)"""
@@ -139,6 +169,7 @@ def span(p):
 def load(db, p):
     """p = يوم YYYY-MM-DD أو شهر YYYY-MM. اليوم من 12 ليلاً إلى 12 ليلاً."""
     visits, sn = [], short_names(db)
+    rs = ref_shortener(db)
     ot_c = {r[1] for r in db.execute("PRAGMA table_info(order_tests)")}
     td_c = {r[1] for r in db.execute("PRAGMA table_info(test_definitions)")}
     pc = next((f"ot.{c}" for c in ("price", "final_price", "unit_price", "net_price", "amount") if c in ot_c), None) or \
@@ -172,15 +203,19 @@ def load(db, p):
         v["fees"] = [(sd(a), sn.get(n, n), f) for a, n, f in d.examining_fee_breakdown(db, v["id"])]
         # visits.expenses تشمل كلفة المرسَل، فنطرحها حتى لا تنحسب مرتين
         v["exp"] = max((v["expenses"] or 0) - sum(s[2] for s in v["sent"]), 0)
-        v["ref_s"] = ov.get(f'{v["id"]}|ref') or short_ref(v["center"], v["doc"])
+        typed = ov.get(f'{v["id"]}|ref')   # تعديل يدوي: نختصره فقط إذا كان اسم مستشفى/مختبر كامل
+        if typed and (_INST.match(typed.strip()) or _TAIL.search(typed.strip())):
+            typed = rs(typed, "")
+        v["ref_s"] = typed or rs(v["center"], v["doc"])
+        v["cref"] = rs(v["center"], "") if v["center"] else ""
         v["ex_s"] = ov.get(f'{v["id"]}|examt') or "، ".join(dict.fromkeys(f[0] for f in v["fees"])) or (sd(v.get("examining_doctor")) if v.get("examining_doctor") else "")
-        v["ref"] = short_lab(v["center"]) if v["center"] else dr_name(short_lab(v["doc"]))
+        v["ref"] = rs(v["center"], v["doc"])
         v["n"] = len(v["tl"])
         v["age_t"] = age_short(v["age"], v["age_unit"])
         v["sex"] = (v["gender"] or "")[:1].upper()
         k = f'{v["id"]}|'
         o = lambda key, x: ov.get(k + key, x)
-        v["full_name"], v["age_t"], v["ref"] = o("name", v["full_name"]), o("age", v["age_t"]), o("ref", v["ref"])
+        v["full_name"], v["age_t"], v["ref"] = o("name", v["full_name"]), o("age", v["age_t"]), (typed or v["ref"])
         v["notes"], v["paid"], v["exp"] = o("notes", v["notes"]), float(o("paid", v["paid"])), float(o("exp", v["exp"]))
         if k + "tests" in ov:
             v["tests"] = ov[k + "tests"]
@@ -599,7 +634,7 @@ def build(p, kind="", name="", ui=False):
             t["cen"] = {}
             for v in vs:
                 if v["center"]:
-                    t["cen"][short_lab(v["center"])] = t["cen"].get(short_lab(v["center"]), 0) + v["paid"]
+                    t["cen"][v["cref"]] = t["cen"].get(v["cref"], 0) + v["paid"]
             for v in vs:
                 for l, _, cost in v["sent"]:
                     t["labs"][l] = t["labs"].get(l, 0) + cost
@@ -607,7 +642,7 @@ def build(p, kind="", name="", ui=False):
         labs, ex, cen = {}, {n: [0, a] for n, a in leaves.items()}, {}
         for v in visits:
             if v["center"]:
-                cen[short_lab(v["center"])] = cen.get(short_lab(v["center"]), 0) + v["paid"]
+                cen[v["cref"]] = cen.get(v["cref"], 0) + v["paid"]
         for v in visits:
             for l, _, cost in v["sent"]:
                 labs[l] = labs.get(l, 0) + cost
@@ -617,7 +652,7 @@ def build(p, kind="", name="", ui=False):
         for v in visits:
             if v["center"]:
                 s = senders.setdefault(norm(v["center"]), {"names": [], "n": 0, "sum": 0})
-                s["names"].append(short_lab(v["center"]))
+                s["names"].append(v["cref"])
                 s["n"] += 1
                 s["sum"] += v["paid"]
         c["senders"] = sorted(((max(set(s["names"]), key=s["names"].count), s["n"], s["sum"]) for s in senders.values()), key=lambda r: (-r[2], -r[1]))
@@ -657,7 +692,8 @@ def build(p, kind="", name="", ui=False):
         c["tiles"] = c["tiles"] + [("بعد بذمتك", sum(max(x["due"] - x["paid"], 0) for x in pays))]
     if ui:
         q = lambda sql: sorted({short_lab(r[0]) for r in db.execute(sql) if r[0]})
-        c["parties"] = [("ref", "مختبرات ترسل لنا", q("SELECT name FROM referral_centers")),
+        rs = ref_shortener(db)
+        c["parties"] = [("ref", "مختبرات ترسل لنا", sorted({rs(r[0], "") for r in db.execute("SELECT name FROM referral_centers") if r[0]})),
                         ("lab", "مختبرات نرسل لها", q("SELECT DISTINCT forwarded_lab_name FROM order_tests")),
                         ("exam", "الأطباء الفاحصون", sorted({sd(x) for x in c["doctors"]} | {f[0] for v in visits for f in v["fees"]}))]
     if ui and len(p) == 10:
@@ -808,7 +844,7 @@ def month_stats(db, ym):
              tests={n: k for n, k, _ in test_table(visits)[0]}, docs={}, labs={}, exam={}, days={})
     for v in visits:
         s["days"][v["day"]] = s["days"].get(v["day"], 0) + v["paid"]
-        key, who = ("labs", short_lab(v["center"])) if v["center"] else ("docs", v["ref"])
+        key, who = ("labs", v["cref"]) if v["center"] else ("docs", v["ref"])
         if who:
             s[key][who] = s[key].get(who, 0) + 1
         for n in {f[0] for f in v["fees"]}:

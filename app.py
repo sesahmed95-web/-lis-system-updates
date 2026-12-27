@@ -121,6 +121,7 @@ def _v254_panel_css():
             ".lis-pn254 .rs-scope .rs-a-table td.rs-a-first,.lis-pn254 .rs-scope .rs-a-table .rs-a-res,"
             ".lis-pn254 .rs-scope .rs-a-table .rs-a-res .rs-num,.lis-pn254 .rs-scope .rs-r2-table .rs-r2-res,"
             ".lis-pn254 .rs-scope .rs-r2-table .rs-r2-res .rs-num,.lis-pn254 .rs-scope .rs-r3-table .rs-r3-name,"
+            ".lis-pn254 .rs-scope .rs-r2-table td.rs-r2-first,"
             ".lis-pn254 .rs-scope .rs-r3-table .rs-r3-res,.lis-pn254 .rs-scope .rs-r3-table .rs-r3-res .rs-num,"
             ".lis-pn254 .rs-scope .rs-bc-name,.lis-pn254 .rs-scope .rs-bc-vals .rs-num"
             "{font-family:%s !important;font-size:%spx !important;}</style>")
@@ -4945,7 +4946,7 @@ def _pdf_path_inject(resp):
         js = ('<script id="lis-pdf-path-js">(function(){var S=%s;var bar=document.createElement("div");bar.setAttribute("dir","rtl");'
               'bar.style.cssText="margin:8px 16px;padding:9px 12px;border-radius:10px;font:13px Tahoma,Arial;background:"+(S.writable?"#ECFDF5":"#FEF2F2")+";color:"+(S.writable?"#065F46":"#991B1B");'
               'bar.textContent=S.writable?("📁 مجلد حفظ ملفات PDF على هذا الجهاز: "+S.dir):("⚠ "+S.error+(S.dir?(" ("+S.dir+")"):""));'
-              'var host=document.querySelector("main,.content,.main,body");host.insertBefore(bar,host.firstChild);'
+              'var host=document.querySelector("main,.content,.main,body");if(!S.writable)host.insertBefore(bar,host.firstChild);'
               'function toast(t){var x=document.createElement("div");x.setAttribute("dir","rtl");x.style.cssText="position:fixed;bottom:16px;inset-inline:16px;z-index:2147483000;background:#14213D;color:#fff;padding:10px 14px;border-radius:9px;text-align:center;font:13px Tahoma,Arial";x.textContent=t;document.body.appendChild(x);setTimeout(function(){x.remove()},9000)}'
               'document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a,button");if(!a)return;var s=(a.getAttribute("href")||"")+" "+(a.getAttribute("onclick")||"")+" "+(a.dataset?JSON.stringify(a.dataset):"");var m=s.match(/archive\\/(\\d+)\\/open/);if(!m)return;'
               'setTimeout(function(){fetch("/api/pdf-archive/info?visit_id="+m[1],{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(j){toast(j.exists?("📄 مسار الملف: "+j.path+" ("+j.size_kb+" KB)"):("⚠ الملف غير موجود بعد في: "+(j.path||j.dir)))}).catch(function(){})},1200)},true)})();</script>'
@@ -8972,7 +8973,8 @@ def _daily_report_html(db, report_date):
     ).fetchall()
 
     # v375: نفس تعديلات لوحة الحسابات (acc_edit) تظهر بالتقرير اليومي
-    from accounts_daily import short_ref as _short_ref
+    from accounts_daily import ref_shortener as _ref_shortener
+    _short_ref = _ref_shortener(db)
     try:
         _ov375 = dict((r[0], r[1]) for r in db.execute("SELECT k, val FROM acc_edit").fetchall())
     except Exception:
@@ -12691,7 +12693,8 @@ def _print_combined_panel_core(visit_id):
         _fam = re.sub(r"[^A-Za-z0-9 ,'\"\-]", "", _fam)
         _sz = int(float(get_setting(db, "panel_font_size", "14") or 14))
         if _sz > 0:
-            _v254_html = _v254_html.replace("</head>", _v254_panel_css() % (_fam, _sz) + "</head>", 1)
+            _v254_html = _v254_html.replace("</head>", _v254_panel_css() % (_fam, _sz) + "<style>.lis-pn254 .rs-scope .rs-r2-table th,.lis-pn254 .rs-scope .rs-a-table th"
+                                              "{font-size:%dpx !important}</style></head>" % (_sz + 1), 1)
         _pad = 9 if len(_filled) <= 10 else 5 if len(_filled) <= 18 else 0
         if _pad and not _panel_row_spacing_raw:
             _v254_html = _v254_html.replace(
@@ -15910,6 +15913,8 @@ def pdf_archive():
 
     rows = []
     words = [w for w in _arn(q).split(" ") if w]
+    from accounts_daily import ref_shortener as _ref_shortener
+    _rs = _ref_shortener(db)
     for r in rows_all:
         tests = _tests_by_visit.get(r["visit_id"], [])
         if words:
@@ -15919,6 +15924,7 @@ def pdf_archive():
                 continue
         d = dict(r)
         d["tests"] = tests
+        d["ref_short"] = _rs(d.get("center_name"), d.get("doctor_name"))
         rows.append(d)
         if len(rows) >= 200:
             break

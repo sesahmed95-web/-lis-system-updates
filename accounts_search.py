@@ -299,8 +299,10 @@ def get_referring_doctor_names(db):
     """أسماء كل \"الأطباء المرسلين\" (جدول doctors -- الطبيب اللي حوّل
     المريض لنا، غير جدول أطباء المختبر الفاحصين examining_doctors_list
     كليًا) لملء قائمة اختيار الطبيب المرسل بشاشة البحث."""
+    from accounts_daily import ref_shortener
+    rs = ref_shortener(db)
     rows = db.execute("SELECT full_name FROM doctors ORDER BY full_name").fetchall()
-    return [r["full_name"] for r in rows]
+    return sorted({rs("", r["full_name"]) for r in rows if r["full_name"]})
 
 
 def run_referral_search(db, date_from, date_to, test_ids, doctor_filter=None):
@@ -348,16 +350,21 @@ def run_referral_search(db, date_from, date_to, test_ids, doctor_filter=None):
         [date_from, date_to] + test_params,
     ).fetchall()
 
+    from accounts_daily import ref_shortener
+    rs = ref_shortener(db)   # v430: م.واسط / د.سجاد
+    if doctor_filter:
+        doctor_filter = rs("", doctor_filter)
     groups = {}  # (source_type, source_name) -> {"patients": set(), "count": n, "revenue": x}
     for r in rows:
         if r["doctor_name"]:
-            if doctor_filter and r["doctor_name"] != doctor_filter:
+            name = rs("", r["doctor_name"])
+            if doctor_filter and name != doctor_filter:
                 continue
-            key = ("doctor", r["doctor_name"])
+            key = ("doctor", name)
         elif doctor_filter:
             continue  # فُلتر على طبيب معيّن: نتجاهل مراكز الإحالة والمباشر
         elif r["center_name"]:
-            key = ("center", r["center_name"])
+            key = ("center", rs(r["center_name"], ""))
         else:
             key = ("direct", DIRECT_SOURCE_LABEL)
 

@@ -3762,4 +3762,108 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 </script>
+{# v432: ترتيب صفحة New Visit — لا يحذف أي شيء، فقط ينقل ويطوي #}
+<style id="nv432-css">
+  .nv-row-ref { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .nv432-fold { border: 1px solid #E2E8F0; border-radius: 10px; background: var(--card-bg, #fff); padding: 7px 12px; }
+  .nv432-fold > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+  .nv432-fold > .card { box-shadow: none; border: 0; padding: 6px 0 0; }
+  .nv432-fold > .card h3 { display: none; }
+  .nv432-menu { display: inline-block; margin: 0 0 8px; }
+  .nv432-menu .nv432-items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .nv432-menu .nv432-items > * { font-size: 13px !important; padding: 6px 12px !important; margin: 0 !important; }
+  @media (hover: hover) {
+    .nv-sec > summary .nv-sec-actions { visibility: hidden; }
+    .nv-sec > summary:hover .nv-sec-actions, .nv-sec > summary:focus-within .nv-sec-actions { visibility: visible; }
+  }
+  .nv-typed-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+  .nv-orders-card .nv-checkbox-grid { max-height: calc(100vh - 300px) !important; }
+  .nv-bottombar:not(.nv432-opts) .nv-bottombar-right { display: none !important; }
+  #nv432Sum { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; margin-inline-start: auto; cursor: pointer; }
+  #nv432Sum b { font-size: 15px; white-space: nowrap; }
+  #nv432Chips { display: flex; gap: 4px; flex-wrap: wrap; max-height: 44px; overflow: auto; max-width: 420px; }
+  #nv432Chips span { background: #DBEAFE; color: #1E3A8A; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
+  .nv432-small { transform: scale(.72); transform-origin: bottom left; }
+</style>
+<script id="nv432-js">
+(function () {
+  var EN = {{ 'true' if t('new_visit') == 'New Visit' else 'false' }};
+  function $(s) { return document.querySelector(s); }
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; }
+  function foldForward() {
+    var f = $('#forwardCard'); if (!f || f.closest('.nv432-fold')) return;
+    var ref = $('.nv-row-ref'), refCard = ref && ref.closest('.card'); if (!refCard) return;
+    var d = el('details', 'nv432-fold', '<summary>' + (EN ? '📤 Send tests to another lab' : '📤 إرسال التحاليل إلى مختبر آخر') + '</summary>');
+    refCard.parentNode.insertBefore(d, refCard.nextSibling); d.appendChild(f);
+  }
+  function groupTop() {
+    var found = [].filter.call(document.querySelectorAll('main a, main button, .content a, .content button'), function (b) {
+      if (b.closest('.nv432-menu, header, .topbar, nav, aside, .nv-bottombar, #visitCreatedPanel')) return false;
+      var x = (b.textContent || '').trim();
+      return x.length < 45 && (/تقرير[^.]*فارغ|مريض جديد من صورة/.test(x));
+    });
+    if (!found.length) return;
+    var box = $('.nv432-items');
+    if (!box) {
+      var d = el('details', 'nv432-fold nv432-menu', '<summary>' + (EN ? '📄 Blank reports / patient from photo' : '📄 تقارير فارغة / مريض من صورة') + '</summary><div class="nv432-items"></div>');
+      var form = $('#newVisitForm'); form.parentNode.insertBefore(d, form); box = d.querySelector('.nv432-items');
+    }
+    found.forEach(function (b) { box.appendChild(b); });
+  }
+  function oneToolRow() {
+    var a = $('.nv-typed-tools'), b = $('.nv-sec-tools');
+    if (a && b) { while (b.firstElementChild) a.appendChild(b.firstElementChild); }
+  }
+  function bottom() {
+    var bar = $('.nv-bottombar'); if (!bar || $('#nv432Opt')) return;
+    var left = $('.nv-bottombar-left') || bar;
+    var o = el('button', 'btn small secondary', EN ? '⚙ Print options' : '⚙ خيارات الطباعة'); o.type = 'button'; o.id = 'nv432Opt';
+    function set(on) { bar.classList.toggle('nv432-opts', on); try { localStorage.setItem('lisNvOpts', on ? '1' : ''); } catch (e) {} }
+    o.onclick = function () { set(!bar.classList.contains('nv432-opts')); };
+    left.appendChild(o);
+    try { set(localStorage.getItem('lisNvOpts') === '1'); } catch (e) {}
+    var s = el('span', '', '<div id="nv432Chips"></div><b></b>'); s.id = 'nv432Sum';
+    s.onclick = function () { var p = $('.nv-pay'); if (p) p.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+    left.appendChild(s);
+    var last = '';
+    setInterval(function () {
+      var names = [].map.call(document.querySelectorAll('.test-check:checked'), function (c) {
+        var l = document.getElementById('test_label_' + c.value);
+        return l ? (l.getAttribute('data-short') || l.textContent.trim()) : '';
+      }).filter(Boolean);
+      var total = (($('#totalAmountInput') || {}).value) || (($('#grandTotal') || {}).textContent) || '0';
+      var key = names.join('|') + '#' + total; if (key === last) return; last = key;
+      var box = $('#nv432Chips'); box.textContent = '';
+      names.forEach(function (n) { box.appendChild(el('span')).textContent = n; });
+      s.querySelector('b').textContent = (EN ? 'Tests: ' : 'التحاليل: ') + names.length + (EN ? ' | Total: ' : ' | المجموع: ') + total;
+    }, 400);
+  }
+  function smallFloats() {
+    [].forEach.call(document.querySelectorAll('body button, body div, body a'), function (e) {
+      var x = (e.textContent || '').trim();
+      if ((x === 'AI' || x === '🛠️' || x === '🛠') && getComputedStyle(e).position === 'fixed') e.classList.add('nv432-small');
+    });
+  }
+  var WORDS = [['ورقة الطبيب', "Doctor's note"], ['رقم العينة', 'Sample No.'], ['تم سحب العينة', 'Sample collected'], ['مسح الاستمارة', 'Clear form'],
+    ['وصل الاستلام', 'Receipt'], ['طباعة الباركود', 'Print barcode'], ['وقت النتائج المتوقع', 'Expected time'], ['عدد الباركود', 'Barcodes'],
+    ['باركود الطلب', 'Request label'], ['تراجع', 'Undo'], ['مسح الكل', 'Clear all'], ['فتح كل الأقسام', 'Expand all'], ['طي الكل', 'Collapse all'],
+    ['تحليل غير موجود بالقائمة؟', 'Test not listed?'], ['معلومات إضافية (اختياري): صحية / هوية', 'More info (optional): health / ID'],
+    ['المبلغ الكلي', 'Total amount'], ['الواصل', 'Paid'], ['الباقي', 'Remaining'], ['خصم', 'Discount'], ['دفع كامل', 'Paid in full'],
+    ['المصروف', 'Expense'], ['يُسجَّل بالسجل السحابي', 'saved to cloud ledger'], ['بيان الصرف', 'Expense note'], ['مختصرات التحاليل', 'Test codes'],
+    ['اكتب رموز التحاليل (فاصلة بين كل تحليل) ثم', 'Type test codes (comma separated), then']];
+  function english() {
+    if (!EN) return;
+    var root = $('#newVisitForm'); if (!root) return;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n;
+    while ((n = w.nextNode())) {
+      if (n.parentNode.closest('script,style,.nv-checkbox-grid')) continue;
+      var v = n.nodeValue, x = v.replace(/^[^\u0600-\u06FF]+|[^\u0600-\u06FF؟)]+$/g, '');
+      WORDS.forEach(function (p) { if (x === p[0]) n.nodeValue = v.replace(p[0], p[1]); });
+    }
+  }
+  function run() { [foldForward, groupTop, oneToolRow, bottom, smallFloats, english].forEach(function (f) { try { f(); } catch (e) {} }); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  window.addEventListener('load', function () { run(); setTimeout(run, 800); setTimeout(run, 2500); });
+})();
+</script>
 {% endblock %}

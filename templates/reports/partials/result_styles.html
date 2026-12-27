@@ -185,6 +185,19 @@
   .rs-scope tr td.rs-pv-name .rs-prevlab { color: var(--rs-prev); font-weight: bold; font-size: 1em; }
   .rs-scope tr td.rs-pv-name .rs-prevdate { color: #334155; margin-inline-start: 10px; font-family: Arial, Helvetica, sans-serif; }
   .rs-scope tr td.rs-pv-val, .rs-scope tr td.rs-pv-val b { color: #111827; font-family: Arial, Helvetica, sans-serif; }
+  /* v429: اسم التحليل بنفس حجم الإعداد، وعناوين الأعمدة أكبر منه بدرجة */
+  .rs-scope .rs-r2-table td.rs-r2-first { font-size: var(--rs-name-size); }
+  .rs-scope .rs-r2-table th, .rs-scope .rs-a-table th { font-size: calc(var(--rs-name-size) + 1px); }
+  .rs-scope .rs-r2-table tr:not(.rs-r2-prev) td, .rs-scope .rs-a-table tr.rs-a-main td { vertical-align: baseline; }
+  /* v429: عمود الوحدة / المدى الطبيعي يختفي إذا ماكو أي تحليل بالجدول يحتاجه */
+  .rs-scope.rs-nounit table th.rs-h-unit, .rs-scope.rs-nounit table td.rs-unit,
+  .rs-scope.rs-nounit table td.rs-r2-unit, .rs-scope.rs-nounit table td.rs-pv-unit { display: none !important; }
+  .rs-scope.rs-norng table th.rs-h-rng, .rs-scope.rs-norng table td.rs-c-rng { display: none !important; }
+  .rs-scope.rs-nounit.rs-norng table th.rs-a-first, .rs-scope.rs-nounit.rs-norng table th.rs-r2-first { width: 45%; }
+  .rs-scope.rs-nounit.rs-norng table.rs-r2-table th, .rs-scope.rs-nounit.rs-norng table.rs-a-table th { font-size: calc(max(var(--rs-name-size), var(--rs-res-size)) + 1px); }
+  /* تقرير اسم + نتيجة فقط: الحجمان متساويان */
+  .rs-scope.rs-nounit.rs-norng table td.rs-a-first, .rs-scope.rs-nounit.rs-norng table td.rs-r2-first,
+  .rs-scope.rs-nounit.rs-norng table td.rs-a-res .rs-num, .rs-scope.rs-nounit.rs-norng table td.rs-r2-res .rs-num { font-size: max(var(--rs-name-size), var(--rs-res-size)) !important; }
 </style>
 <script>
 /* v400: رقم الزيارة السابقة يبدأ بالضبط تحت رقم النتيجة الحالية (يقيس مكان الرقم الحالي فعلياً) */
@@ -305,7 +318,14 @@
 {% set L = view.labels %}
 {% set ex = view.ex %}
 {% set style = view.style %}
-<div class="rs-scope{% if style == 'r1' %} rs-r1{% endif %}">
+{% set need = namespace(unit=false, rng=false, v2=false) %}
+{% for row in rows %}
+  {% if (row.unit and row.unit|string|trim not in ('', '-', '—')) or row.unit2 %}{% set need.unit = true %}{% endif %}
+  {% if row.range2 %}{% set need.rng = true %}{% endif %}
+  {% for t in row.range_tiers or [] %}{% if t.value and t.value|string|trim not in ('', '-', '—') %}{% set need.rng = true %}{% endif %}{% endfor %}
+  {% if row.value2 not in (none, '') %}{% set need.v2 = true %}{% endif %}
+{% endfor %}
+<div class="rs-scope{% if style == 'r1' %} rs-r1{% endif %}{% if not need.unit %} rs-nounit{% endif %}{% if not need.rng %} rs-norng{% endif %}">
 
 {# ---------------------------- Style A (a1 / a2) ---------------------------- #}
 {% if style in ('a1', 'a2') %}
@@ -317,9 +337,9 @@
       {% for e in ex.test %}<th>{{ e.title }}</th>{% endfor %}
       <th>{{ L.result }}</th>
       {% for e in ex.result %}<th>{{ e.title }}</th>{% endfor %}
-      <th>{{ L.unit }}</th>
+      <th class="rs-h-unit">{{ L.unit }}</th>
       {% for e in ex.unit %}<th>{{ e.title }}</th>{% endfor %}
-      <th>{{ L.range }}</th>
+      <th class="rs-h-rng">{{ L.range }}</th>
       {% for e in ex.range %}<th>{{ e.title }}</th>{% endfor %}
     </tr>
     {% for row in rows %}
@@ -332,7 +352,7 @@
       {% for e in ex.result %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
       <td class="rs-unit">{{ row.unit or '' }}{% if row.unit2 %}<span class="rs-a-sec">{{ row.unit2 }}</span>{% endif %}</td>
       {% for e in ex.unit %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
-      <td>
+      <td class="rs-c-rng">
         {% if row.range_tiers %}
           {% if row.range_tiers|length == 1 and not row.range_tiers[0].label %}{{ row.range_tiers[0].value }}
           {% else %}{% for t in row.range_tiers %}<div class="rs-a-tier"><b>{{ t.label or '' }}</b><span>{{ t.value }}</span></div>{% endfor %}{% endif %}
@@ -352,7 +372,7 @@
       {% for e in ex.result %}<td></td>{% endfor %}
       <td class="rs-pv-unit">{{ row.unit or '' }}{% if h.value2 not in (none, '') %}<span class="rs-a-sec">{{ row.unit2 or '' }}</span>{% endif %}</td>
       {% for e in ex.unit %}<td></td>{% endfor %}
-      <td></td>
+      <td class="rs-c-rng"></td>
       {% for e in ex.range %}<td></td>{% endfor %}
     </tr>
     {% endfor %}
@@ -376,7 +396,7 @@
     {% for e in ex.test %}<div>{{ e.title }}</div>{% endfor %}
     <div>{{ L.conv }}</div>
     {% for e in ex.conv %}<div>{{ e.title }}</div>{% endfor %}
-    <div>{{ L.normal_range if view.range_col3 else L.si }}</div>
+    <div>{% if view.range_col3 %}{{ L.normal_range if need.rng }}{% elif need.v2 %}{{ L.si }}{% endif %}</div>
     {% for e in ex.si %}<div>{{ e.title }}</div>{% endfor %}
   </div>
   {% for row in rows %}
@@ -451,9 +471,9 @@
       {% for e in ex.test %}<th>{{ e.title }}</th>{% endfor %}
       <th>{{ L.result }}</th>
       {% for e in ex.result %}<th>{{ e.title }}</th>{% endfor %}
-      <th>{{ L.unit }}</th>
+      <th class="rs-h-unit">{{ L.unit }}</th>
       {% for e in ex.unit %}<th>{{ e.title }}</th>{% endfor %}
-      <th>{{ L.range }}</th>
+      <th class="rs-h-rng">{{ L.range }}</th>
       {% for e in ex.range %}<th>{{ e.title }}</th>{% endfor %}
       {% if show_result_flag %}<th>{{ L.flag }}</th>{% endif %}
     </tr>
@@ -467,7 +487,7 @@
       {% for e in ex.result %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
       <td class="rs-r2-unit">{{ row.unit or '' }}{% if row.unit2 %}<span class="rs-a-sec">{{ row.unit2 }}</span>{% endif %}</td>
       {% for e in ex.unit %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
-      <td class="rs-r2-rng">
+      <td class="rs-r2-rng rs-c-rng">
         {% for t in row.range_tiers or [] %}<div>{% if t.label %}<b>{{ t.label }}</b>{% endif %}{{ t.value }}</div>{% endfor %}
         {% if row.range2 %}<div class="rs-a-sec">{{ row.range2 }}</div>{% endif %}
       </td>
@@ -485,7 +505,7 @@
       {% for e in ex.result %}<td></td>{% endfor %}
       <td class="rs-pv-unit">{{ row.unit or '' }}{% if h.value2 not in (none, '') %}<span class="rs-a-sec">{{ row.unit2 or '' }}</span>{% endif %}</td>
       {% for e in ex.unit %}<td></td>{% endfor %}
-      <td></td>
+      <td class="rs-c-rng"></td>
       {% for e in ex.range %}<td></td>{% endfor %}
       {% if show_result_flag %}<td></td>{% endif %}
     </tr>
