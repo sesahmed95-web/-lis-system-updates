@@ -3866,4 +3866,17 @@ document.addEventListener('DOMContentLoaded', function () {
   window.addEventListener('load', function () { run(); setTimeout(run, 800); setTimeout(run, 2500); });
 })();
 </script>
+<style>
+/* v435: مظهر أريح للعين — ألوان وتباعد فقط، ما ينحذف أي عنصر */
+.content{background:#F5F8FA}
+.content .card{border:1px solid #E3EBF0!important;box-shadow:0 1px 3px rgba(32,80,114,.07)!important;border-radius:14px!important;padding:14px 16px!important}
+.content .card .card{box-shadow:none!important;background:#FAFCFD!important;padding:10px 12px!important}
+.content h3,.content h4{color:#1F4E6E;border-inline-start:3px solid #2A9D8F;padding-inline-start:8px;line-height:1.3}
+.content label{color:#5B6B7A;font-weight:600}
+.content input:not([type=checkbox]):not([type=radio]),.content select{min-height:36px;border:1px solid #D3DEE6!important;border-radius:9px!important;background:#fff;box-shadow:none!important}
+.content textarea{border:1px solid #D3DEE6!important;border-radius:9px!important;box-shadow:none!important}
+.content input:focus,.content select:focus,.content textarea:focus{border-color:#2A9D8F!important;outline:3px solid rgba(42,157,143,.18)!important}
+.content .btn{box-shadow:0 1px 2px rgba(15,23,42,.10)!important;border-radius:9px!important}
+.content details>summary{color:#1F4E6E;font-weight:700}
+</style>
 {% endblock %}

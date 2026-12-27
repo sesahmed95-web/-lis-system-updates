@@ -15,6 +15,7 @@
   .ar-t td{text-align:right;padding:8px 10px;border-bottom:1px solid #E2E8F0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ar-t tr:hover td{background:#F8FAFC}
   .ar-t td.act{overflow:visible;text-overflow:clip}
+  .ar-t a.ar-nm{color:#1D4E89;text-decoration:underline;cursor:pointer}
   .ar-t td.nm{white-space:normal;word-break:break-word;overflow:visible}
   .ar-b{margin-inline-start:2px}
   .ar-tl{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
@@ -57,7 +58,7 @@
       {% for row in rows %}
       <tr>
         <td class="ar-reg">{{ row['registration_number'] }}</td>
-        <td class="nm" title="{{ row['full_name'] }}"><b>{{ row['full_name'] }}</b>{% if row['pending'] %} <span title="فيه تحاليل لسا ما اكتملت — تنضاف للملف تلقائياً عند اكتمالها" style="font-size:11px;background:#FEF3C7;color:#92400E;border-radius:6px;padding:1px 6px">⏳ ناقص {{ row['pending'] }}</span>{% endif %}</td>
+        <td class="nm"><a class="ar-nm" href="{{ url_for('patient_card', visit_id=row['visit_id']) }}" title="اضغط لعرض بيانات المريض"><b>{{ row['full_name'] }}</b></a>{% if row['pending'] %} <span title="فيه تحاليل لسا ما اكتملت — تنضاف للملف تلقائياً عند اكتمالها" style="font-size:11px;background:#FEF3C7;color:#92400E;border-radius:6px;padding:1px 6px">⏳ ناقص {{ row['pending'] }}</span>{% endif %}</td>
         <td class="nm">{% if row['tests'] %}<div class="ar-tl">{% for t in row['tests'] %}<span class="ar-tc{% if not t['done'] %} no{% endif %}" title="{{ t['name'] }}"><b class="ar-ab">{{ t['abbr'] }}</b><b class="ar-fn">{{ t['name'] }}</b>{% if not t['done'] %} <i>⏳ لم يكتمل</i>{% endif %}</span>{% endfor %}</div>{% endif %}</td>
         <td title="{{ row['center_name'] or row['doctor_name'] }}">{{ row['ref_short'] or '—' }}</td>
         <td dir="ltr" style="text-align:right">{{ (row['visit_at'] or row['updated_at'] or '')[:10] }}</td>

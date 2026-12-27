@@ -3286,14 +3286,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v360", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v443", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v360", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v443", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -7679,6 +7679,83 @@ def _v390_drawn_at(db, visit, received=False):
         return str(raw)
 
 
+_V436_RECEIPT_JS = r"""
+var els=[].slice.call(document.body.querySelectorAll('*')).filter(function(e){return !/SCRIPT|STYLE|OPTION|SELECT/.test(e.tagName)});
+function deep(t){return els.filter(function(e){return e.textContent.indexOf(t)>=0}).pop()}
+var a=deep('Age/Sex');
+if(a){while(a.parentElement&&!/\d/.test(a.textContent))a=a.parentElement;
+ a.textContent='العمر / الجنس: '+D.ag;a.dir='rtl';
+ if(D.sample){var c=a.cloneNode(true);c.removeAttribute('id');c.textContent='رقم العينة: '+D.sample;a.parentNode.insertBefore(c,a.nextSibling)}}
+var box=deep('تتمنى');
+while(box&&box!==document.body&&box.textContent.indexOf('اسم المريض')<0)box=box.parentElement;
+if(box&&box!==document.body){
+ box.id='lisRc';
+ box.style.cssText+=';border:2px solid #205072;border-radius:16px';
+ [].forEach.call(box.querySelectorAll('*'),function(e){var c=getComputedStyle(e);
+  if(/dotted|dashed/.test(c.borderBottomStyle)){e.style.borderBottom='1px solid #e2e8f0';e.style.paddingTop=e.style.paddingBottom='6px'}
+  if(e.tagName==='TD'||e.tagName==='TH'){e.style.border='1px solid #cbd5e1';e.style.padding='5px'}
+  if(!e.children.length){var t=e.textContent.trim();
+   if(t.indexOf('مختبر')===0){e.style.cssText+=';background:#205072;color:#fff;border:0;border-radius:10px;padding:10px'}
+   if(t.indexOf('تاريخ استلام النتيجة')===0)(e.parentElement===box?e:e.parentElement).style.cssText+=';background:#ecfeff;border-radius:8px;padding:6px 8px';
+   if(t==='الحساب'||t==='الواصل'||t==='الباقي')e.style.background='#f1f5f9';
+   if(t.indexOf('العنوان')===0)e.style.fontSize='13px';
+   if(t.indexOf('تتمنى')>=0||t.indexOf('نتمنى')>=0)e.style.color='#205072'}});
+ var bs=document.createElement('style');bs.textContent='#lisRc{-webkit-print-color-adjust:exact;print-color-adjust:exact}#lisRc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}';document.head.appendChild(bs);for(var n=box.parentElement;n&&n!==document.body;n=n.parentElement)n.classList.add('lisUp');
+ addEventListener('load',function(){
+  var W=box.offsetWidth,H=box.offsetHeight,css='@page{size:auto;margin:0}',i;
+  for(i=160;i<600;i+=8)css+='@media print and (min-width:'+i+'px) and (max-width:'+(i+7.99)+'px){:root{--zw:'+(i*.94/W).toFixed(3)+'}}';
+  for(i=200;i<900;i+=8)css+='@media print and (min-height:'+i+'px) and (max-height:'+(i+7.99)+'px){:root{--zh:'+(i*.95/H).toFixed(3)+'}}';
+  css+='@media print and (max-width:540px){html,body,.lisUp{width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:visible!important;box-shadow:none!important;border:0!important;transform:none!important}#lisRc{width:'+W+'px!important;margin:2mm auto!important;zoom:min(1,var(--zw,1),var(--zh,1));break-inside:avoid}}';
+  var st=document.createElement('style');st.textContent=css;document.head.appendChild(st)})}
+"""
+
+_V436_INVOICE_JS = r"""
+function leaf(t){return [].slice.call(document.body.querySelectorAll('*')).filter(function(e){return !e.children.length&&e.textContent.replace(/[:\s]+$/,'').trim()===t})[0]}
+var a=leaf('العمر'),g=leaf('الجنس'),d=leaf('الطبيب المحيل')||leaf('الطبيب المرسل');
+if(a&&a.nextElementSibling&&g&&g.nextElementSibling){
+ a.textContent='العمر / الجنس:';a.style.whiteSpace='nowrap';a.nextElementSibling.textContent=D.ag;
+ var row=g.parentElement;g.style.display=g.nextElementSibling.style.display='none';
+ if([].every.call(row.children,function(x){return x.style.display==='none'}))row.style.display='none'}
+if(d){d.textContent='الطبيب المرسل:';d.style.whiteSpace='nowrap'}
+var q=[].slice.call(document.images).filter(function(i){return /qr|^data:/i.test(i.getAttribute('src')||'')&&!/logo/i.test(i.className+i.alt)})[0];
+var w=leaf('تتمنى لكم الشفاء العاجل')||leaf('نتمنى لكم الشفاء العاجل'),t1=leaf('الإجمالي')||leaf('مجموع أسعار التحاليل'),t2=leaf('المتبقي');
+if(q){
+ var p=q.parentElement,b=p!==document.body&&p.children.length<=2&&!(w&&p.contains(w))&&!(t1&&p.contains(t1))?p:q;
+ var T=t1;while(T&&t2&&!T.contains(t2))T=T.parentElement;
+ if(T&&/^(TR|TBODY|TFOOT)$/.test(T.tagName))T=T.closest('table');
+ var ok=T&&t2&&T!==document.body&&!/السعر|اسم المريض/.test(T.textContent);
+ if(ok||w){
+  var c=document.createElement('div');c.id='lisQr';if(w)w.id='lisWish';c.style.cssText='flex:0 0 auto;text-align:center;font-size:10px';
+  b.style.cssText+=';position:static!important;float:none!important;margin:0 auto!important';
+  q.style.cssText+=';display:block;width:27mm;height:27mm;margin:0 auto';c.appendChild(b);
+  if(c.textContent.indexOf('امسح')<0)c.appendChild(document.createTextNode('امسح لعرض النتيجة'));
+  if(ok){var f=document.createElement('div');f.style.cssText='display:flex;align-items:center;gap:8mm;margin-top:8px;break-inside:avoid';
+   T.parentNode.insertBefore(f,T);T.style.flex='1';T.style.margin='0';f.appendChild(T);f.appendChild(c)}
+  else{c.style.margin='10px auto';w.parentNode.insertBefore(c,w)}}}
+"""
+
+
+def _v436_fix(html, visit_id, js, sample=False):
+    """v436: تعديلات الوصل/الفاتورة بدون لمس القوالب (تشتغل بالمعاينة والطباعة وPDF)."""
+    if not isinstance(html, str) or "</body>" not in html:
+        return html
+    db = get_db()
+    r = db.execute("SELECT v.*, p.age, p.age_unit, p.gender FROM visits v JOIN patients p ON p.id=v.patient_id WHERE v.id=?",
+                   (visit_id,)).fetchone()
+    if not r:
+        return html
+    g = str(r["gender"] or "").strip()
+    g = {"male": "ذكر", "m": "ذكر", "female": "أنثى", "f": "أنثى"}.get(g.lower(), g)
+    unit = str(r["age_unit"] or "Years").lower()
+    unit = "شهر" if unit.startswith("month") else "يوم" if unit.startswith("day") else "سنة"
+    age = "" if r["age"] in (None, "") else "%s %s" % (r["age"], unit)
+    data = {"ag": " / ".join(x for x in (age, g) if x),
+            "sample": str(r["sample_no"] or "") if sample and "sample_no" in r.keys() else ""}
+    tag = "<script>(function(){var D=%s;%s})();</script>" % (json.dumps(data).replace("<", "\\u003c"), js)
+    head, _, tail = html.rpartition("</body>")
+    return head + tag + "</body>" + tail
+
+
 @app.route("/front-desk/visits/<int:visit_id>/print/receipt")
 @login_required
 def print_result_receipt(visit_id):
@@ -7690,7 +7767,7 @@ def print_result_receipt(visit_id):
     phone = get_setting(db, "lab_phone", "") or ""
     default_title = ("مختبر الدكتور ليث سامي لأمراض الدم التخصصي" if "07827434531" in phone
                      else (get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")))
-    return render_template(
+    return _v436_fix(render_template(
         "front_desk/print_result_receipt.html", visit=visit, bal=_visit_balance(db, visit_id),
         abbrs=_v400_coag_one(_v388_order(_slip_abbr(t) for t in tests)), age_sex=_v400_age_sex(db, visit),
         saved_tests=(lambda s: None if s is None else " ، ".join(_v400_coag_one(_v388_order(x.strip() for x in re.split(r"[،,]", str(s))))))(_json_setting(db, "slip_v_%d" % visit_id).get("tests")),
@@ -7705,7 +7782,7 @@ def print_result_receipt(visit_id):
         ready_at=(visit["expected_ready_at"] if "expected_ready_at" in visit.keys() else "") or "",
         ready_text=(visit["expected_ready_text"] if "expected_ready_text" in visit.keys() else "") or "",
         show_ready=(_json_setting(db, "slip_v_%d" % visit_id).get("show_ready") == "1"),
-        ready_label=_json_setting(db, "slip_v_%d" % visit_id).get("ready_label") or "تاريخ استلام النتيجة:")
+        ready_label=_json_setting(db, "slip_v_%d" % visit_id).get("ready_label") or "تاريخ استلام النتيجة:"), visit_id, _V436_RECEIPT_JS, True)
 
 
 @app.route("/api/slip-title", methods=["POST"])
@@ -29121,7 +29198,7 @@ def _v321_invoice_ctx(db, visit_id, o):
     if not visit:
         return None
     rows = db.execute(
-        "SELECT ot.id, td.name, td.code, td.name_ar, ot.fee_waived, COALESCE(ot.price, td.price) as price "
+        "SELECT ot.id, td.name, td.short_name, td.code, td.name_ar, ot.fee_waived, COALESCE(ot.price, td.price) as price "
         "FROM order_tests ot JOIN test_definitions td ON td.id = ot.test_definition_id "
         "JOIN orders o ON o.id = ot.order_id WHERE o.visit_id=? ORDER BY ot.id", (visit_id,)).fetchall()
     items = []
@@ -29130,10 +29207,11 @@ def _v321_invoice_ctx(db, visit_id, o):
         waived = bool(r["fee_waived"])
         price = 0.0 if waived else float(r["price"] or 0)
         gross += price
-        nm = r["name"] or ""
-        if o["name_ar"] == "1" and (r["name_ar"] or "").strip() and (r["name_ar"] or "").strip() != nm:
+        ab = _slip_abbr(r)   # v439: المختصرات افتراضياً بالفاتورة مثل الوصل
+        nm = ab
+        if o["name_ar"] == "1" and (r["name_ar"] or "").strip() and (r["name_ar"] or "").strip() != (r["name"] or ""):
             nm = "%s — %s" % (nm, r["name_ar"].strip())
-        items.append({"name": nm, "price": price, "waived": waived, "base": r["name"] or "",
+        items.append({"name": nm, "price": price, "waived": waived, "base": ab,
                       "keys": {_v417_key(r["name"]), _v417_key(r["code"])} - {""}})
     test_names = [it["base"] for it in items]
     if o["prices"] == "1" and o["group"] == "1":
@@ -29180,13 +29258,190 @@ def _v321_money(x):
 app.jinja_env.filters["v321_money"] = _v321_money
 
 
+_V440_NAMES = ("كلاسيكي", "أبيض وأسود", "جدول كامل", "عصري", "مضغوط", "فاخر")
+
+_V441_PLACES = ("يم المجموع", "وسط جوه", "أعلى اليسار", "جوه يسار", "جوه يمين")
+
+_V440_CSS = r"""
+*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+.lisTbl{width:100%!important;border-collapse:collapse!important}.lisTbl tr{break-inside:avoid}
+.lisTbl th,.lisTbl td{padding:6px 8px!important}.lisTot,.lisPt{break-inside:avoid}
+.s1 .lisTbl th{background:#17365c!important;color:#fff!important}.s1 .lisTbl td{border-bottom:1px solid #cbd5e1!important}
+.s1 .lisPt{border:1px solid #cbd5e1!important;border-radius:8px;padding:6px 10px!important}
+.s2,.s2 *{color:#000!important;background:transparent!important;box-shadow:none!important}
+.s2 .lisTbl th{border-top:2px solid #000!important;border-bottom:2px solid #000!important}.s2 .lisTbl td{border-bottom:1px dotted #000!important}
+.s2 .lisPt{border:1px solid #000!important;border-radius:0!important;padding:6px 10px!important}
+.s3 .lisTbl th,.s3 .lisTbl td{border:1px solid #334155!important}.s3 .lisTbl th{background:#e2e8f0!important;color:#000!important}
+.s3 .lisPt,.s3 .lisTot{border:1px solid #334155!important;border-radius:0!important;padding:6px 10px!important}.s3 .lisTtl{text-align:center!important}
+.s4 .lisTbl th{background:#ccfbf1!important;color:#115e59!important;border-bottom:3px solid #0d9488!important}
+.s4 .lisTbl tbody tr:nth-child(even) td{background:#f0fdfa!important}.s4 .lisPt{border:0!important;border-right:5px solid #0d9488!important;background:#f0fdfa!important;padding:6px 12px!important}
+.s4 .lisTot{border-top:3px solid #0d9488!important;padding-top:4px!important}.s4 .lisTtl{color:#0f766e!important}
+.s5{font-size:12px!important}.s5 .lisTbl th,.s5 .lisTbl td{padding:2px 6px!important;font-size:12px!important;border-bottom:1px solid #94a3b8!important}
+.s5 .lisTbl th{background:#e5e7eb!important;color:#000!important}.s5 .lisPt{padding:2px 6px!important;line-height:1.3!important}
+@media print{#lisStyles{display:none!important}}
+"""
+
+_V440_JS = r"""
+function lf(t){return [].slice.call(document.body.querySelectorAll('*')).filter(function(e){return !e.children.length&&e.textContent.replace(/[:\s]+$/,'').trim()===t})[0]}
+function up(a,b){while(a&&b&&!a.contains(b))a=a.parentElement;return a}
+var tb=[].slice.call(document.querySelectorAll('table')).filter(function(t){return /السعر|التحليل|Test/.test(t.textContent)}).pop();
+if(tb)tb.classList.add('lisTbl');
+var tot=up(lf('الإجمالي'),lf('المتبقي'));
+if(tot&&tot!==document.body&&!(tb&&tot.contains(tb)))tot.classList.add('lisTot');
+var pt=up(lf('اسم المريض'),lf('العمر / الجنس'));
+if(pt&&pt!==document.body&&!(tb&&pt.contains(tb)))pt.classList.add('lisPt');
+var tt=lf('فاتورة');if(tt)tt.classList.add('lisTtl');
+var sh=document.getElementById('sheet');
+if(D.s===6&&D.html&&sh){
+ var old=document.querySelector('#lisQr img')||[].slice.call(document.images).filter(function(i){return /qr|^data:/i.test(i.getAttribute('src')||'')})[0],src=old&&old.getAttribute('src');
+ sh.innerHTML=D.html;var im=document.getElementById('lisQrImg');
+ if(src)im.src=src;else im.parentNode.remove();
+ tt=sh.querySelector('.v442ttl').parentNode;pt=tb=null}
+document.body.classList.add('s'+D.s);
+var css=D.css,i;
+for(i=160;i<541;i+=8)css+='@media print and (min-width:'+i+'px) and (max-width:'+(i+7.99)+'px){body{zoom:'+(i/559).toFixed(3)+'}}';
+if(D.rdy&&D.ready&&!(D.s===6&&sh)){var al=lf('العمر / الجنس')||tb;if(al){var ar=al===tb?tb:al.parentElement,rd=document.createElement('div');
+ rd.textContent='تاريخ استلام النتيجة: '+D.ready;rd.style.cssText='font-weight:700;padding:5px 8px;margin:4px 0;background:#ecfeff;border-radius:6px';ar.parentNode.insertBefore(rd,al===tb?tb:ar.nextSibling)}}
+var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
+var q=document.getElementById('lisQr'),w=document.getElementById('lisWish');
+if(q&&D.p>1){
+ if(D.p===2&&w){q.style.margin='8px auto';w.parentNode.insertBefore(q,w)}
+ else if(D.p===3){var h=tt||pt||tb;if(h){var r=h.parentElement;if(r!==document.body&&getComputedStyle(r).display==='flex')h=r;q.style.cssText+=';float:left;margin:0 12px 4px 0';h.parentNode.insertBefore(q,h)}}
+ else if(w){q.style.cssText+=';width:-webkit-fit-content;width:fit-content;break-inside:avoid;margin:8px 0 0 0;'+(D.p===4?'margin-right:auto':'margin-left:auto');w.parentNode.insertBefore(q,w.nextSibling)}}
+if(D.bar){var bar=document.createElement('div');bar.id='lisStyles';bar.dir='rtl';
+ bar.style.cssText='position:fixed;bottom:8px;right:8px;z-index:99999;background:#fff;border:1px solid #94a3b8;border-radius:10px;padding:6px;box-shadow:0 4px 14px #0003;font:13px Tahoma';
+ bar.appendChild(document.createTextNode('ستايل الفاتورة: '));
+ function row(list,cur,key){list.forEach(function(n,k){var b=document.createElement('button');b.type='button';b.textContent=(k+1)+'. '+n;
+  b.style.cssText='margin:2px;padding:4px 9px;border-radius:6px;border:1px solid #17365c;cursor:pointer;'+(k+1===cur?'background:#17365c;color:#fff':'background:#fff;color:#17365c');
+  b.onclick=function(){fetch('/api/invoice-style',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries([[key,k+1]]))}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){alert('ما انحفظ الستايل')})};
+  bar.appendChild(b)})}
+ row(D.names,D.s,'style');bar.appendChild(document.createElement('br'));
+ bar.appendChild(document.createTextNode('مكان الباركود: '));row(D.places,D.p,'pos');
+ var rb=document.createElement('label');rb.style.cssText='display:block;margin-top:4px;cursor:pointer';
+ var cb=document.createElement('input');cb.type='checkbox';cb.checked=!!D.rdy;rb.appendChild(cb);
+ rb.appendChild(document.createTextNode(' إظهار تاريخ استلام النتيجة'+(D.ready?'':' (ما محدد لهذا المريض — حدده من صفحة الوصل)')));
+ cb.onchange=function(){fetch('/api/invoice-style',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ready:cb.checked?1:0})}).then(function(r){if(!r.ok)throw 0;location.reload()}).catch(function(){alert('ما انحفظ')})};
+ bar.appendChild(rb);
+ document.body.appendChild(bar)}
+"""
+
+
+def _v443_ready(db, visit_id):
+    """تاريخ استلام النتيجة المحفوظ للزيارة (النص المكتوب أولاً، وإلا التاريخ)."""
+    r = db.execute("SELECT * FROM visits WHERE id=?", (visit_id,)).fetchone()
+    if not r:
+        return ""
+    keys = r.keys()
+    text = str((r["expected_ready_text"] if "expected_ready_text" in keys else "") or "").strip()
+    if text:
+        return text
+    at = str((r["expected_ready_at"] if "expected_ready_at" in keys else "") or "").strip()
+    try:
+        d = datetime.fromisoformat(at)
+    except ValueError:
+        return at
+    return "%d/%d/%d %d:%02d %s" % (d.day, d.month, d.year, d.hour % 12 or 12, d.minute, "م" if d.hour >= 12 else "ص")
+
+
+def _v442_fancy(db, visit_id, args=None):
+    """v442: ستايل «فاخر» — يُبنى من بيانات الفاتورة وخياراتها نفسها (ما يعتمد على شكل القالب)."""
+    o = _v321_inv_options(db, args)
+    c = _v321_invoice_ctx(db, visit_id, o)
+    if c is None:
+        return ""
+    e = lambda x: str(escape(str(x if x is not None else "")))
+    on = lambda k: str(o.get(k, "1")) == "1"
+    v = c["visit"]
+    col = o.get("color") if re.match(r"^#[0-9a-fA-F]{6}$", str(o.get("color", ""))) else "#205072"
+    cur = e(o.get("cur", ""))
+    contact = " · ".join(e(x) for x, k in ((c["lab_address"], "address"), (c["lab_phone"], "phone"), (c["lab_email"], "email")) if x and on(k))
+    logo = '<img src="%s" style="height:52px">' % e(c["logo_url"]) if c["logo_url"] and on("logo") else ""
+    doc = c["doctor"]
+    info = [("اسم المريض", v["full_name"], True), ("العمر / الجنس", " / ".join(x for x in (c["age_txt"], c["gender_ar"]) if x), on("age")),
+            ("رقم المريض", v["registration_number"], on("regno")), ("التاريخ", c["created"], True),
+            ("الهاتف", v["phone"], on("patphone")), ("الطبيب المرسل", doc["full_name"] if doc else "", on("doctor")),
+            ("المختبر المرسل", c["from_lab"], on("sender")),
+            ("استلام النتيجة", _v443_ready(db, visit_id), str(get_setting(db, "inv_ready", "0")) == "1")]
+    cells = "".join('<div style="display:flex;gap:6px;min-width:0"><span style="color:#64748b;white-space:nowrap">%s:</span><b>%s</b></div>' % (k, e(x))
+                    for k, x, show in info if show and x)
+    num, pr = on("num"), on("prices")
+    td = "padding:6px 9px;border-bottom:1px solid #e2e8f0"
+    rows = "".join('<tr style="background:%s">%s<td style="%s;font-weight:600">%s</td>%s</tr>' % (
+        "#f8fafc" if i % 2 else "#fff", '<td style="%s;width:26px;color:#64748b">%d</td>' % (td, i + 1) if num else "", td, e(it["name"]),
+        '<td style="%s;text-align:left">%s</td>' % (td, _v321_money(it["price"])) if pr else "") for i, it in enumerate(c["items"]))
+    head = "".join('<th style="padding:7px 9px;text-align:%s">%s</th>' % (al, t) for t, al, show in (("#", "right", num), ("التحليل", "right", True), ("السعر", "left", pr)) if show)
+    tot = [(o["lbl_total"], c["gross"], True), (o["lbl_disc"], c["discount"], on("discount") and c["discount"]),
+           (o["lbl_net"], c["net"], c["net"] != c["gross"]), (o["lbl_paid"], c["paid"], on("paid"))]
+    tl = "".join('<div style="display:flex;justify-content:space-between;padding:3px 10px"><span>%s</span><b>%s %s</b></div>' % (e(k), _v321_money(x), cur) for k, x, show in tot if show)
+    rem = c["remaining"]
+    if on("remaining"):
+        tl += ('<div style="display:flex;justify-content:space-between;padding:7px 10px;margin-top:4px;border-radius:8px;font-size:16px;font-weight:800;background:%s;color:%s"><span>%s</span><span>%s %s</span></div>'
+               % (("#fee2e2", "#b91c1c", e(o["lbl_rem"]), _v321_money(rem), cur) if rem > 0 else ("#dcfce7", "#166534", e(o["lbl_rem"]), "0", cur)))
+    badge = ""
+    if on("status"):
+        badge = '<span style="border-radius:20px;padding:2px 12px;font-size:12px;border:1.5px solid %s;color:%s">%s</span>' % (
+            ("#b91c1c", "#b91c1c", "غير مسددة") if rem > 0 else ("#166534", "#166534", "مدفوعة"))
+    return (
+        '<div dir="rtl" style="font-family:\'Segoe UI\',Tahoma,sans-serif;font-size:13px;color:#0f172a;padding:7mm;box-sizing:border-box">'
+        '<div style="background:%s;color:#fff;border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:12px">%s<div style="flex:1;text-align:center">'
+        '<div style="font-size:19px;font-weight:800">%s</div><div style="font-size:11px">%s</div></div></div>'
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin:9px 2px"><b class="v442ttl" style="font-size:17px;color:%s">%s</b>%s</div>'
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;background:#f1f5f9;border-radius:10px;padding:9px 11px">%s</div>'
+        '<table style="width:100%%;border-collapse:collapse;margin-top:10px"><thead><tr style="border-bottom:2.5px solid %s;color:%s">%s</tr></thead><tbody>%s</tbody></table>'
+        '<div style="display:flex;gap:8mm;align-items:center;margin-top:10px;break-inside:avoid"><div style="flex:1">%s</div>'
+        '<div id="lisQr" style="flex:0 0 auto;text-align:center;font-size:10px"><img id="lisQrImg" style="width:27mm;height:27mm;display:block;margin:0 auto">امسح لعرض النتيجة</div></div>'
+        '%s%s<div id="lisWish" style="text-align:center;margin-top:12px;padding-top:8px;border-top:1px dashed #94a3b8;font-weight:700;color:%s">%s</div></div>'
+    ) % (col, logo, e(c["lab_name"]), contact, col, e(o["title"]), badge, cells, col, col, head, rows, tl,
+         '<div style="margin-top:8px">%s</div>' % e(o["note"]) if o.get("note") else "",
+         '<div style="margin-top:16px;text-align:left">التوقيع: ____________</div>' if str(o.get("sign")) == "1" else "", col, e(o["foot"]))
+
+
+def _v440_style(db, key="inv_style"):
+    d = "6" if key == "inv_style" else "1"
+    v = str(get_setting(db, key, d) or d)
+    return int(v) if v in ("1", "2", "3", "4", "5", "6") else int(d)
+
+
+def _v440_apply(html, pdf, visit_id=None, args=None):
+    if not isinstance(html, str) or "</body>" not in html:
+        return html
+    data = {"s": _v440_style(get_db()), "css": _V440_CSS, "names": _V440_NAMES, "bar": not pdf,
+            "p": _v440_style(get_db(), "inv_qrpos"), "places": _V441_PLACES}
+    opts = _v321_inv_options(get_db(), args)
+    data["foot"], data["t1"], data["t2"] = opts["foot"], opts["lbl_total"], opts["lbl_rem"]
+    data["rdy"] = 1 if str(get_setting(get_db(), "inv_ready", "0")) == "1" else 0
+    data["ready"] = _v443_ready(get_db(), visit_id) if visit_id else ""
+    if data["s"] == 6 and visit_id:
+        data["html"] = _v442_fancy(get_db(), visit_id, args)
+    tag = "<script>(function(){var D=%s;%s})();</script>" % (json.dumps(data).replace("<", "\\u003c"), _V440_JS)
+    head, _, tail = html.rpartition("</body>")
+    return head + tag + "</body>" + tail
+
+
+@app.route("/api/invoice-style", methods=["POST"])
+@login_required
+def v440_invoice_style():
+    body = request.get_json(silent=True) or {}
+    key, v = ("inv_qrpos", body.get("pos")) if "pos" in body else ("inv_style", body.get("style"))
+    if "ready" in body:
+        key, v = "inv_ready", "1" if str(body.get("ready")) == "1" else "0"
+    v = str(v)
+    if key != "inv_ready" and v not in ("1", "2", "3", "4", "5", "6") or (key == "inv_qrpos" and v == "6"):
+        return jsonify(ok=False), 400
+    db = get_db()
+    set_setting(db, key, v)
+    db.commit()
+    return jsonify(ok=True)
+
+
 def _v321_invoice_html(visit_id, args=None, pdf=False):
     db = get_db()
     o = _v321_inv_options(db, args)
     ctx = _v321_invoice_ctx(db, visit_id, o)
     if ctx is None:
         return None
-    return render_template("front_desk/print_invoice.html", o=o, pdf=pdf, portal_qr=_slip_portal_qr(db, visit_id), **ctx)
+    return _v440_apply(_v436_fix(render_template("front_desk/print_invoice.html", o=o, pdf=pdf, portal_qr=_slip_portal_qr(db, visit_id), **ctx),
+                     visit_id, _V436_INVOICE_JS), pdf, visit_id, args)
 
 
 @app.route("/api/direct-print/<kind>/<int:visit_id>", methods=["POST"])

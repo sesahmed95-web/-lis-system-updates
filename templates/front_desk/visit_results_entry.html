@@ -712,7 +712,8 @@
     if (!sel) return;
     var forceAll = false;
     var saved = 'all';
-    try { saved = localStorage.getItem(KEY) || 'all'; } catch (e) {}
+    // v435: كل صفحة تنفتح على «كل الأقسام» وكل الحقول ينكتب بيها؛ اختيار القسم مؤقت وما يُحفظ
+    try { localStorage.removeItem(KEY); } catch (e) {}
     sel.value = saved;
     function allowed(group, mode) {
       if (mode === 'all') return true;
@@ -724,24 +725,25 @@
       var boxes = Array.prototype.slice.call(document.querySelectorAll('.rb-box'));
       var visible = boxes.filter(function (b) { return allowed(b.getAttribute('data-dept'), mode); });
       if (!visible.length) { visible = boxes; mode = 'all'; }      // ما نخفي كل شي أبدًا
-      var hiddenCount = 0, ids = [];
+      var hiddenCount = 0, ids = [], names = [];
       boxes.forEach(function (b) {
         var show = visible.indexOf(b) >= 0;
-        b.style.display = show ? '' : 'none';
+        // v434: لازم important، وإلا تنسيق الصفحة يبقيه ظاهراً وحقوله معطّلة (ما ينكتب بيها)
+        if (show) b.style.removeProperty('display'); else b.style.setProperty('display', 'none', 'important');
         Array.prototype.forEach.call(b.querySelectorAll('input, select, textarea'), function (el) {
           if (show) { if (el.dataset.lisDis === '1') { el.disabled = false; delete el.dataset.lisDis; } }
           else if (!el.disabled) { el.disabled = true; el.dataset.lisDis = '1'; }
         });
-        if (show) ids.push(b.id.replace('rbox_', '')); else hiddenCount++;
+        if (show) ids.push(b.id.replace('rbox_', '')); else { hiddenCount++; var h = b.querySelector('h4') || b.querySelector('td'); names.push(h ? h.textContent.trim() : b.dataset.code); }
       });
       hid.value = ids.join(',');
       if (hiddenCount) {
-        info.textContent = 'مخفي ' + hiddenCount + ' تحليل من أقسام ثانية لهذا المريض.';
+        info.textContent = forceAll ? '' : '⚠ مخفي ' + hiddenCount + ' تحليل (قسم ثاني): ' + names.join('، ') + ' — اضغط «عرض كل الأقسام» حتى تكتب بيه.';
+        info.style.cssText = 'color:#B45309;font-weight:700';
         link.style.display = ''; link.textContent = forceAll ? 'رجوع لقسم الجهاز' : 'عرض كل الأقسام';
       } else { info.textContent = ''; link.style.display = forceAll ? '' : 'none'; if (forceAll) link.textContent = 'رجوع لقسم الجهاز'; }
     }
     sel.addEventListener('change', function () {
-      try { localStorage.setItem(KEY, sel.value); } catch (e) {}
       forceAll = false; apply();
     });
     link.addEventListener('click', function (e) { e.preventDefault(); forceAll = !forceAll; apply(); });

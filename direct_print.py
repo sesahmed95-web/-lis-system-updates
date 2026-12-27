@@ -15,7 +15,9 @@ try {
   $pd = New-Object System.Drawing.Printing.PrintDocument
   if (-not $pd.PrinterSettings.IsValid) { throw 'No default printer' }
   # v424: نستعمل ورقة الطابعة الافتراضية نفسها ونوسّط عليها (فرض A5 وبالطابعة A4 كان يزيح الطباعة للجانب)
-  $ps = $pd.DefaultPageSettings.PaperSize
+  # v435: زر A5 أو A4 يحدد ورقة هذه الطبعة؛ وإذا الطابعة ما بيها القياس نرجع لورقتها الافتراضية
+  $ps = $pd.PrinterSettings.PaperSizes | Where-Object { [string]$_.Kind -eq $Paper } | Select-Object -First 1
+  if ($ps) { $pd.DefaultPageSettings.PaperSize = $ps } else { $ps = $pd.DefaultPageSettings.PaperSize }
   $pd.DefaultPageSettings.Landscape = $false
   $pd.PrintController = New-Object System.Drawing.Printing.StandardPrintController
   $pd.add_PrintPage({
