@@ -3286,14 +3286,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v448", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v451", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v448", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v451", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -8279,7 +8279,7 @@ def _v448_stats(db):
     live = "COALESCE(status,'') NOT IN ('Completed','Verified','Cancelled','Canceled','Rejected')"
     one = lambda q, *a: db.execute(q, a).fetchone()[0]
     return [
-        ["زيارات اليوم", one("SELECT COUNT(*) FROM visits WHERE substr(created_at,1,10)=?", today), "/front-desk/visits"],
+        ["زيارات اليوم", one("SELECT COUNT(*) FROM visits WHERE created_at >= ?", today), "/front-desk/visits"],
         ["تنتظر السحب", one("SELECT COUNT(*) FROM order_tests WHERE status='Accepted'"), "/workbench/samples-collection"],
         ["تنتظر الاستلام", one("SELECT COUNT(*) FROM order_tests WHERE status='Collected'"), "/workbench/samples-accession"],
         ["تحاليل بدون نتيجة", one("SELECT COUNT(*) FROM order_tests WHERE " + live), "/workbench/orders"],
@@ -8346,6 +8346,94 @@ def _v445_polish(resp):
     except Exception:
         app.logger.exception("v445 polish")
     return resp
+
+
+_V449_ABBR = {"complete blood count": "CBC", "blood film": "BF", "erythrocyte sedimentation rate": "ESR",
+              "thyroid stimulating hormone": "TSH", "total iron binding capacity": "TIBC", "serum ferritin": "S.Ferritin",
+              "brucella antibodies (rose bengal)": "Rose Bengal", "g6pd assay (quantitative)": "G6PD",
+              "hemoglobin electrophoresis": "Hb.elec"}
+
+
+@app.before_request
+def _v450_indexes():
+    if app.config.get("V450_IDX"):
+        return
+    app.config["V450_IDX"] = True
+    db = get_db()
+    for name, on in (("ot_order", "order_tests(order_id)"), ("ot_status", "order_tests(status)"), ("ot_barcode", "order_tests(barcode)"),
+                     ("ot_tube", "order_tests(tube_barcode)"), ("orders_visit", "orders(visit_id)"), ("visits_patient", "visits(patient_id)"),
+                     ("visits_created", "visits(created_at)"), ("results_ot", "results(order_test_id)")):
+        try:
+            db.execute("CREATE INDEX IF NOT EXISTS lis450_%s ON %s" % (name, on))
+        except Exception as e:
+            print("v450 index", name, e)
+    db.commit()
+    db.close()
+
+
+# v451: طلب أعلام السحابة ما ينتظر الإنترنت — يرجع آخر نتيجة فوراً ويحدّثها بالخلفية
+_V451_SLOW = ("ledger_sync.flags_json",)
+_V451_CACHE, _V451_BUSY, _V451_LOCK = {}, {}, threading.Lock()
+
+
+def _v451_background(endpoint, original):
+    def view(*args, **kwargs):
+        key = (endpoint, request.full_path, str(session.get("user_id")), str(session.get("interface")))
+        env = dict(request.environ)
+        env.pop("lis.rid", None)
+
+        def work():
+            try:
+                with app.request_context(env):
+                    r = app.make_response(original(*args, **kwargs))
+                    if r.status_code == 200 and not r.direct_passthrough:
+                        _V451_CACHE[key] = (r.get_data(), r.mimetype)
+            except Exception:
+                app.logger.exception("v451 background")
+            finally:
+                _V451_BUSY.pop(key, None)
+
+        with _V451_LOCK:
+            t = _V451_BUSY.get(key)
+            if t is None:
+                t = _V451_BUSY[key] = threading.Thread(target=work, daemon=True)
+                t.start()
+        if key not in _V451_CACHE:
+            t.join(1.5)   # أول مرة فقط: انتظار قصير
+        hit = _V451_CACHE.get(key)
+        if hit:
+            return app.response_class(hit[0], mimetype=hit[1])
+        return app.response_class("{}", status=503, mimetype="application/json")
+    return view
+
+
+@app.before_request
+def _v451_wrap():
+    if app.config.get("V451_WRAP"):
+        return
+    with _V451_LOCK:
+        if app.config.get("V451_WRAP"):
+            return
+        for ep in _V451_SLOW:
+            if ep in app.view_functions:
+                app.view_functions[ep] = _v451_background(ep, app.view_functions[ep])
+        app.config["V451_WRAP"] = True
+
+
+@app.template_filter("lis_abbr")
+def _v449_abbr(name):
+    """اسم التحليل المختصر: الاختصار المسجل بتعريف التحليل أولاً، وإلا القائمة، وإلا الاختصار المعتاد."""
+    name = str(name or "")
+    cache = getattr(g, "_v450_defs", None)
+    if cache is None:
+        db = get_db()
+        cache = g._v450_defs = {x["name"]: x for x in db.execute("SELECT name, short_name, code FROM test_definitions").fetchall()}
+        db.close()
+    r = cache.get(name)
+    short = str((r["short_name"] if r else "") or "").strip()
+    if short and short.lower() != name.lower():
+        return short
+    return _V449_ABBR.get(name.strip().lower()) or _slip_abbr({"short_name": "", "name": name, "code": (r["code"] if r else "") or ""})
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/samples")

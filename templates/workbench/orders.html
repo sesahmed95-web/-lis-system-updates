@@ -46,16 +46,21 @@
   {# فورم الإرسال الجماعي: الخانات تتصل فيه بالخاصية form="bulkForm" (بدون تداخل فورمات) #}
   <form id="bulkForm" method="POST" action="{{ url_for('send_selected_to_reception') }}"></form>
 
+  <style>table:not(.og-showdept) .og-dept{display:none}</style>
+  <label style="display:inline-block;margin:6px 0;cursor:pointer"><input type="checkbox" id="ogDeptT"> إظهار عمود القسم</label>
+  <script>(function(){var c=document.getElementById('ogDeptT');function ap(){var t=c.parentNode.parentNode.querySelector('table');if(t)t.classList.toggle('og-showdept',c.checked)}
+  try{c.checked=localStorage.getItem('ogDept')==='1'}catch(e){}
+  c.onchange=function(){try{localStorage.setItem('ogDept',c.checked?'1':'0')}catch(e){}ap()};document.addEventListener('DOMContentLoaded',ap)})();</script>
   <table class="og-table">
     <thead><tr>
       <th style="width:34px;"><input type="checkbox" id="ogAll" title="تحديد الكل"></th>
-      <th>{{ t('test') }}</th><th>{{ t('department') }}</th>
-      <th>{{ t('sample_type') }}</th><th>{{ t('barcode') }}</th><th>{{ t('status') }}</th><th></th>
+      <th>{{ t('test') }}</th><th class="og-dept">{{ t('department') }}</th>
+      <th>{{ t('barcode') }}</th><th>{{ t('status') }}</th><th></th>
     </tr></thead>
     <tbody>
       {% for g in groups %}
       <tr class="og-head" data-visit="{{ g.visit_id }}">
-        <td colspan="7">
+        <td colspan="6">
           <input type="checkbox" class="og-grp" data-visit="{{ g.visit_id }}" title="تحديد كل تحاليل هذا المريض">
           <span class="og-actions">
             <a class="btn small" href="{{ url_for('visit_results_entry', visit_id=g.visit_id) }}">{{ t('enter_results') }}</a>
@@ -86,12 +91,12 @@
                  data-visit="{{ g.visit_id }}" data-sendable="{{ 1 if (done and not ot['sent_to_reception']) else 0 }}">
         </td>
         <td>
-          {{ ot['test_name'] }}
+          <span title="{{ ot['test_name'] }}" dir="ltr" style="font-weight:600">{{ ot['test_name']|lis_abbr }}</span>
           {% if ot['fee_waived'] %}<span class="badge" style="background:#eee;color:#555;" title="لا يُحتسب أجر للفاحص عن هذا التحليل">🆓 مجاني للفاحص</span>{% endif %}
           {% if ot['hidden_from_log'] %}<span class="badge" style="background:#fdf1f1;color:#a33;" title="لا يظهر بصفحات الحسابات ولا يُحتسب سعره بأي تقرير">🚫 خارج السجل/الحسابات</span>{% endif %}
         </td>
-        <td>{{ ot['department'] }}</td>
-        <td>{{ ot['sample_type'] }}</td>
+        <td class="og-dept">{{ ot['department'] }}</td>
+        
         <td class="mono">{{ ot['barcode'] }}</td>
         <td><span class="badge badge-{{ ot['status'] }}">{{ ot['status'] }}</span></td>
         <td>
@@ -121,7 +126,7 @@
       </tr>
       {% endfor %}
       {% else %}
-      <tr><td colspan="7" class="og-empty">ما فيه تحاليل بهذي المعايير.</td></tr>
+      <tr><td colspan="6" class="og-empty">ما فيه تحاليل بهذي المعايير.</td></tr>
       {% endfor %}
     </tbody>
   </table>
