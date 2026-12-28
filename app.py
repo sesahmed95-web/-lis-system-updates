@@ -3286,14 +3286,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v443", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v448", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v443", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v448", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -7680,33 +7680,34 @@ def _v390_drawn_at(db, visit, received=False):
 
 
 _V436_RECEIPT_JS = r"""
-var els=[].slice.call(document.body.querySelectorAll('*')).filter(function(e){return !/SCRIPT|STYLE|OPTION|SELECT/.test(e.tagName)});
+var nm=[].filter.call(document.querySelectorAll('input[type=text],input:not([type])'),function(i){return i.parentElement.textContent.indexOf('اسم المختبر')>=0})[0];
+if(nm){var sv=document.createElement('button');sv.type='button';sv.id='lisSaveName';sv.textContent='💾 حفظ الاسم لكل المرضى';
+ sv.style.cssText='margin:0 6px;padding:5px 12px;border-radius:6px;border:0;background:#166534;color:#fff;cursor:pointer';
+ sv.onclick=function(){fetch('/api/slip-title',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:nm.value})}).then(function(r){if(!r.ok)throw 0;sv.textContent='✓ انحفظ لكل المرضى'}).catch(function(){sv.textContent='✗ ما انحفظ، جرّب مرة ثانية'})};
+ nm.addEventListener('input',function(){sv.textContent='💾 حفظ الاسم لكل المرضى'});
+ nm.parentNode.insertBefore(sv,nm.nextSibling);
+ var hs=document.createElement('style');hs.textContent='@media print{#lisSaveName{display:none!important}}';document.head.appendChild(hs)}
 function deep(t){return els.filter(function(e){return e.textContent.indexOf(t)>=0}).pop()}
-var a=deep('Age/Sex');
-if(a){while(a.parentElement&&!/\d/.test(a.textContent))a=a.parentElement;
- a.textContent='العمر / الجنس: '+D.ag;a.dir='rtl';
- if(D.sample){var c=a.cloneNode(true);c.removeAttribute('id');c.textContent='رقم العينة: '+D.sample;a.parentNode.insertBefore(c,a.nextSibling)}}
-var box=deep('تتمنى');
-while(box&&box!==document.body&&box.textContent.indexOf('اسم المريض')<0)box=box.parentElement;
-if(box&&box!==document.body){
- box.id='lisRc';
- box.style.cssText+=';border:2px solid #205072;border-radius:16px';
- [].forEach.call(box.querySelectorAll('*'),function(e){var c=getComputedStyle(e);
-  if(/dotted|dashed/.test(c.borderBottomStyle)){e.style.borderBottom='1px solid #e2e8f0';e.style.paddingTop=e.style.paddingBottom='6px'}
-  if(e.tagName==='TD'||e.tagName==='TH'){e.style.border='1px solid #cbd5e1';e.style.padding='5px'}
-  if(!e.children.length){var t=e.textContent.trim();
-   if(t.indexOf('مختبر')===0){e.style.cssText+=';background:#205072;color:#fff;border:0;border-radius:10px;padding:10px'}
-   if(t.indexOf('تاريخ استلام النتيجة')===0)(e.parentElement===box?e:e.parentElement).style.cssText+=';background:#ecfeff;border-radius:8px;padding:6px 8px';
-   if(t==='الحساب'||t==='الواصل'||t==='الباقي')e.style.background='#f1f5f9';
-   if(t.indexOf('العنوان')===0)e.style.fontSize='13px';
-   if(t.indexOf('تتمنى')>=0||t.indexOf('نتمنى')>=0)e.style.color='#205072'}});
- var bs=document.createElement('style');bs.textContent='#lisRc{-webkit-print-color-adjust:exact;print-color-adjust:exact}#lisRc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}';document.head.appendChild(bs);for(var n=box.parentElement;n&&n!==document.body;n=n.parentElement)n.classList.add('lisUp');
- addEventListener('load',function(){
-  var W=box.offsetWidth,H=box.offsetHeight,css='@page{size:auto;margin:0}',i;
-  for(i=160;i<600;i+=8)css+='@media print and (min-width:'+i+'px) and (max-width:'+(i+7.99)+'px){:root{--zw:'+(i*.94/W).toFixed(3)+'}}';
-  for(i=200;i<900;i+=8)css+='@media print and (min-height:'+i+'px) and (max-height:'+(i+7.99)+'px){:root{--zh:'+(i*.95/H).toFixed(3)+'}}';
-  css+='@media print and (max-width:540px){html,body,.lisUp{width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:visible!important;box-shadow:none!important;border:0!important;transform:none!important}#lisRc{width:'+W+'px!important;margin:2mm auto!important;zoom:min(1,var(--zw,1),var(--zh,1));break-inside:avoid}}';
-  var st=document.createElement('style');st.textContent=css;document.head.appendChild(st)})}
+var box=document.querySelector('.slip .in');
+if(box){var base='.in,.in *{-webkit-print-color-adjust:exact;print-color-adjust:exact}';
+ var soft='.in .f,.in .f span,.in .f i,.in .f b{border-bottom-color:transparent!important}.in .f{border-bottom:1px solid #e2e8f0!important;padding-bottom:1.5mm}.in th,.in td{border-color:#94a3b8!important}.in #rdyRow{border-radius:6px;padding:1.5mm 2mm}';
+ var S=['',
+  soft+'.in{border:2px solid #205072!important;border-radius:14px}.in h1{background:#205072!important;color:#fff!important;border:0!important;border-radius:10px!important}.in th{background:#f1f5f9}.in #rdyRow{background:#ecfeff}',
+  soft+'.in{border:2px solid #000!important}.in,.in *{color:#000!important;background:transparent!important}.in h1{border:0!important;border-bottom:3px double #000!important;border-radius:0!important}.in th,.in td{border-color:#000!important}.in #rdyRow{border:1.5px solid #000!important}',
+  soft+'.in{border:0!important;border-top:7px solid #0d9488!important;box-shadow:0 0 0 1px #99f6e4}.in h1{background:#ccfbf1!important;color:#115e59!important;border:0!important}.in .f b{color:#0f766e}.in th{background:#ccfbf1;color:#115e59}.in #rdyRow{background:#f0fdfa}',
+  soft+'.in{border:4px double #7f1d1d!important;border-radius:6px}.in h1{background:#7f1d1d!important;color:#fff!important;border:0!important;border-radius:4px!important}.in .f b{color:#7f1d1d}.in th{background:#fef2f2}.in #rdyRow{background:#fff7ed}'];
+ var st=document.createElement('style');st.textContent=base+(S[D.rs-1]||'');
+ var bar=document.querySelector('.bar');
+ if(bar){var lb=document.createElement('label');lb.textContent='ستايل الوصل (لكل المرضى) ';var se=document.createElement('select');
+  ['كلاسيكي','ملون','أبيض وأسود','تركواز','فاخر'].forEach(function(n,i){var o=document.createElement('option');o.value=i+1;o.textContent=(i+1)+'. '+n;o.selected=i+1===D.rs;se.appendChild(o)});
+  se.onchange=function(){fetch('/api/invoice-style',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rc:+se.value})}).then(function(r){if(!r.ok)throw 0;D.rs=+se.value;st.textContent=base+(S[D.rs-1]||'')}).catch(function(){alert('ما انحفظ الستايل')})};
+  lb.appendChild(se);bar.appendChild(lb)}
+ document.head.appendChild(st);
+ setTimeout(function(){var W=box.offsetWidth,H=box.offsetHeight,css='',i;if(!W)return;
+  for(i=160;i<541;i+=8)css+='@media print and (min-width:'+i+'px) and (max-width:'+(i+7.99)+'px){:root{--zw:'+(i*.94/W).toFixed(3)+'}}';
+  for(i=200;i<900;i+=8)css+='@media print and (min-height:'+i+'px) and (max-height:'+(i+7.99)+'px){:root{--zh:'+(i*.94/(H+16)).toFixed(3)+'}}';
+  css+='@media print and (max-width:540px){html,body{margin:0!important;padding:0!important;height:auto!important;min-height:0!important}#sheet{width:'+W+'px!important;margin:0 auto!important;padding:0!important;zoom:min(1,var(--zw,1),var(--zh,1))}body .slip{width:'+W+'px!important;max-width:none!important;margin:2mm auto 0!important;transform:none!important}body .slip .in{width:'+W+'px!important;zoom:1!important;box-sizing:border-box}}';
+  var f=document.createElement('style');f.textContent=css;document.head.appendChild(f)},400)}
 """
 
 _V436_INVOICE_JS = r"""
@@ -7735,6 +7736,17 @@ if(q){
 """
 
 
+def _v446_age_gender(db, visit_id):
+    r = db.execute("SELECT p.age, p.age_unit, p.gender FROM visits v JOIN patients p ON p.id=v.patient_id WHERE v.id=?", (visit_id,)).fetchone()
+    if not r:
+        return ""
+    g = str(r["gender"] or "").strip()
+    g = {"male": "ذكر", "m": "ذكر", "female": "أنثى", "f": "أنثى"}.get(g.lower(), g)
+    unit = str(r["age_unit"] or "Years").lower()
+    unit = "شهر" if unit.startswith("month") else "يوم" if unit.startswith("day") else "سنة"
+    return " / ".join(x for x in ("" if r["age"] in (None, "") else "%s %s" % (r["age"], unit), g) if x)
+
+
 def _v436_fix(html, visit_id, js, sample=False):
     """v436: تعديلات الوصل/الفاتورة بدون لمس القوالب (تشتغل بالمعاينة والطباعة وPDF)."""
     if not isinstance(html, str) or "</body>" not in html:
@@ -7749,7 +7761,7 @@ def _v436_fix(html, visit_id, js, sample=False):
     unit = str(r["age_unit"] or "Years").lower()
     unit = "شهر" if unit.startswith("month") else "يوم" if unit.startswith("day") else "سنة"
     age = "" if r["age"] in (None, "") else "%s %s" % (r["age"], unit)
-    data = {"ag": " / ".join(x for x in (age, g) if x),
+    data = {"rs": _v440_style(db, "rc_style"), "ag": " / ".join(x for x in (age, g) if x),
             "sample": str(r["sample_no"] or "") if sample and "sample_no" in r.keys() else ""}
     tag = "<script>(function(){var D=%s;%s})();</script>" % (json.dumps(data).replace("<", "\\u003c"), js)
     head, _, tail = html.rpartition("</body>")
@@ -7768,7 +7780,7 @@ def print_result_receipt(visit_id):
     default_title = ("مختبر الدكتور ليث سامي لأمراض الدم التخصصي" if "07827434531" in phone
                      else (get_setting(db, "app_name_ar", "") or get_setting(db, "app_name", "")))
     return _v436_fix(render_template(
-        "front_desk/print_result_receipt.html", visit=visit, bal=_visit_balance(db, visit_id),
+        "front_desk/print_result_receipt.html", age_gender_ar=_v446_age_gender(db, visit_id), visit=visit, bal=_visit_balance(db, visit_id),
         abbrs=_v400_coag_one(_v388_order(_slip_abbr(t) for t in tests)), age_sex=_v400_age_sex(db, visit),
         saved_tests=(lambda s: None if s is None else " ، ".join(_v400_coag_one(_v388_order(x.strip() for x in re.split(r"[،,]", str(s))))))(_json_setting(db, "slip_v_%d" % visit_id).get("tests")),
         qr=_slip_portal_qr(db, visit_id),
@@ -8135,6 +8147,207 @@ def _v237_vb_autoprint(html, visit_id):
     return _lis_inj_last(html, block) if block else html
 
 
+_V444_WB = re.compile(r"\b(CBC|ESR|BF|retic\w*|ABO|BNP)\b|complete blood|sedimentation|\b(?:hb|h[ae]?moglobin)[ .]*elec|h\.? ?preparation|inclusion bod|sickl|coombs|antiglobulin|blood group|blood film|malaria", re.I)
+
+
+def _v444_sample(stype, name):
+    """نوع العينة بالإنكليزي بدون اسم الأنبوب."""
+    t = str(stype or "").lower()
+    if _V444_WB.search(str(name or "")) or "edta" in t or "whole blood" in t:
+        return "Whole Blood"
+    for key, word in (("serum", "Serum"), ("plasma", "Plasma"), ("citrate", "Plasma")):
+        if key in t:
+            return word
+    return stype or ""
+
+
+@app.after_request
+def _v444_one_barcode_view(resp):
+    """صفحات الأوردرات/العينات/النتائج تعرض رقم المريض بدل باركود كل تحليل (القاعدة ما تتغير، والباركود القديم يبقى ينقري)."""
+    try:
+        if (resp.mimetype != "text/html" or resp.direct_passthrough
+                or not ("/workbench/" in request.path or "result" in request.path)):
+            return resp
+        html = resp.get_data(as_text=True)
+        pat = re.compile(r"(>\s*(?:Barcode:\s*)?)(\d{6,14})(?=\s*<)")
+        codes = list({m.group(2) for m in pat.finditer(html)})[:900]
+        if not codes:
+            return resp
+        rows = get_db().execute(
+            "SELECT ot.barcode AS b, v.registration_number AS n FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+            "JOIN visits v ON v.id=o.visit_id WHERE ot.barcode IN (%s)" % ",".join("?" * len(codes)), codes).fetchall()
+        m = {str(r["b"]): str(r["n"]) for r in rows}
+        if m:
+            resp.set_data(pat.sub(lambda x: x.group(1) + m.get(x.group(2), x.group(2)), html))
+    except Exception:
+        app.logger.exception("v444 barcode view")
+    return resp
+
+
+# v445: ترتيب صفحات القوائم (طبقة عرض فقط — ما تحذف ولا تغيّر بيانات)
+_V445_PAGES = {
+    "/front-desk/patients": {}, "/front-desk/visits": {"empty": ["ماكو زيارات اليوم بعد", "زيارة جديدة", "/front-desk/new-visit"]},
+    "/front-desk/recent-visits": {"q": 1}, "/front-desk/results": {"q": 1}, "/completed-results": {}, "/quick-entry": {},  # بحثها داخلي
+    
+    "/front-desk/followups": {"q": 1, "empty": ["ماكو متابعات مسجلة", "", ""]},
+    "/whatsapp/queue": {"q": 1, "empty": ["ماكو رسائل بالطابور، كلشي واصل", "", ""]},
+    "/workbench/orders": {"q": 1, "empty": ["ماكو أوردرات بهذا الفلتر", "عرض الكل", "/workbench/orders?status=&date="]},
+    "/workbench/samples-accession": {"q": 1, "empty": ["ماكو عينات تنتظر الاستلام", "سحب العينات", "/workbench/samples-collection"]},
+    "/workbench/samples-collection": {"q": 1, "empty": ["ماكو عينات تنتظر السحب", "الأوردرات", "/workbench/orders"]},
+}
+
+_V445_CSS = """
+h1,h2,.page-title{position:static!important;transform:none!important;white-space:nowrap}
+table.lisT tbody tr:nth-child(even) td{background:#f8fafc}table.lisT tbody tr:hover td{background:#eef6ff}
+table.lisT th{position:sticky;top:0;z-index:2}table.lisT td{vertical-align:middle;padding-top:7px;padding-bottom:7px}
+#lisStats{display:flex;flex-wrap:wrap;gap:10px;padding:12px 18px 0;direction:rtl}
+#lisStats a{flex:1 1 130px;background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;padding:8px 14px;text-decoration:none;display:flex;gap:10px;align-items:center}
+#lisStats a.on{border:2px solid #205072}#lisStats b{font-size:22px;color:#205072}#lisStats span{font-size:13px}
+.lisPg{padding:3px 12px;border-radius:14px;text-decoration:none;font-size:13px}.lisPg.ok{background:#dcfce7;color:#166534}.lisPg.no{background:#fef3c7;color:#92400e}
+#lisTools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+#lisTools input{flex:1 1 220px;max-width:340px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px}
+#lisTools button{padding:6px 12px;border-radius:20px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;cursor:pointer}
+#lisTools button.on{background:#205072;border-color:#205072;color:#fff}
+.lisEmpty{text-align:center;padding:28px;color:#475569;font-size:16px}
+.lisEmpty a{display:inline-block;margin-top:10px;padding:8px 18px;border-radius:8px;background:#205072;color:#fff;text-decoration:none}
+#lisLate{border:1px solid #fcd34d;background:#fffbeb;color:#0f172a;border-radius:12px;padding:12px;margin:12px 0}
+#lisLate a{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #fde68a;color:#0f172a;text-decoration:none}
+"""
+
+_V445_JS = r"""
+function all(q,r){return [].slice.call((r||document).querySelectorAll(q))}
+var home=all('a,button').filter(function(e){return e.textContent.indexOf('الرئيسية')>=0&&e.textContent.length<20})[0];
+if(home){home.style.cssText+=';white-space:nowrap;flex:0 0 auto';var bar=home.parentElement;bar.style.flexWrap='wrap';
+ [].forEach.call(bar.children,function(c){c.style.position='static';c.style.transform='none';if(!c.querySelector('input'))c.style.minWidth='max-content'})}
+if(D.stats){var sr=document.createElement('div');sr.id='lisStats';
+ D.stats.forEach(function(x){var a=document.createElement('a');a.href=x[2];var n=document.createElement('b');n.textContent=x[1];var l=document.createElement('span');l.textContent=x[0];a.appendChild(n);a.appendChild(l);if(location.pathname===x[2])a.className='on';sr.appendChild(a)});
+ var host=document.querySelector('.topbar');if(host)host.parentNode.insertBefore(sr,host.nextSibling)}
+var table=all('table').sort(function(a,b){return b.rows.length-a.rows.length})[0],filter='',q='';
+if(!table)return;table.classList.add('lisT');
+var heads=all('th',table).map(function(t){return t.textContent.trim().toLowerCase()});
+function col(re){for(var i=0;i<heads.length;i++)if(re.test(heads[i]))return i;return -1}
+var st=col(/^status|الحالة/),ph=col(/phone|الهاتف/);
+function data(){return all('tr',table).filter(function(r){return !r.querySelector('th')&&r.cells.length>2})}
+function isHead(r){return /أرسل الكل/.test(r.textContent)||all('a,button',r).some(function(b){return b.textContent.trim()==='Print'})}
+function clean(){
+ data().forEach(function(r){
+  if(D.wa&&ph>=0&&r.cells[ph]&&r.cells[ph].textContent.trim()==='None'){r.cells[ph].textContent='ما عنده رقم';r.dataset.nophone=1;
+   all('td',r).forEach(function(c){if(/تطبيق واتساب/.test(c.textContent)){c.textContent='المريض ما عنده رقم هاتف. ';var a=document.createElement('a');a.href='/front-desk/patients';a.textContent='أضف الرقم';c.appendChild(a)}})}
+  if(ph>=0&&r.cells[ph]&&/^(None|—|)$/.test(r.cells[ph].textContent.trim()))r.dataset.nophone=1;
+  var w=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),n;
+  while(n=w.nextNode()){var t=n.nodeValue.trim();
+   if(t==='None')n.nodeValue='—';
+   else{var m=t.match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)(:\d\d(\.\d+)?)?$/);if(m)n.nodeValue=m[3]+'/'+m[2]+'/'+m[1]+' '+m[4]}}})}
+var tools=document.createElement('div');tools.id='lisTools';var count=document.createElement('b');
+function apply(){
+ var head=null,shown=0,total=0,inGroup=0;
+ data().forEach(function(r){
+  if(isHead(r)){if(head)head.style.display=inGroup?'':'none';head=r;inGroup=0;return}
+  total++;var ok=(!q||(r.textContent+' '+(head?head.textContent:'')).toLowerCase().indexOf(q)>=0)&&
+   (!filter||(filter==='#np'?!!r.dataset.nophone:st>=0&&r.cells[st]&&r.cells[st].textContent.trim()===filter));
+  r.style.display=ok?'':'none';if(ok){shown++;inGroup++}});
+ if(head)head.style.display=inGroup?'':'none';
+ var txt='العدد: '+shown+(shown!==total?' من '+total:'');if(count.textContent!==txt)count.textContent=txt}
+function chip(label,val){var b=document.createElement('button');b.type='button';b.textContent=label;if(val===filter)b.className='on';
+ b.onclick=function(){filter=val;all('button',tools).forEach(function(x){x.classList.remove('on')});b.classList.add('on');apply()};tools.appendChild(b)}
+if(D.prog){all('tr',table).forEach(function(r){if(r.querySelector('th')||r.cells.length<3)return;var p=D.prog[r.cells[0].textContent.trim()];if(!p)return;
+ var i=col(/status|الحالة/);if(i<0)i=2;var a=document.createElement('a');a.href='/front-desk/visits/'+p[2]+'/results';
+ a.textContent=p[0]>=p[1]?'مكتملة':'ناقص '+(p[1]-p[0]);a.className='lisPg '+(p[0]>=p[1]?'ok':'no');r.cells[i].textContent='';r.cells[i].appendChild(a)})}
+clean();
+if(D.q){var inp=document.createElement('input');inp.placeholder='🔎 بحث بالاسم أو الرقم أو التحليل';inp.oninput=function(){q=inp.value.trim().toLowerCase();apply()};tools.appendChild(inp)}
+var seen={};data().forEach(function(r){if(st>=0&&!isHead(r)&&r.cells[st]){var v=r.cells[st].textContent.trim();if(v&&v.length<25)seen[v]=(seen[v]||0)+1}});
+var keys=Object.keys(seen),np=data().filter(function(r){return r.dataset.nophone}).length;
+if(keys.length>1||np){chip('الكل','');if(keys.length>1)keys.forEach(function(k){chip(k+' ('+seen[k]+')',k)});if(np)chip('بدون رقم ('+np+')','#np')}
+tools.appendChild(count);table.parentNode.insertBefore(tools,table);apply();
+if(D.empty&&!data().length){var em=document.createElement('div');em.className='lisEmpty';em.appendChild(document.createTextNode(D.empty[0]));
+ if(D.empty[1]){em.appendChild(document.createElement('br'));var l=document.createElement('a');l.href=D.empty[2];l.textContent=D.empty[1];em.appendChild(l)}
+ table.parentNode.insertBefore(em,table.nextSibling)}
+var mo=new MutationObserver(function(){mo.disconnect();clean();apply();mo.observe(table,{childList:true,subtree:true})});mo.observe(table,{childList:true,subtree:true});
+if(D.late&&D.late.length){var box=document.createElement('div');box.id='lisLate';var h=document.createElement('b');h.textContent='⏰ تحاليل متأخرة من أيام سابقة ('+D.late.length+')';box.appendChild(h);
+ D.late.forEach(function(x){var a=document.createElement('a');a.href='/front-desk/visits/'+x.id+'/results';
+  [x.name+' — '+x.reg,x.n+' تحليل ناقص',x.date,x.phone||'بدون رقم'].forEach(function(t){var sp=document.createElement('span');sp.textContent=t;a.appendChild(sp)});box.appendChild(a)});
+ tools.parentNode.insertBefore(box,tools)}
+"""
+
+
+_V448_DONE = "('Completed','Verified')"
+
+
+def _v448_stats(db):
+    """بطاقات حالة العمل: [العنوان، العدد، الرابط]."""
+    today = datetime.now().strftime("%Y-%m-%d")
+    live = "COALESCE(status,'') NOT IN ('Completed','Verified','Cancelled','Canceled','Rejected')"
+    one = lambda q, *a: db.execute(q, a).fetchone()[0]
+    return [
+        ["زيارات اليوم", one("SELECT COUNT(*) FROM visits WHERE substr(created_at,1,10)=?", today), "/front-desk/visits"],
+        ["تنتظر السحب", one("SELECT COUNT(*) FROM order_tests WHERE status='Accepted'"), "/workbench/samples-collection"],
+        ["تنتظر الاستلام", one("SELECT COUNT(*) FROM order_tests WHERE status='Collected'"), "/workbench/samples-accession"],
+        ["تحاليل بدون نتيجة", one("SELECT COUNT(*) FROM order_tests WHERE " + live), "/workbench/orders"],
+        ["نتائج مكتملة", one("SELECT COUNT(*) FROM order_tests WHERE status IN " + _V448_DONE), "/completed-results"],
+    ]
+
+
+def _v448_progress(db):
+    """لكل زيارة حديثة: رقم التسجيل -> [المكتمل، الكلي، رقم الزيارة]."""
+    rows = db.execute(
+        "SELECT v.id, v.registration_number AS reg, COUNT(ot.id) AS n, "
+        "SUM(CASE WHEN ot.status IN ('Completed','Verified') THEN 1 ELSE 0 END) AS d "
+        "FROM visits v JOIN orders o ON o.visit_id=v.id JOIN order_tests ot ON ot.order_id=o.id "
+        "GROUP BY v.id ORDER BY v.id DESC LIMIT 300").fetchall()
+    return {str(r["reg"]): [r["d"] or 0, r["n"], r["id"]] for r in rows}
+
+
+def _v445_late(db):
+    rows = db.execute(
+        "SELECT v.id, v.registration_number AS reg, p.full_name AS name, p.phone, substr(v.created_at,1,10) AS date, COUNT(ot.id) AS n "
+        "FROM visits v JOIN patients p ON p.id=v.patient_id JOIN orders o ON o.visit_id=v.id JOIN order_tests ot ON ot.order_id=o.id "
+        "WHERE COALESCE(ot.status,'') NOT IN ('Completed','Verified','Cancelled','Canceled','Rejected') "
+        "AND substr(v.created_at,1,10) < ? GROUP BY v.id ORDER BY v.id DESC LIMIT 50",
+        (datetime.now().strftime("%Y-%m-%d"),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+_V448_NEW = """<style>.card input:focus,.card select:focus,.card textarea:focus{outline:3px solid #7dd3fc;outline-offset:1px}
+#lisKey{font-size:12px;color:#64748b;align-self:center}</style><script>(function(){
+var b=document.getElementById('createVisitBtn');if(!b)return;
+var h=document.createElement('span');h.id='lisKey';h.textContent='Ctrl+S = حفظ';b.parentNode.insertBefore(h,b.nextSibling);
+document.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.code==='KeyS'){e.preventDefault();if(!e.repeat&&!b.disabled)b.click()}})})();</script>"""
+
+
+@app.after_request
+def _v448_new_visit(resp):
+    if request.path.rstrip("/") == "/front-desk/new-visit" and resp.status_code == 200 and resp.mimetype == "text/html" and not resp.direct_passthrough:
+        head, sep, tail = resp.get_data(as_text=True).rpartition("</body>")
+        if sep:
+            resp.set_data(head + _V448_NEW + sep + tail)
+    return resp
+
+
+@app.after_request
+def _v445_polish(resp):
+    try:
+        cfg = _V445_PAGES.get(request.path.rstrip("/"))
+        if cfg is None or resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        html = resp.get_data(as_text=True)
+        if "</body>" not in html:
+            return resp
+        data = dict(cfg, wa=request.path.startswith("/whatsapp"))
+        if not request.path.startswith(("/whatsapp", "/front-desk/patients")):
+            data["stats"] = _v448_stats(get_db())
+        if request.path.startswith("/front-desk/recent-visits"):
+            data["prog"] = _v448_progress(get_db())
+        if request.path.startswith("/front-desk/followups"):
+            data["late"] = _v445_late(get_db())
+        tag = "<style>%s</style><script>(function(){var D=%s;%s})();</script>" % (
+            _V445_CSS, json.dumps(data, default=str).replace("<", "\\u003c"), _V445_JS)
+        head, _, tail = html.rpartition("</body>")
+        resp.set_data(head + tag + "</body>" + tail)
+    except Exception:
+        app.logger.exception("v445 polish")
+    return resp
+
+
 @app.route("/front-desk/visits/<int:visit_id>/print/samples")
 @login_required
 def print_sample_barcodes(visit_id):
@@ -8213,12 +8426,15 @@ def print_sample_barcodes(visit_id):
             return "edta"
         return ""
 
-    _V84_TITLES = {"edta": "EDTA", "serum": "Serum", "plasma": "Plasma"}
+    _V84_TITLES = {"edta": "Whole Blood", "serum": "Serum", "plasma": "Plasma"}
     groups = {}
     ungrouped = []
     for r in rows:
         stype = (r["sample_type"] or "").strip()
         dept = (r["department"] or "").strip()
+        if _V444_WB.search(r["test_name"] or ""):
+            groups.setdefault("edta", []).append(r)
+            continue
         if group_mode == "department":
             key = dept or stype
         else:
@@ -8235,16 +8451,7 @@ def print_sample_barcodes(visit_id):
     _changed = False
     for stype in sorted(groups.keys()):
         group_rows = groups[stype]
-        existing = next((r["tube_barcode"] for r in group_rows if r["tube_barcode"]), None)
-        if existing:
-            tube_barcode = existing
-        else:
-            tube_barcode = f"{reg_number}T{next_index}"
-            while tube_barcode in _used_tubes:
-                next_index += 1
-                tube_barcode = f"{reg_number}T{next_index}"
-            next_index += 1
-            _used_tubes.add(tube_barcode)
+        tube_barcode = str(reg_number)   # v444: باركود واحد للمريض لكل العينات
         # كل تحاليل المجموعة تأخذ نفس باركود الأنبوب (حتى لو كانت قبل التجميع الجديد بباركودات مختلفة)
         ids = [r["id"] for r in group_rows if r["tube_barcode"] != tube_barcode]
         if ids:
@@ -8274,7 +8481,7 @@ def print_sample_barcodes(visit_id):
     for r in ungrouped:
         tube_samples.append({
             "sample_type": "",  # بدون عنوان: أسماء التحاليل تظهر تحته مباشرة
-            "barcode": r["barcode"],
+            "barcode": str(reg_number),
             "test_names": _label_names(r),
             "short_names": _label_names(r, short=True),
         })
@@ -8284,8 +8491,8 @@ def print_sample_barcodes(visit_id):
     # عينة لمختبر مُحيل لتحليل واحد فقط)، بدون ما يأثر على السلوك الافتراضي
     # الجديد (باركود واحد لكل أنبوب).
     individual_samples = [
-        {"barcode": r["barcode"], "test_name": r["test_name"],
-         "test_short_name": r["test_short_name"] or r["test_name"], "sample_type": r["sample_type"]}
+        {"barcode": str(reg_number), "test_name": r["test_name"],
+         "test_short_name": r["test_short_name"] or r["test_name"], "sample_type": _v444_sample(r["sample_type"], r["test_name"])}
         for r in rows
     ]
 
@@ -29264,50 +29471,42 @@ _V441_PLACES = ("يم المجموع", "وسط جوه", "أعلى اليسار",
 
 _V440_CSS = r"""
 *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
-.lisTbl{width:100%!important;border-collapse:collapse!important}.lisTbl tr{break-inside:avoid}
-.lisTbl th,.lisTbl td{padding:6px 8px!important}.lisTot,.lisPt{break-inside:avoid}
-.s1 .lisTbl th{background:#17365c!important;color:#fff!important}.s1 .lisTbl td{border-bottom:1px solid #cbd5e1!important}
-.s1 .lisPt{border:1px solid #cbd5e1!important;border-radius:8px;padding:6px 10px!important}
-.s2,.s2 *{color:#000!important;background:transparent!important;box-shadow:none!important}
-.s2 .lisTbl th{border-top:2px solid #000!important;border-bottom:2px solid #000!important}.s2 .lisTbl td{border-bottom:1px dotted #000!important}
-.s2 .lisPt{border:1px solid #000!important;border-radius:0!important;padding:6px 10px!important}
-.s3 .lisTbl th,.s3 .lisTbl td{border:1px solid #334155!important}.s3 .lisTbl th{background:#e2e8f0!important;color:#000!important}
-.s3 .lisPt,.s3 .lisTot{border:1px solid #334155!important;border-radius:0!important;padding:6px 10px!important}.s3 .lisTtl{text-align:center!important}
-.s4 .lisTbl th{background:#ccfbf1!important;color:#115e59!important;border-bottom:3px solid #0d9488!important}
-.s4 .lisTbl tbody tr:nth-child(even) td{background:#f0fdfa!important}.s4 .lisPt{border:0!important;border-right:5px solid #0d9488!important;background:#f0fdfa!important;padding:6px 12px!important}
-.s4 .lisTot{border-top:3px solid #0d9488!important;padding-top:4px!important}.s4 .lisTtl{color:#0f766e!important}
-.s5{font-size:12px!important}.s5 .lisTbl th,.s5 .lisTbl td{padding:2px 6px!important;font-size:12px!important;border-bottom:1px solid #94a3b8!important}
-.s5 .lisTbl th{background:#e5e7eb!important;color:#000!important}.s5 .lisPt{padding:2px 6px!important;line-height:1.3!important}
+.items tr,.totals,.meta{break-inside:avoid}
+.meta{background:#f8fafc;border-radius:8px;padding:8px 11px}.items .nm{font-weight:600}
+.totals .r.rem{background:#fee2e2;color:#b91c1c;border-radius:8px;padding:6px 10px;font-weight:800}
+.totals.lisPaid .r.rem{background:#dcfce7;color:#166534}.foot{border-top:1px dashed #94a3b8;padding-top:7px;font-weight:700}
+.s1 .items th{background:#17365c!important;color:#fff!important}.s1 .meta{border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px}
+.s2 .sheet,.s2 .sheet *{color:#000!important;background:transparent!important}.s2 .totals .r.rem{border:2px solid #000}.s2 .meta{border:1px solid #000}.s2 .items th{border-top:2px solid #000!important;border-bottom:2px solid #000!important}
+.s3 .items th,.s3 .items td{border:1px solid #334155!important}.s3 .items th{background:#e2e8f0!important;color:#000!important}.s3 .meta,.s3 .totals{border:1px solid #334155;padding:6px 10px}
+.s4 .items th{background:#ccfbf1!important;color:#115e59!important;border-bottom:3px solid #0d9488!important}.s4 .meta{border-right:5px solid #0d9488;background:#f0fdfa;padding:6px 12px}.s4 .inv-title h1{color:#0f766e!important}
+.s5 .items th,.s5 .items td{padding-top:1px!important;padding-bottom:1px!important;font-size:.9em}.s5 .meta{line-height:1.25}
+.s6 .inv-head{background:var(--brand);border-radius:12px;padding:10px 14px;margin-bottom:8px}.s6 .inv-head,.s6 .inv-head *{color:#fff!important}.s6 .inv-head{border:0!important}
+.s6 .meta{background:#f1f5f9;border-radius:10px;padding:9px 11px}
+.s6 .items th{background:transparent!important;color:var(--brand)!important;border-bottom:2.5px solid var(--brand)!important}.s6 .items tbody tr:nth-child(even) td{background:#f8fafc!important}.s6 .items td.nm{font-weight:600}
+.s6 .totals .r.rem{background:#fee2e2;color:#b91c1c;border-radius:8px;padding:6px 10px;font-weight:800}.s6 .totals.lisPaid .r.rem{background:#dcfce7;color:#166534}
+.s6 .foot{border-top:1px dashed #94a3b8;padding-top:8px;color:var(--brand);font-weight:700}
+.lisFlex{display:flex;gap:7mm;align-items:center;break-inside:avoid}.lisFlex>.totals{flex:1}
 @media print{#lisStyles{display:none!important}}
 """
 
 _V440_JS = r"""
-function lf(t){return [].slice.call(document.body.querySelectorAll('*')).filter(function(e){return !e.children.length&&e.textContent.replace(/[:\s]+$/,'').trim()===t})[0]}
-function up(a,b){while(a&&b&&!a.contains(b))a=a.parentElement;return a}
-var tb=[].slice.call(document.querySelectorAll('table')).filter(function(t){return /السعر|التحليل|Test/.test(t.textContent)}).pop();
-if(tb)tb.classList.add('lisTbl');
-var tot=up(lf('الإجمالي'),lf('المتبقي'));
-if(tot&&tot!==document.body&&!(tb&&tot.contains(tb)))tot.classList.add('lisTot');
-var pt=up(lf('اسم المريض'),lf('العمر / الجنس'));
-if(pt&&pt!==document.body&&!(tb&&pt.contains(tb)))pt.classList.add('lisPt');
-var tt=lf('فاتورة');if(tt)tt.classList.add('lisTtl');
-var sh=document.getElementById('sheet');
-if(D.s===6&&D.html&&sh){
- var old=document.querySelector('#lisQr img')||[].slice.call(document.images).filter(function(i){return /qr|^data:/i.test(i.getAttribute('src')||'')})[0],src=old&&old.getAttribute('src');
- sh.innerHTML=D.html;var im=document.getElementById('lisQrImg');
- if(src)im.src=src;else im.parentNode.remove();
- tt=sh.querySelector('.v442ttl').parentNode;pt=tb=null}
+function all(q,r){return [].slice.call((r||document).querySelectorAll(q))}
 document.body.classList.add('s'+D.s);
+all('.sheet').forEach(function(sh){
+ var f=sh.querySelector('.foot'),tot=sh.querySelector('.totals'),q=sh.querySelector('.portal-qr'),meta=sh.querySelector('.meta');
+ var rem=tot&&tot.querySelector('.rem bdi');if(rem&&!/[1-9]/.test(rem.textContent))tot.classList.add('lisPaid');
+ if(D.rdy&&D.ready&&meta){var c=meta.querySelectorAll('.col'),d=document.createElement('div'),b=document.createElement('b');b.textContent='استلام النتيجة: ';d.appendChild(b);d.appendChild(document.createTextNode(D.ready));(c[c.length-1]||meta).appendChild(d)}
+ if(!q)return;q.style.margin='0';q.style.textAlign='center';q.style.flex='0 0 auto';
+ function after(n){n.parentNode.insertBefore(q,n.nextSibling)}
+ function end(){if(f)after(f);else sh.appendChild(q)}
+ if(D.p===1&&tot){var w=document.createElement('div');w.className='lisFlex';tot.parentNode.insertBefore(w,tot);w.appendChild(tot);w.appendChild(q)}
+ else if(D.p===2){q.style.margin='8px auto';q.style.width='30mm';if(f)f.parentNode.insertBefore(q,f);else sh.appendChild(q)}
+ else if(D.p===3){var h=sh.querySelector('.inv-title');if(h){q.style.cssText+=';float:left;margin:0 0 4px 8px';h.parentNode.insertBefore(q,h)}}
+ else{end();q.style.width='30mm';q.style.margin=D.p===4?'8px auto 0 0':'8px 0 0 auto'}
+});
 var css=D.css,i;
 for(i=160;i<541;i+=8)css+='@media print and (min-width:'+i+'px) and (max-width:'+(i+7.99)+'px){body{zoom:'+(i/559).toFixed(3)+'}}';
-if(D.rdy&&D.ready&&!(D.s===6&&sh)){var al=lf('العمر / الجنس')||tb;if(al){var ar=al===tb?tb:al.parentElement,rd=document.createElement('div');
- rd.textContent='تاريخ استلام النتيجة: '+D.ready;rd.style.cssText='font-weight:700;padding:5px 8px;margin:4px 0;background:#ecfeff;border-radius:6px';ar.parentNode.insertBefore(rd,al===tb?tb:ar.nextSibling)}}
 var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
-var q=document.getElementById('lisQr'),w=document.getElementById('lisWish');
-if(q&&D.p>1){
- if(D.p===2&&w){q.style.margin='8px auto';w.parentNode.insertBefore(q,w)}
- else if(D.p===3){var h=tt||pt||tb;if(h){var r=h.parentElement;if(r!==document.body&&getComputedStyle(r).display==='flex')h=r;q.style.cssText+=';float:left;margin:0 12px 4px 0';h.parentNode.insertBefore(q,h)}}
- else if(w){q.style.cssText+=';width:-webkit-fit-content;width:fit-content;break-inside:avoid;margin:8px 0 0 0;'+(D.p===4?'margin-right:auto':'margin-left:auto');w.parentNode.insertBefore(q,w.nextSibling)}}
 if(D.bar){var bar=document.createElement('div');bar.id='lisStyles';bar.dir='rtl';
  bar.style.cssText='position:fixed;bottom:8px;right:8px;z-index:99999;background:#fff;border:1px solid #94a3b8;border-radius:10px;padding:6px;box-shadow:0 4px 14px #0003;font:13px Tahoma';
  bar.appendChild(document.createTextNode('ستايل الفاتورة: '));
@@ -29396,8 +29595,12 @@ def _v442_fancy(db, visit_id, args=None):
          '<div style="margin-top:16px;text-align:left">التوقيع: ____________</div>' if str(o.get("sign")) == "1" else "", col, e(o["foot"]))
 
 
+# الافتراضي عند أي جهاز ما مختار بعد (غيّرها هنا حتى تنشحن للعميل)
+_V447_DEFAULTS = {"inv_style": "6", "inv_qrpos": "1", "rc_style": "2"}
+
+
 def _v440_style(db, key="inv_style"):
-    d = "6" if key == "inv_style" else "1"
+    d = _V447_DEFAULTS.get(key, "1")
     v = str(get_setting(db, key, d) or d)
     return int(v) if v in ("1", "2", "3", "4", "5", "6") else int(d)
 
@@ -29411,8 +29614,6 @@ def _v440_apply(html, pdf, visit_id=None, args=None):
     data["foot"], data["t1"], data["t2"] = opts["foot"], opts["lbl_total"], opts["lbl_rem"]
     data["rdy"] = 1 if str(get_setting(get_db(), "inv_ready", "0")) == "1" else 0
     data["ready"] = _v443_ready(get_db(), visit_id) if visit_id else ""
-    if data["s"] == 6 and visit_id:
-        data["html"] = _v442_fancy(get_db(), visit_id, args)
     tag = "<script>(function(){var D=%s;%s})();</script>" % (json.dumps(data).replace("<", "\\u003c"), _V440_JS)
     head, _, tail = html.rpartition("</body>")
     return head + tag + "</body>" + tail
@@ -29423,6 +29624,8 @@ def _v440_apply(html, pdf, visit_id=None, args=None):
 def v440_invoice_style():
     body = request.get_json(silent=True) or {}
     key, v = ("inv_qrpos", body.get("pos")) if "pos" in body else ("inv_style", body.get("style"))
+    if "rc" in body:
+        key, v = "rc_style", body.get("rc")
     if "ready" in body:
         key, v = "inv_ready", "1" if str(body.get("ready")) == "1" else "0"
     v = str(v)
@@ -29441,7 +29644,7 @@ def _v321_invoice_html(visit_id, args=None, pdf=False):
     if ctx is None:
         return None
     return _v440_apply(_v436_fix(render_template("front_desk/print_invoice.html", o=o, pdf=pdf, portal_qr=_slip_portal_qr(db, visit_id), **ctx),
-                     visit_id, _V436_INVOICE_JS), pdf, visit_id, args)
+                     visit_id, ""), pdf, visit_id, args)
 
 
 @app.route("/api/direct-print/<kind>/<int:visit_id>", methods=["POST"])

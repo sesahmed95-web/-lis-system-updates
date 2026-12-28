@@ -3784,6 +3784,9 @@ document.addEventListener('DOMContentLoaded', function () {
   #nv432Chips { display: flex; gap: 4px; flex-wrap: wrap; max-height: 44px; overflow: auto; max-width: 420px; }
   #nv432Chips span { background: #DBEAFE; color: #1E3A8A; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   .nv432-small { transform: scale(.72); transform-origin: bottom left; }
+  /* v446: الشريط السفلي أخف، والمجموع ما يتغطى بزر الأدوات */
+  .nv-bottombar { padding-inline-end: 84px !important; }
+  .nv-bottombar .btn { padding: 7px 11px !important; font-size: 13px !important; }
 </style>
 <script id="nv432-js">
 (function () {

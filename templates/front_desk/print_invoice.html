@@ -121,7 +121,7 @@
   <div class="meta">
     <div class="col">
       <div><b>اسم المريض:</b> <span>{{ visit['full_name'] }}</span></div>
-      {% if o.age == '1' and age_txt %}<div><b>العمر/الجنس:-</b> <span>{{ age_txt }}{% if gender_ar %} / {{ gender_ar }}{% endif %}</span></div>{% elif gender_ar %}<div><b>الجنس:</b> <span>{{ gender_ar }}</span></div>{% endif %}
+      {% if o.age == '1' and age_txt %}<div><b>العمر / الجنس:</b> <span>{{ age_txt }}{% if gender_ar %} / {{ gender_ar }}{% endif %}</span></div>{% elif gender_ar %}<div><b>الجنس:</b> <span>{{ gender_ar }}</span></div>{% endif %}
       {% if o.doctor == '1' and doctor %}<div><b>الطبيب المرسل:</b> <span>{{ doctor['full_name'] }}</span></div>{% endif %}
       {% if o.sender == '1' and from_lab %}<div><b>المختبر المرسل:</b> <span>{{ from_lab }}</span></div>{% endif %}
     </div>

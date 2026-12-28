@@ -283,7 +283,7 @@
         <a class="pill-btn" href="{{ url_for('dashboard') }}" title="الرئيسية"
            style="margin-inline-end:8px;">🏠 الرئيسية</a>
         {% endif %}
-        {% block page_title %}{{ t('dashboard') }}{% endblock %}
+        <bdi style="white-space:nowrap">{% block page_title %}{{ t('dashboard') }}{% endblock %}</bdi>
       </div>
       <div class="topbar-search" style="position:relative; flex:1; max-width:340px; margin:0 14px;">
         <input type="text" id="lisQuickSearchInput" autocomplete="off"

@@ -67,7 +67,7 @@
     <option value="bc">أسفل الوسط</option><option value="br">أسفل اليمين</option><option value="bl">أسفل اليسار</option></select></label>
   <a href="{{ url_for('print_visit_barcode', visit_id=visit['id']) }}" target="_blank">🏷️ طباعة ملصق الباركود</a>
   <label>اسم المختبر <input type="text" id="t" value="{{ slip_title }}"></label>
-  <label>صيغة العمر/الجنس <select id="sxFmt"><option value="agefull">65 year / male</option><option value="short" selected>65Y/M</option><option value="full">Male/65Year</option></select></label>
+  <label>صيغة العمر/الجنس <select id="sxFmt"><option value="ar" selected>30 سنة / أنثى</option><option value="agefull">65 year / male</option><option value="short">65Y/M</option><option value="full">Male/65Year</option></select></label>
   <b style="color:#166534">نسخة v405</b>
 </div>
 <div class="bar">
@@ -100,7 +100,8 @@ function lisDirect(paper, btn) {
 <div id="sheet"><div class="slip"><div class="in">
   <h1 id="title" contenteditable="true">{{ slip_title }}</h1>
   <div class="f"><b contenteditable="true">اسم المريض:</b> <span contenteditable="true">{{ visit['full_name'] }}</span></div>
-  <div class="f sx" dir="ltr"><i></i><span id="sexAge" contenteditable="true" data-short="{{ sex_age }}" data-full="{{ sex_age_full }}" data-agefull="{{ age_sex }}">{{ age_sex }}</span><b id="sxLbl" contenteditable="true">:- Age/Sex</b></div>
+  <div class="f sx" dir="ltr"><i></i><span id="sexAge" contenteditable="true" data-short="{{ sex_age }}" data-full="{{ sex_age_full }}" data-agefull="{{ age_sex }}" data-ar="{{ age_gender_ar }}" dir="rtl">{{ age_gender_ar }}</span><b id="sxLbl" contenteditable="true" dir="rtl">العمر / الجنس:</b></div>
+{% if visit['sample_no'] %}<div class="f"><b contenteditable="true">رقم العينة:</b> <span contenteditable="true">{{ visit['sample_no'] }}</span></div>{% endif %}
   <div class="f"><b contenteditable="true">الفحوصات:</b> <span dir="auto" id="tests" contenteditable="true">{{ saved_tests if saved_tests is not none else abbrs|join(' ، ') }}</span></div>
   <div class="f"><b contenteditable="true">{{ time_label }}</b> <span contenteditable="true"><bdi dir="rtl">{{ drawn_at }}</bdi></span></div>
   <div class="f rdy" id="rdyRow" style="display:{{ 'flex' if show_ready else 'none' }}"><b id="rdyLbl" contenteditable="true">{{ ready_label }}</b> <span id="rdyVal" dir="auto" contenteditable="true">{{ ready_text or (ready_at|replace('T', ' ')) }}</span></div>
@@ -120,7 +121,7 @@ function lisDirect(paper, btn) {
   var t = document.getElementById('t');
   (function () {
     var sel = document.getElementById('sxFmt'), el = document.getElementById('sexAge');
-    function show() { el.textContent = el.getAttribute('data-' + sel.value); if (sel.value === 'short') el.textContent = el.textContent.split('/').reverse().join('/'); document.getElementById('sxLbl').textContent = ':- Age/Sex'; }
+    function show() { el.textContent = el.getAttribute('data-' + sel.value); if (sel.value === 'short') el.textContent = el.textContent.split('/').reverse().join('/'); var ar = sel.value === 'ar'; el.dir = ar ? 'rtl' : 'ltr'; document.getElementById('sxLbl').textContent = ar ? 'العمر / الجنس:' : ':- Age/Sex'; }
     try { var f = localStorage.getItem('lisAgeFmt4'); if (f) sel.value = f; } catch (e) {}
     show();
     sel.onchange = function () { show(); try { localStorage.setItem('lisAgeFmt4', sel.value); } catch (e) {} };
