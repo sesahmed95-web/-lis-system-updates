@@ -8,6 +8,7 @@ import sys
 import json
 import re
 import hashlib
+import hmac
 from datetime import datetime
 
 # ============================================================================
@@ -83,6 +84,26 @@ def close_request_connections():
 
 def hash_password(password: str) -> str:
     return hashlib.sha256(password.encode("utf-8")).hexdigest()
+
+
+def make_password_hash(password: str, rounds: int = 200000) -> str:
+    """كلمات مرور المستخدمين: PBKDF2 مع salt عشوائي."""
+    salt = os.urandom(16)
+    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds)
+    return "pbkdf2$%d$%s$%s" % (rounds, salt.hex(), key.hex())
+
+
+def verify_password(stored: str, password: str) -> bool:
+    """يقبل الصيغة الجديدة والقديمة (SHA-256) حتى ما ينقفل حساب أحد."""
+    stored = stored or ""
+    if not stored.startswith("pbkdf2$"):
+        return hmac.compare_digest(stored.encode(), hash_password(password).encode())
+    try:
+        _, rounds, salt, key = stored.split("$")
+        got = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), int(rounds))
+        return hmac.compare_digest(got.hex(), key)
+    except ValueError:
+        return False
 
 
 SCHEMA = """
@@ -2200,6 +2221,9 @@ def init_db():
     conn = get_db()
     conn.executescript(SCHEMA)
     conn.commit()
+    # وجود الملف ما يكفي: استيراد app.py ينشئه قبل init_db. القاعدة جديدة إذا ما بيها مستخدمين ولا تحاليل ولا مصمم.
+    fresh = fresh or not any(conn.execute("SELECT 1 FROM %s LIMIT 1" % t).fetchone()
+                             for t in ("users", "test_definitions", "designer_account"))
     # لو قاعدة البيانات مقفولة (غالبًا نسخة ثانية من البرنامج شغّالة بالخلفية) ننتظر
     # ونعيد المحاولة بدل ما نسقط فورًا، ولو استمر القفل نطلع رسالة واضحة.
     import time as _t

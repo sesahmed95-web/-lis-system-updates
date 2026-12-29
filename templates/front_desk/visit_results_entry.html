@@ -1682,7 +1682,7 @@ set();b.onclick=function(){on=!on;try{localStorage.setItem(k,on?'1':'0')}catch(e
           ids.forEach(function (id) {
             delete dirty[id]; markCard(id, 'lis-ent-dirty', false); markCard(id, 'lis-ent-saved', true);
             var b = document.getElementById('rbox_' + id), bd = b && b.querySelector('.badge');
-            if (bd && d.saved && !/Verified/.test(bd.className)) { bd.textContent = 'Completed'; bd.className = 'badge badge-Completed'; }
+            if (bd && d.saved && !/Verified/.test(bd.className)) { var st = (d.pending || []).indexOf(Number(id)) >= 0 ? 'In-progress' : 'Completed'; bd.textContent = st; bd.className = 'badge badge-' + st; }
           });
           if (!Object.keys(dirty).length && typeof lisDirty !== 'undefined') lisDirty = false;
           toast('✓ تم الحفظ', 'ok');
@@ -3325,6 +3325,51 @@ window.__aiSymResolve = function (values) {
     document.body.appendChild(a);
     var b = document.createElement('a'); b.href = '/cbc-curves/{{ visit.id }}'; b.className = 'no-print'; b.textContent = '📈 منحنيات CBC';
     b.target = '_blank'; b.style.cssText = a.style.cssText; b.style.bottom = '44px'; document.body.appendChild(b);
+  });
+})();
+</script>
+
+<script>
+/* v462: نبلّغ السيرفر بالحقول اللي المستخدم مسحها فعلاً */
+(function () {
+  var re = /^ot\d+_param_\d+$/;
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t && re.test(t.name || '') && (t.defaultValue || t.value)) t.dataset.had = '1';
+  }, true);
+  document.addEventListener('formdata', function (e) {
+    Array.prototype.forEach.call(e.target.elements, function (t) {
+      if (re.test(t.name || '') && !String(t.value).trim() && (t.dataset.had || t.defaultValue)) e.formData.append('lis_cleared', t.name);
+    });
+  });
+})();
+</script>
+
+<style>.lis-dock-off{display:none !important}@media print{ #lisDock{display:none} }</style>
+<script>
+/* v460: الأزرار العائمة بالجهة اليسرى تنطوي بزر واحد حتى ما تغطي حقول النتائج */
+(function () {
+  var open = false, b = document.createElement('button');
+  b.id = 'lisDock'; b.type = 'button'; b.className = 'no-print'; b.textContent = '☰'; b.title = 'أدوات';
+  b.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:10001;width:36px;height:36px;border-radius:50%;border:0;background:#26529C;color:#fff;font-size:18px;cursor:pointer';
+  function scan() {
+    Array.prototype.forEach.call(document.body.children, function (e) {
+      if (e === b || e.id === 'lisEntToast' || e.classList.contains('lis-dock-off')) return;
+      var c = getComputedStyle(e), r = e.getBoundingClientRect();
+      if (c.position === 'fixed' && r.width > 0 && r.width < 260 && r.height < 90 && r.left < 60 && r.top > innerHeight * 0.55) {
+        e.setAttribute('data-dock', '1');
+      }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dock]'), function (e) { e.classList.toggle('lis-dock-off', !open); });
+  }
+  b.onclick = function () {
+    open = !open; scan();
+    var y = 48;
+    if (open) Array.prototype.forEach.call(document.querySelectorAll('[data-dock]'), function (e) { e.style.top = 'auto'; e.style.bottom = y + 'px'; y += e.offsetHeight + 8; });
+  };
+  window.addEventListener('load', function () {
+    document.body.appendChild(b); scan();
+    var n = 0, t = setInterval(function () { scan(); if (++n > 10) clearInterval(t); }, 700);
   });
 })();
 </script>

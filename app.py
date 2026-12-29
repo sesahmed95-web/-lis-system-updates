@@ -44,6 +44,7 @@ import time
 from database import close_request_connections
 from database import text_style_css, sanitize_text_style, TEXT_STYLE_FONTS
 from database import write_pending_preset_logo
+from database import make_password_hash, verify_password
 from database import (get_db, init_db, hash_password, get_setting, set_setting,
                        get_test_price, find_or_create_doctor, find_or_create_referral_center,
                        center_has_price_list, expand_required_tests, builtin_requires_cbc, sync_test_sections,
@@ -1435,7 +1436,7 @@ def _check_completed_result_gate(db, form):
         user = db.execute(
             "SELECT * FROM users WHERE username=? AND is_active=1", (entered_username,)
         ).fetchone()
-        if not user or user["password_hash"] != hash_password(entered_password):
+        if not user or not verify_password(user["password_hash"], entered_password):
             return False, "اسم المستخدم أو كلمة المرور غير صحيحة."
         if user["role"] not in ("admin", "supervisor"):
             return False, "هذا الحساب لا يملك صلاحية مسؤول/مشرف المختبر -- التعديل مرفوض."
@@ -1509,7 +1510,9 @@ def _ot_text_cleared(db, ot, parameters, form, field_prefix=""):
     """v288b: مسح حقل نصي كان فيه قيمة بتقارير BF/BMA/BMB (يُحفظ كتفريغ، وإلا تبقى القيمة القديمة تُطبع)."""
     for param in parameters:
         fname = f"{field_prefix}param_{param['id']}"
-        if fname not in form or param["result_type"] == "Numeric":
+        # الرقم يُعتبر ممسوحاً فقط إذا الشاشة صرحت أن المستخدم مسحه، حتى ما تمسح شاشة قديمة نتائج وصلت من الجهاز
+        cleared = form.getlist("lis_cleared") if hasattr(form, "getlist") else []
+        if fname not in form or (param["result_type"] == "Numeric" and fname not in cleared):
             continue
         if (form.get(fname, "") or "").strip() != "":
             continue
@@ -2143,6 +2146,27 @@ def _hang_watchdog():
             pass
 
 
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+
+def _lis_foreign_origin(method, origin, hosts):
+    """True إذا طلب تعديل جاي من صفحة موقع آخر. الأجهزة والبرامج التي لا ترسل Origin لا تتأثر."""
+    from urllib.parse import urlsplit
+    if method in ("GET", "HEAD", "OPTIONS") or not origin:
+        return False
+    return urlsplit(origin).netloc.lower() not in [h.strip().lower() for h in hosts if h]
+
+
+@app.before_request
+def block_cross_site_writes():
+    if os.environ.get("LIS_ORIGIN_CHECK") == "0":
+        return
+    hosts = [request.host] + request.headers.get("X-Forwarded-Host", "").split(",")
+    if _lis_foreign_origin(request.method, request.headers.get("Origin"), hosts):
+        print("blocked cross-site request:", request.method, request.path, request.headers.get("Origin"))
+        return jsonify(ok=False, error="الطلب مرفوض: جاي من موقع خارج البرنامج."), 403
+
+
 @app.before_request
 def enforce_license():
     # المسارات المستثناة من فحص الترخيص: الملفات الثابتة، ولوحة المصمم نفسها
@@ -2417,15 +2441,86 @@ def landing_enter(interface):
     return redirect(url_for("dashboard"))
 
 
+_LIS_PASSWORD_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تغيير كلمة المرور</title>
+<style>body{font:15px Tahoma,sans-serif;background:#f1f5f9;margin:0;padding:20px}form{max-width:360px;margin:auto;background:#fff;padding:18px;border-radius:10px}input{width:100%;box-sizing:border-box;padding:8px;margin:4px 0 10px}button{padding:9px 16px;border:0;border-radius:8px;background:#26529C;color:#fff}</style></head><body>
+<form method="post"><h3>تغيير كلمة المرور</h3><p role="status">{{ msg }}</p>
+<label>اسم المستخدم<input name="username" required autocomplete="username"></label>
+<label>كلمة المرور الحالية<input name="current" type="password" required autocomplete="current-password"></label>
+<label>تغيير لمستخدم آخر (للمدير فقط، وإلا اتركه فارغ)<input name="target"></label>
+<label>كلمة المرور الجديدة (8 أحرف أو أكثر)<input name="new" type="password" required minlength="8" autocomplete="new-password"></label>
+<label>أعد الجديدة<input name="confirm" type="password" required autocomplete="new-password"></label>
+<button>حفظ</button> <a href="/">رجوع</a></form></body></html>"""
+
+
+@app.route("/account/password", methods=["GET", "POST"])
+def account_password():
+    msg, code = "", 200
+    if request.method == "POST":
+        f = request.form
+        name = f.get("username", "").strip()
+        key = (request.remote_addr, name.lower())
+        db = get_db()
+        user = db.execute("SELECT * FROM users WHERE username=? AND is_active=1", (name,)).fetchone()
+        wait = _lis_login_wait(_LIS_LOGIN_FAILS, key, time.time())
+        ok = not wait and bool(user) and verify_password(user["password_hash"], f.get("current", ""))
+        target_name, new = f.get("target", "").strip(), f.get("new", "")
+        target = user
+        if ok and target_name and target_name != name:
+            target = db.execute("SELECT * FROM users WHERE username=?", (target_name,)).fetchone()
+        if wait:
+            msg, code = "محاولات كثيرة. انتظر %d ثانية." % wait, 429
+        elif not ok:
+            _lis_login_wait(_LIS_LOGIN_FAILS, key, time.time(), failed=True)
+            msg, code = "اسم المستخدم أو كلمة المرور الحالية غير صحيحة.", 403
+        elif target and target["id"] != user["id"] and user["role"] != "admin":
+            msg, code = "تغيير كلمة مستخدم آخر للمدير فقط.", 403
+        elif not target or target["username"].startswith("__interface_"):
+            msg, code = "المستخدم غير موجود.", 400
+        elif len(new) < 8 or new != f.get("confirm", ""):
+            msg, code = "الجديدة لازم 8 أحرف أو أكثر ومتطابقة مع الإعادة.", 400
+        else:
+            db.execute("UPDATE users SET password_hash=? WHERE id=?", (make_password_hash(new), target["id"]))
+            db.commit()
+            log_action("ChangePassword", "user", target["id"])
+            msg = "تم تغيير كلمة المرور ✓"
+    return render_template_string(_LIS_PASSWORD_PAGE, msg=msg), code
+
+
+_LIS_LOGIN_FAILS = {}
+_LIS_DEFAULT_LOGINS = {("admin", "admin123"), ("rec", "rec123"), ("tech", "tech123"), ("super", "super123"), ("acc", "acc123")}
+
+
+def _lis_login_wait(fails, key, now, failed=None, limit=5, window=60):
+    """يرجّع ثواني الانتظار. failed=True يسجّل محاولة خاطئة و False يمسح السجل بعد دخول ناجح."""
+    recent = [t for t in fails.get(key, []) if now - t < window]
+    if failed is True:
+        recent.append(now)
+    elif failed is False:
+        recent = []
+    fails[key] = recent
+    return int(window - (now - recent[0])) + 1 if len(recent) >= limit else 0
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = None
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        key = (request.remote_addr, username.lower())
+        wait = _lis_login_wait(_LIS_LOGIN_FAILS, key, time.time())
+        if wait:
+            return render_template("login.html", error="محاولات خاطئة كثيرة. انتظر %d ثانية." % wait), 429
         db = get_db()
         user = db.execute("SELECT * FROM users WHERE username = ? AND is_active = 1", (username,)).fetchone()
-        if user and user["password_hash"] == hash_password(password):
+        ok = bool(user) and verify_password(user["password_hash"], password)
+        _lis_login_wait(_LIS_LOGIN_FAILS, key, time.time(), failed=not ok)
+        if ok:
+            if (username.lower(), password) in _LIS_DEFAULT_LOGINS:
+                flash("⚠ كلمة المرور هذي افتراضية ومعروفة. غيّرها من صفحة /account/password")
+            if not user["password_hash"].startswith("pbkdf2$"):
+                db.execute("UPDATE users SET password_hash=? WHERE id=?", (make_password_hash(password), user["id"]))
+                db.commit()
             session["user_id"] = user["id"]
             session["full_name"] = user["full_name"]
             session["role"] = user["role"]
@@ -4652,7 +4747,7 @@ def _check_delete_password(db, password, what="delete"):
                               "AND username NOT LIKE '\\_\\_interface\\_%' ESCAPE '\\'").fetchall()
             if rows:
                 has_any = True
-            ok = bool(hp) and any(r["password_hash"] and r["password_hash"] == hp for r in rows)
+            ok = bool(hp) and any(verify_password(r["password_hash"], raw) for r in rows if r["password_hash"])
     except Exception:
         ok = False
     if not has_any:
@@ -4758,7 +4853,7 @@ def api_delpin_recover():
     db = get_db()
     d = request.get_json(silent=True) or {}
     u = db.execute("SELECT * FROM users WHERE id=?", (session.get("user_id"),)).fetchone()
-    if not u or u["role"] != "admin" or u["password_hash"] != hash_password(d.get("admin_password") or ""):
+    if not u or u["role"] != "admin" or not verify_password(u["password_hash"], d.get("admin_password") or ""):
         _delpin_audit(db, "pin-recover", False)
         return jsonify(ok=False, error="كلمة مرور حساب المدير غير صحيحة"), 403
     new = _delpin_norm(d.get("new"))
@@ -6058,6 +6153,8 @@ def doctor_rates(doctor_id):
 def doctor_statement(doctor_id):
     db = get_db()
     doctor = db.execute("SELECT * FROM doctors WHERE id=?", (doctor_id,)).fetchone()
+    if not doctor:
+        return "Not found", 404
     month = request.args.get("month", datetime.now().strftime("%Y-%m"))
     rows = db.execute(
         "SELECT ot.id, td.name as test_name, COALESCE(ot.price, td.price) as price, "
@@ -11107,6 +11204,17 @@ def front_desk_notifications_mark_seen():
     return jsonify({"ok": True})
 
 
+def _lis_status_after_save(db, ot_id):
+    """تحليل انمسحت كل نتائجه وما بيه صورة جهاز ما ينحسب مكتمل."""
+    if db.execute("SELECT 1 FROM results WHERE order_test_id=? AND (value_numeric IS NOT NULL "
+                  "OR TRIM(COALESCE(value_text,''))<>'') LIMIT 1", (ot_id,)).fetchone():
+        return "Completed"
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='lis_result_images'").fetchone() and \
+            db.execute("SELECT 1 FROM lis_result_images WHERE order_test_id=? LIMIT 1", (ot_id,)).fetchone():
+        return "Completed"
+    return "In-progress"
+
+
 def save_order_test_results(db, ot, parameters, form, user_id, field_prefix="", patient_id=None, fill_normal=False):
     """يحفظ نتائج تحليل واحد (order_test) من بيانات نموذج مُرسل، بنفس منطق
     الأعلام (Flag) والمرجعيات وتسجيل التأريخ المستخدم بشاشة إدخال النتائج —
@@ -11514,7 +11622,8 @@ def result_entry(order_test_id):
         # يبقى مسجّل بجدول result_history (القيمة القديمة + مين عدّلها ووقتها)
         # حتى لو ما تغيّرت حالة الاعتماد ظاهريًا.
         if ot["status"] != "Verified":
-            db.execute("UPDATE order_tests SET status='Completed' WHERE id=?", (order_test_id,))
+            db.execute("UPDATE order_tests SET status=? WHERE id=?",
+                       (_lis_status_after_save(db, order_test_id), order_test_id))
         db.commit()
         _post_save_background(ot["visit_id"], [order_test_id])
         log_action("EnterResult", "order_test", order_test_id, f"gate_person={gate_person}" if gate_person else None)
@@ -12058,6 +12167,7 @@ def visit_results_entry(visit_id):
         gate_person = (request.form.get("gate_person_name") or "").strip()
         any_saved = False
         touched_ot_ids = []
+        pending_ids = []
         for ot in order_tests:
             if ot["id"] in unchanged_done_ids:
                 continue  # نتيجة مكتملة بدون تغيير: لا نعيد كتابتها (يبقى سجل من أدخلها كما هو)
@@ -12077,7 +12187,10 @@ def visit_results_entry(visit_id):
                 if _rt80 and _rt80 not in touched_ot_ids:
                     touched_ot_ids.append(_rt80)
                 if ot["status"] != "Verified":
-                    db.execute("UPDATE order_tests SET status='Completed' WHERE id=?", (ot["id"],))
+                    new_status = _lis_status_after_save(db, ot["id"])
+                    db.execute("UPDATE order_tests SET status=? WHERE id=?", (new_status, ot["id"]))
+                    if new_status == "In-progress":
+                        pending_ids.append(ot["id"])
         db.commit()
         if any_saved:
             _post_save_background(visit_id, touched_ot_ids)
@@ -12093,7 +12206,7 @@ def visit_results_entry(visit_id):
                 "SELECT COUNT(*) c FROM order_tests ot JOIN orders o ON o.id = ot.order_id "
                 "WHERE o.visit_id=? AND ot.status IN ('Completed', 'Verified')", (visit_id,),
             ).fetchone()["c"]
-            return jsonify({"ok": True, "saved": any_saved, "completed": _done_cnt})
+            return jsonify({"ok": True, "saved": any_saved, "completed": _done_cnt, "pending": pending_ids})
         return redirect(url_for("visit_results_entry", visit_id=visit_id))
 
     # ?only=12,15 : عرض تحاليل محددة فقط (يجي من \"الإدخال السريع\") مع رابط لعرض كل تحاليل الزيارة.
@@ -24678,6 +24791,42 @@ def _lis_ai_register(app, get_db, get_setting, set_setting):
         db.commit()
         return jsonify(ok=True, url=url_for("static", filename="uploads/result_images/" + new_name))
 
+    @bp.route("/ai/api/cbc-curve-boxes", methods=["POST"])
+    def ai_cbc_curve_boxes():
+        """يحدد أماكن منحنيات CBC داخل الصورة فقط (مستطيلات). القص يتم من بكسلات الصورة الأصلية، ولا يُعاد رسم أي منحنى."""
+        if not _allowed() and not session.get("user_id"):
+            return jsonify(ok=False, error="سجّل الدخول أولاً."), 401
+        cfg = _cfg()
+        if not cfg["enabled"] or not cfg["key"]:
+            return jsonify(ok=False, error="المساعد متوقف أو بدون مفتاح. تكدر تحدد المنحنيات يدوياً بالسحب.")
+        b64 = str((request.get_json(silent=True) or {}).get("image") or "")
+        if not b64 or len(b64) > 4000000:
+            return jsonify(ok=False, error="صورة غير صالحة أو كبيرة.")
+        prompt = ("This is a CBC hematology analyzer printout or screen. Locate each graph: WBC histogram, RBC histogram, "
+                  "PLT histogram, and the DIFF scattergram. Each box must include the whole plot with its axes and title, "
+                  "and no text tables or patient details. Coordinates are x1,y1,x2,y2 normalized 0-1000, origin top-left. "
+                  "Omit graphs that are not present. Reply with JSON only: "
+                  "{\"WBC\":[x1,y1,x2,y2],\"RBC\":[...],\"PLT\":[...],\"DIFF\":[...]}")
+        try:
+            txt = _call_ai_vision(cfg, prompt, b64)
+        except _AIErr as e:
+            return jsonify(ok=False, error=str(e))
+        boxes = {}
+        try:
+            raw = json.loads(re.search(r"\{.*\}", txt, re.S).group(0))
+            for k in ("WBC", "RBC", "PLT", "DIFF"):
+                try:
+                    x1, y1, x2, y2 = [max(0.0, min(1000.0, float(v))) / 1000 for v in raw[k]]
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if x2 - x1 >= 0.03 and y2 - y1 >= 0.03:
+                    boxes[k] = [x1, y1, x2 - x1, y2 - y1]
+        except Exception:
+            boxes = {}
+        if not boxes:
+            return jsonify(ok=False, error="ما لكيت منحنيات بالصورة. حددها يدوياً بالسحب.")
+        return jsonify(ok=True, boxes=boxes)
+
     @bp.route("/ai/api/hb-extract", methods=["POST"])
     def ai_hb_extract():
         """يقرأ جدول القمم من صورة Hb Electrophoresis ويرجّعه كاقتراح للمراجعة (ما يحفظ شي).
@@ -28825,10 +28974,15 @@ def v412_symbols():
 def _v412_curves_html(ot):
     """صورة منحنيات جهاز CBC أسفل نتائج تقرير CBC فقط. أي خطأ يرجّع فراغ حتى لا يتأثر التقرير."""
     try:
+        from flask import g
+        shown = g.setdefault("cbc_curves_shown", set())
+        if ot["id"] in shown:
+            return ""
         db = get_db()
         row = db.execute("SELECT c.data d FROM cbc_curves c JOIN order_tests t ON t.id=c.order_test_id "
                          "JOIN test_definitions td ON td.id=t.test_definition_id WHERE t.id=? AND td.code='CBC'", (ot["id"],)).fetchone()
         if row:
+            shown.add(ot["id"])
             return ('<div style="text-align:center;margin-top:6px;page-break-inside:avoid">'
                     '<img src="%s" style="max-width:100%%;max-height:34mm"></div>' % row["d"])
     except Exception:
@@ -28886,20 +29040,25 @@ def v412_curves_save(order_test_id):
 _V412_CURVES_PAGE = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>منحنيات CBC</title>
 <style>body{font:15px Tahoma,sans-serif;background:#f1f5f9;margin:0;padding:14px}button{padding:8px 14px;border:0;border-radius:8px;background:#26529C;color:#fff;margin:4px;cursor:pointer}canvas,img{max-width:100%;background:#fff}#cv{touch-action:none;cursor:crosshair}</style></head><body>
 <button id="bk">↩ رجوع</button> <b id="nm"></b><p><select id="ot"></select> <label>صورة شاشة الجهاز: <input type="file" id="fi" accept="image/*"></label></p>
-<p>يقص المنحنيات تلقائياً (ترتيب شاشة DxH 520). إذا القص غير دقيق اختر المنحنى واسحب مربعاً حوله.</p>
-<select id="wh"><option value="0">RBC</option><option value="1">PLT</option><option value="2">Scattergram</option></select><br><canvas id="cv"></canvas>
-<h3>الذي سيطبع أسفل النتائج</h3><img id="pv"><br><button id="sv">حفظ</button><button id="rm">حذف المنحنيات</button><div id="msg"></div>
+<p>اضغط «اقرأ المنحنيات». إذا أي مربع غير دقيق، اختر اسم المنحنى واسحب مربعاً حوله.</p><button id="ai">🤖 اقرأ المنحنيات من الصورة</button><button id="dx">ترتيب شاشة DxH 520</button><br>
+<select id="wh"><option value="WBC">WBC</option><option value="RBC">RBC</option><option value="PLT">PLT</option><option value="DIFF">Scattergram</option></select><button id="del">إلغاء هذا المنحنى</button><br><canvas id="cv"></canvas>
+<h3>الذي سيطبع أسفل النتائج</h3><img id="pv"><br><br><button id="sv">حفظ</button><button id="pr">👁 معاينة التقرير</button><button id="rm">حذف المنحنيات</button><div id="msg"></div>
 <script>
-var L=__DATA__,im=null,x=cv.getContext('2d'),R=[[.44,.662,.2,.14],[.742,.478,.202,.14],[.16,.748,.145,.207]],out='',sx,sy,dr=false;
+var L=__DATA__,im=null,x=cv.getContext('2d'),R={},K=['WBC','RBC','PLT','DIFF'],out='',sx,sy,dr=false;
 L.forEach(function(o){ot.add(new Option(o.name,o.id))});if(!L.length)msg.textContent='لا يوجد CBC بهذه الزيارة.';
-function open_(u){var n=new Image();n.onload=function(){im=n;var k=Math.min(1,900/im.width);cv.width=im.width*k;cv.height=im.height*k;base();make()};n.src=u}
-function saved(){var o=L[ot.selectedIndex];out='';im=null;cv.width=cv.height=0;pv.src=o&&o.data||'';if(o&&!o.data)open_('/api/cbc-curves/'+o.id+'/source')}ot.onchange=saved;
-function base(){x.drawImage(im,0,0,cv.width,cv.height);x.strokeStyle='#dc2626';x.lineWidth=2;R.forEach(function(r){x.strokeRect(r[0]*cv.width,r[1]*cv.height,r[2]*cv.width,r[3]*cv.height)})}
-function make(){var o=document.createElement('canvas'),H=260,W=R.map(function(r){return r[2]*im.width/(r[3]*im.height)*H});o.width=W[0]+W[1]+W[2]+40;o.height=H;var c=o.getContext('2d'),p=0;c.fillStyle='#fff';c.fillRect(0,0,o.width,H);R.forEach(function(r,i){c.drawImage(im,r[0]*im.width,r[1]*im.height,r[2]*im.width,r[3]*im.height,p,0,W[i],H);p+=W[i]+20});out=o.toDataURL('image/jpeg',.9);pv.src=out}
+function open_(u){var n=new Image();n.onload=function(){im=n;R={};out='';var k=Math.min(1,900/im.width);cv.width=im.width*k;cv.height=im.height*k;base();make()};n.src=u}
+function saved(){var o=L[ot.selectedIndex];out='';im=null;R={};cv.width=cv.height=0;pv.src=o&&o.data||'';if(o)open0('/api/cbc-curves/'+o.id+'/source')}ot.onchange=saved;
+function open0(u){var o=L[ot.selectedIndex],n=new Image();n.onload=function(){im=n;var k=Math.min(1,900/im.width);cv.width=im.width*k;cv.height=im.height*k;base();if(o.data)pv.src=o.data};n.src=u}
+function base(){x.drawImage(im,0,0,cv.width,cv.height);x.strokeStyle=x.fillStyle='#dc2626';x.lineWidth=2;x.font='bold 14px Arial';K.forEach(function(k){var r=R[k];if(!r)return;x.strokeRect(r[0]*cv.width,r[1]*cv.height,r[2]*cv.width,r[3]*cv.height);x.fillText(k,r[0]*cv.width+3,r[1]*cv.height+15)})}
+function make(){var have=K.filter(function(k){return R[k]});if(!have.length){out='';pv.removeAttribute('src');return}var H=260,T=22,W=have.map(function(k){var r=R[k];return r[2]*im.width/(r[3]*im.height)*H}),o=document.createElement('canvas');o.width=W.reduce(function(a,b){return a+b},0)+20*(have.length-1);o.height=H+T;var c=o.getContext('2d'),p=0;c.fillStyle='#fff';c.fillRect(0,0,o.width,o.height);c.font='bold 18px Arial';c.textAlign='center';have.forEach(function(k,i){var r=R[k];c.fillStyle='#000';c.fillText(k,p+W[i]/2,17);c.drawImage(im,r[0]*im.width,r[1]*im.height,r[2]*im.width,r[3]*im.height,p,T,W[i],H);p+=W[i]+20});out=o.toDataURL('image/jpeg',.9);pv.src=out}
+ai.onclick=function(){if(!im){msg.textContent='اختر صورة أولاً.';return}if(!confirm('ستُرسل الصورة لخدمة الذكاء الاصطناعي لتحديد المنحنيات (قد يظهر فيها اسم المريض). متابعة؟'))return;var o=document.createElement('canvas'),k=Math.min(1,1600/Math.max(im.width,im.height)),src=im;o.width=im.width*k;o.height=im.height*k;o.getContext('2d').drawImage(im,0,0,o.width,o.height);ai.disabled=true;msg.textContent='جاري القراءة...';fetch('/ai/api/cbc-curve-boxes',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:o.toDataURL('image/jpeg',.9).split(',')[1]})}).then(function(r){return r.json()}).then(function(j){if(src!==im)return;if(!j.ok){msg.textContent=j.error;return}R=j.boxes;base();make();msg.textContent='تأكد من المربعات والأسماء ثم اضغط حفظ.'}).catch(function(){msg.textContent='تعذرت القراءة.'}).then(function(){ai.disabled=false})};
+dx.onclick=function(){if(!im)return;R={RBC:[.44,.662,.2,.14],PLT:[.742,.478,.202,.14],DIFF:[.16,.748,.145,.207]};base();make()};
+del.onclick=function(){if(!im)return;delete R[wh.value];base();make()};
+pr.onclick=function(){var o=L[ot.selectedIndex];if(o)window.open('/reports/print/'+o.id,'_blank')};
 fi.onchange=function(){if(fi.files[0])open_(URL.createObjectURL(fi.files[0]))};
 function pos(e){var r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
 cv.onpointerdown=function(e){if(!im)return;var p=pos(e);sx=p[0];sy=p[1];dr=true;cv.setPointerCapture(e.pointerId)};
-cv.onpointerup=function(e){if(!dr)return;dr=false;var p=pos(e),w=Math.abs(p[0]-sx),h=Math.abs(p[1]-sy);if(w<.02||h<.02)return;R[+wh.value]=[Math.max(0,Math.min(sx,p[0])),Math.max(0,Math.min(sy,p[1])),w,h];base();make()};
+cv.onpointerup=function(e){if(!dr)return;dr=false;var p=pos(e),w=Math.abs(p[0]-sx),h=Math.abs(p[1]-sy);if(w<.02||h<.02)return;R[wh.value]=[Math.max(0,Math.min(sx,p[0])),Math.max(0,Math.min(sy,p[1])),w,h];base();make()};
 function send(d){var o=L[ot.selectedIndex];if(!o)return;fetch('/api/cbc-curves/'+o.id,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:d})}).then(function(r){return r.json()}).then(function(j){msg.textContent=j.ok?'تم ✔':j.error;if(j.ok){o.data=d;saved()}})}
 saved();
 sv.onclick=function(){if(out)send(out);else msg.textContent='اختر صورة أولاً.'};rm.onclick=function(){if(confirm('حذف؟'))send('')};
@@ -29303,6 +29462,8 @@ def v311_exam_stmt_whatsapp(doctor_name):
 @roles_required("admin")
 def v311_doc_stmt_print(doctor_id):
     db = get_db()
+    if not db.execute("SELECT 1 FROM doctors WHERE id=?", (doctor_id,)).fetchone():
+        return "Not found", 404
     return _v311_doc_print_html(db, doctor_id, request.args.get("month", datetime.now().strftime("%Y-%m")))
 
 
@@ -30679,6 +30840,16 @@ if __name__ == "__main__":
     import threading
     threading.Thread(target=whatsapp_background_worker, daemon=True).start()
     threading.Thread(target=_hang_watchdog, daemon=True).start()
+
+    def _daily_backup_loop():
+        while True:
+            time.sleep(3600)
+            try:
+                lab_integrity.auto_backup(DB_PATH, min_interval_h=24)
+            except Exception as exc:
+                print("daily backup failed:", exc)
+
+    threading.Thread(target=_daily_backup_loop, daemon=True).start()
     # يحمّل توكن قراءة GitHub من الإعدادات المحلية (settings.github_read_token)
     # إلى الذاكرة قبل تشغيل خيط التحديث — التوكن نفسه ما يُكتب أبداً بكود
     # auto_updater.py حتى ما يترفع مع git push ويُلغى تلقائياً من GitHub
