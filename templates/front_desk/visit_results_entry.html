@@ -18,6 +18,49 @@
   <button type="button" class="btn small secondary"
      onclick="lisTopPrintBtn('{{ url_for('print_combined_panel', visit_id=visit['id']) }}', 'اللوحة المجمّعة')"
      title="يجمع تحاليل الكيمياء/الفايروسات/الهرمونات/الفيتامينات وأي قسم آخر بورقة A4 وحدة، مرتّبة حسب القسم">🧾 طباعة اللوحة المجمّعة</button>
+
+{# v458: أسماء التحاليل بالتقرير — كامل أو مختصر، للتقارير فقط #}
+<button type="button" id="v458btn" class="btn small" style="margin:6px 0">🏷 أسماء التحاليل بالتقرير</button>
+<div id="v458box" data-lis-modal style="display:none;position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.45);overflow:auto">
+  <div style="max-width:920px;margin:40px auto;background:#fff;color:#0f172a;border-radius:12px;padding:14px" dir="rtl">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <b>اسم التحليل بالتقرير (ما يغيّر الحسابات ولا باقي الصفحات)</b><button type="button" id="v458x" class="btn small secondary">✕</button>
+    </div>
+    <div style="overflow-x:auto"><table style="width:100%;margin-top:8px"><thead><tr><th>التحليل</th><th>يطبع</th><th>الاسم الكامل</th><th>المختصر</th><th>لكل المرضى</th><th>يطلع بالتقرير</th><th></th></tr></thead><tbody id="v458rows"></tbody></table></div>
+    <div class="muted" style="margin-top:6px">التحاليل متعددة الحقول (CBC وغيرها) يتغير عنوانها من «عناوين التقارير».</div>
+  </div>
+</div>
+<script>
+(function () {
+  var URL_ = '/api/report-names/{{ visit['id'] }}', box = document.getElementById('v458box'), body = document.getElementById('v458rows'), open = document.getElementById('v458btn');
+  function el(tag, props) { var e = document.createElement(tag); for (var k in props) e[k] = props[k]; return e; }
+  function td(child) { var c = el('td', {}); c.appendChild(child); return c; }
+  function draw(rows) {
+    body.textContent = '';
+    if (!rows.length) { body.appendChild(el('tr', {innerHTML: '<td colspan="7">ماكو تحاليل مفردة بهذه الزيارة.</td>'})); return; }
+    rows.forEach(function (r) {
+      var tr = el('tr', {}), sel = el('select', {}), full = el('input', {value: r.full, dir: 'ltr'}), sh = el('input', {value: r.short, dir: 'ltr'}), all = el('input', {type: 'checkbox', checked: r.all});
+      [['', 'حسب الإعداد العام'], ['full', 'الاسم الكامل'], ['short', 'المختصر']].forEach(function (o) { sel.appendChild(el('option', {value: o[0], textContent: o[1]})); });
+      sel.value = r.mode; sh.style.width = '90px';
+      var save = el('button', {type: 'button', className: 'btn small', textContent: 'حفظ'}), reset = el('button', {type: 'button', className: 'btn small secondary', textContent: 'الأصلي'});
+      save.onclick = function () { send({td: r.td, mode: sel.value, full: full.value, short: sh.value, all: all.checked}); };
+      reset.onclick = function () { send({td: r.td, reset: true}); };
+      var acts = el('td', {}); acts.appendChild(save); acts.appendChild(reset);
+      [td(el('span', {textContent: r.test, dir: 'ltr'})), td(sel), td(full), td(sh), td(all), td(el('b', {textContent: r.prints, dir: 'ltr'})), acts].forEach(function (c) { tr.appendChild(c); });
+      body.appendChild(tr);
+    });
+  }
+  function send(data) {
+    fetch(URL_, data ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)} : {})
+      .then(function (r) { return r.json(); }).then(function (d) { draw(d.rows || []); })
+      .catch(function () { alert('تعذر الحفظ'); });
+  }
+  open.onclick = function () { var b = document.getElementById('lisBlockedBar'); if (b) b.remove(); box.style.display = 'block'; send(); };
+  document.getElementById('v458x').onclick = function () { box.style.display = 'none'; };
+  box.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); if (e.key === 'Escape') box.style.display = 'none'; });
+  document.body.appendChild(box);   // خارج فورم النتائج حتى ما ينحفظ وياه
+})();
+</script>
     <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=visit['id']) }}">📋 وصل الاستلام</a>
 <a class="btn small secondary" target="_blank" href="{{ url_for('print_result_receipt', visit_id=visit['id'], pdf=1) }}">📄 الوصل PDF</a>
     {% if needs_bm_consent(visit['id']) %}<a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=visit['id']) }}">📝 تعهد النخاع</a><a class="btn small" target="_blank" href="{{ url_for('print_bm_consent', visit_id=visit['id'], pdf=1) }}">📄 التعهد PDF</a>{% endif %}
@@ -3328,6 +3371,8 @@ window.__aiSymResolve = function (values) {
   }
   function diagnose() {
     var bad = [], seen = {};
+    var m = document.querySelector('[data-lis-modal]');
+    if (m && m.style.display !== 'none') { var ob = document.getElementById('lisBlockedBar'); if (ob) ob.remove(); return; }   // v458: نافذة مفتوحة بقصد مو عطل
     inputs().forEach(function (el) {
       if (el.offsetParent === null || el.readOnly) return;
       var r = el.getBoundingClientRect();

@@ -3286,14 +3286,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v451", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v456", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v451", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v456", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -9169,7 +9169,7 @@ def _apply_accounts_names_mode(db, result):
     for key in ("rows", "by_test_month", "by_test_total", "patient_rows"):
         for r in result.get(key) or []:
             if isinstance(r, dict) and r.get("test_name"):
-                r["test_name"] = _short_test_name(r["test_name"], sn.get(r["test_name"], ""))
+                r["test_name"] = _short_test_name(r["test_name"], sn.get(r["test_name"], ""), report=False)   # v458: «كامل بالتقرير» ما يغيّر الحسابات
     return result
 
 
@@ -9191,11 +9191,13 @@ def _full_print_names():
     return _FP_CACHE
 
 
-def _short_test_name(name, short_name=None):
+def _short_test_name(name, short_name=None, report=True):
     """مختصر التحليل بالتقارير: الاختصار اليدوي test_definitions.short_name إن وُجد، ثم الجدول المتعارف عليه،
     وإلا الاسم الكامل (لا نخترع أحرفاً أولى بالتقارير)."""
-    if (name or "").strip().lower() in _full_print_names():
+    if report and (name or "").strip().lower() in _full_print_names():
         return name   # v196: هذا التحليل يُطبع باسمه الكامل بالتقارير
+    if any(k in (name or "").lower() for k in ("coombs", "antiglobulin")):
+        return name   # v452: كومبس يُطبع بالاسم الكامل مثل ما كتبه المختبر (مو DCT / ICT)
     sn = (short_name or "").strip()
     if sn:
         return sn
@@ -9206,6 +9208,76 @@ def _short_test_name(name, short_name=None):
         if key in low:
             return ab
     return name or ""
+
+
+def _v458_pref(db, visit_id, td_id):
+    """v458: اختيار اسم التحليل بالتقرير (من صفحة إدخال النتائج): لهذا المريض، وإلا لكل المرضى. لا يمس test_definitions ولا الحسابات."""
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS report_name_pref (visit_id INTEGER NOT NULL, test_definition_id INTEGER NOT NULL, "
+                   "mode TEXT, full_name TEXT, short_name TEXT, PRIMARY KEY (visit_id, test_definition_id))")
+        r = db.execute("SELECT visit_id, mode, full_name, short_name FROM report_name_pref WHERE visit_id IN (?,0) "
+                       "AND test_definition_id=? ORDER BY visit_id DESC LIMIT 1", (visit_id, td_id)).fetchone()
+        return dict(r) if r else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _v458_report_name(db, visit_id, td_id, name):
+    pref = _v458_pref(db, visit_id, td_id)
+    full = (pref.get("full_name") or "").strip() or name
+    short = (pref.get("short_name") or "").strip() or _td_short_name(db, td_id)
+    mode = pref.get("mode") or ""
+    if mode == "full":
+        return full
+    if mode == "short":
+        if short:
+            return short
+        low = (name or "").lower()
+        return next((ab for k, ab in _COMMON_TEST_ABBR if k not in _SHORT_NAME_SKIP and k in low), full)
+    if _names_mode("reports") != "short":
+        return full
+    if (pref.get("short_name") or "").strip() and (name or "").strip().lower() not in _full_print_names():
+        return pref["short_name"].strip()
+    auto = _short_test_name(name, short)
+    return full if auto == name else auto
+
+
+@app.route("/api/report-names/<int:visit_id>", methods=["GET", "POST"])
+@login_required
+def v458_report_names(visit_id):
+    db = get_db()
+    _v458_pref(db, visit_id, 0)   # ينشئ الجدول
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        try:
+            td_id = int(d.get("td"))
+        except (TypeError, ValueError):
+            return jsonify(ok=False), 400
+        if d.get("reset"):
+            db.execute("DELETE FROM report_name_pref WHERE visit_id IN (?,0) AND test_definition_id=?", (visit_id, td_id))
+        else:
+            vid = 0 if d.get("all") else visit_id
+            if vid == 0:
+                db.execute("DELETE FROM report_name_pref WHERE visit_id=? AND test_definition_id=?", (visit_id, td_id))
+            mode = d.get("mode") if d.get("mode") in ("full", "short") else ""
+            db.execute("INSERT OR REPLACE INTO report_name_pref VALUES (?,?,?,?,?)",
+                       (vid, td_id, mode, str(d.get("full") or "").strip()[:120], str(d.get("short") or "").strip()[:40]))
+        db.commit()
+    rows = db.execute(
+        "SELECT DISTINCT td.id AS id, td.name AS name FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+        "JOIN test_definitions td ON td.id=ot.test_definition_id WHERE o.visit_id=? AND "
+        "(SELECT COUNT(*) FROM test_parameters p WHERE p.test_definition_id=td.id)=1 ORDER BY ot.id", (visit_id,)).fetchall()
+    out = []
+    for r in rows:
+        pref = _v458_pref(db, visit_id, r["id"])
+        sn = _td_short_name(db, r["id"])
+        if not sn:
+            low = (r["name"] or "").lower()
+            sn = next((ab for k, ab in _COMMON_TEST_ABBR if k not in _SHORT_NAME_SKIP and k in low), "")
+        out.append({"td": r["id"], "test": r["name"], "mode": pref.get("mode") or "", "full": pref.get("full_name") or r["name"],
+                    "short": pref.get("short_name") or sn, "all": bool(pref) and pref.get("visit_id") == 0,
+                    "prints": _v458_report_name(db, visit_id, r["id"], r["name"])})
+    return jsonify(ok=True, rows=out)
 
 
 def _td_short_name(db, test_def_id):
@@ -12554,10 +12626,8 @@ def _build_panel_rows_for_ot(db, ot, visit, merged_by_test_def, ctx=None):
                 display_name = _v281_label_map(db, ot["id"]).get(p["name"]) or display_name
             except Exception:
                 pass
-        elif _names_mode("reports") == "short":
-            display_name = _short_test_name(ot["test_name"], _td_short_name(db, ot["test_definition_id"]))
         else:
-            display_name = ot["test_name"]
+            display_name = _v458_report_name(db, visit["id"], ot["test_definition_id"], ot["test_name"])
         previous_display = None
         for m in merged_by_test_def.get(ot["test_definition_id"], []):
             prev_val = m["results"].get(p["name"])
@@ -12897,7 +12967,7 @@ def _print_combined_panel_core(visit_id):
             if not hl:
                 continue
             pname = resolve_label(p) if multi_param_prev else (
-                _short_test_name(td_row["name"], _td_short_name(db, test_def_id)) if _names_mode("reports") == "short" else td_row["name"])
+                _v458_report_name(db, visit_id, test_def_id, td_row["name"]))
             _ex, _note, _nkey = _row_extras_and_note(row_ctx, test_def_id, p["name"])
             prev_rows.append({
                 "param_name": p["name"], "name": pname, "result": None, "unit": p["unit"] or "", "range_display": "",
@@ -12970,7 +13040,8 @@ def _print_combined_panel_core(visit_id):
     elif layout_cfg["dept_headings"] in ("show", "hide"):
         show_dept_headings = layout_cfg["dept_headings"] == "show"
     else:
-        show_dept_headings = False   # v175: بلا عناوين أقسام (Chemistry/Hormones…) افتراضياً؛ اختر «إظهار» بمصمم التقارير إن أردتها
+        # v453: عناوين الأقسام تظهر تلقائياً فقط إذا اللوحة بيها أكثر من قسم (ومن مصمم التقارير تكدر تختار «إخفاء»)
+        show_dept_headings = len([g for g in panel_groups if g["rows"]]) > 1
     all_rows = [r for g in panel_groups for r in g["rows"]] if show_dept_headings else unified_rows
     # فاصل الصفحة (page_break_before) على أول صف بأول لوحة يطلّع صفحة أولى فاضية (ترويسة فقط) والنتائج تنزل
     # للصفحة 2 — ما له معنى قبل أول صف أصلاً، فنتجاهله هنا (الفواصل بين باقي الصفوف تبقى كما هي).
@@ -14832,13 +14903,17 @@ def _print_report_impl_v79(order_test_id):
             _prow = params_by_name_row.get(pname)
             _ex, _note, _nkey = _row_extras_and_note(row_ctx, ot["test_definition_id"], pname)
             _lbl = resolve_label(_prow, rd.get("label"))
+            if len(parameters) == 1 and _v458_pref(db, ot["visit_id"], ot["test_definition_id"]):   # v458
+                _lbl = _v458_report_name(db, ot["visit_id"], ot["test_definition_id"], ot["test_name"])
+                if custom_heading == ot["test_name"]:
+                    custom_heading = _lbl
             custom_rows.append({
                 "param_name": pname,
                 "name": _lbl, "value2": format_unit2_value(result_val, unit2_factor_by_name.get(pname)),
                 "range2": normal_range2, "show_blank": True,
                 "history": _history_with_unit2(hist_all.get(pname), unit2_factor_by_name.get(pname) if unit2_by_name.get(pname) else None),
                 "extras": _ex, "note": _note, "note_key": _nkey,
-                "label": resolve_label(params_by_name_row.get(pname), rd.get("label")),
+                "label": _lbl if len(parameters) == 1 else resolve_label(params_by_name_row.get(pname), rd.get("label")),
                 "result": result_val,
                 "unit": units_by_name.get(pname, ""),
                 "normal_range": normal_range,
@@ -30469,6 +30544,107 @@ def _v411_inject(resp):
     except Exception:
         app.logger.exception("v411")
     return resp
+
+
+# ---------------- v453: رموز وحدات العد تُصحَّح عند العرض فقط (القيم والقاعدة لا تتغير) ----------------
+_v453_prev_css = _v382_css
+_V453_UNITS = [(r"[xX×]\s*10\^9\s*/\s*[uµμ]?[lL]", "×10⁹/L"), (r"[xX×]\s*10\^12\s*/\s*[uµμ]?[lL]", "×10¹²/L"), (r"g/dl", "g/dL")]
+
+
+def _v382_css(html):                                    # noqa: F811
+    html = _v453_prev_css(html)
+    if isinstance(html, str) and "patient-info-v2" in html:
+        for pat, new in _V453_UNITS:
+            html = re.sub(r"(>\s*)" + pat + r"(?=\s*<)", lambda m, n=new: m.group(1) + n, html)
+    return html
+
+
+# ---------------- v455: تحاليل تجي مرة وصفية ومرة رقمية (مثل HBs-Ag): العرض يتبع نوع النتيجة، والبيانات ما تتغير ----------------
+_V455_QUAL = re.compile(r"^\s*(positive|negative|\+ve|-ve|reactive|non[\s-]?reactive|detected|not\s+detected)\s*$", re.I)
+
+
+def v455_qual(rows):
+    out = []
+    nm = lambda r: re.sub(r"[\s.\-]", "", str(r.get("name") or "")).lower()
+    has_vldl = any(nm(r) == "vldl" and r.get("result") not in (None, "") for r in rows)
+    for r in rows:
+        if has_vldl and nm(r) == "vldlcholesterol":   # v456: يطبع VLDL فقط
+            continue
+        try:
+            values = [r.get("result")] + [h.get("value") for h in (r.get("history") or [])]
+            if r.get("value2") in (None, "") and all(_V455_QUAL.match(str(v or "")) for v in values):
+                r = dict(r)
+                r["unit"] = ""
+                # يبقى المرجع الوصفي (Negative) ويختفي الحد الرقمي فقط
+                r["range_tiers"] = [t for t in (r.get("range_tiers") or []) if not re.search(r"\d", str(t.get("value") or ""))]
+                r["range2"] = None
+        except Exception:
+            pass
+        out.append(r)
+    return out
+
+
+app.jinja_env.globals["v455_qual"] = v455_qual
+
+
+# ---------------- v456: مراجع افتراضية مرتبة (مرة واحدة فقط، ولا تلمس أي مرجع عدّله العميل) ----------------
+# (اسم البارامتر، القديم: low/high/text) -> (الجديد: low/high/text)
+_V456_RANGES = [
+    ("HDL Cholesterol", (45.0, None, "No risk: More than 65\nModerate risk: 45 - 55\nHigh risk: Less than 45"),
+     (40.0, None, "Low (high risk): Less than 40\nAcceptable: 40 - 59\nProtective: 60 or more")),
+    ("LDL Cholesterol", (None, 100.0, "< 100"),
+     (None, 100.0, "Optimal: Less than 100\nNear optimal: 100 - 129\nBorderline high: 130 - 159\nHigh: 160 - 189\nVery high: 190 or more")),
+    ("Glycated Hemoglobin (HbA1c)", (4.0, 5.6, "Non-diabetic: Up to 5.7\nPre-diabetic: 5.7 - 6.4\nDiabetic: 6.5 or more"),
+     (4.0, 5.6, "Non-diabetic: Less than 5.7\nPre-diabetic: 5.7 - 6.4\nDiabetic: 6.5 or more")),
+    ("Vitamin D (25-Hydroxy)", (30.0, 100.0, "< 20 ng/ml (Deficiency)\n20 - 29.9 ng/ml (Insufficiency)\n>= 30 ng/ml (Sufficiency)"),
+     (30.0, 100.0, "Deficiency: Less than 20\nInsufficiency: 20 - 29.9\nSufficiency: 30 or more")),
+    ("Activated Partial Thromboplastin Time", (25.0, 35.0, None), (27.0, 40.0, None)),
+]
+# تحاليل مكررة: (المكرر، الباقي). يُعطَّل المكرر فقط إذا ما مستعمل أبداً (ما يُمسح، ويُعاد تفعيله من إدارة التحاليل)
+_V456_DUPES = [("HBEECTROPHOR", "HBELECTRO"), ("HBELECTROPHO", "HBELECTRO"), ("G_RHANTIBODYTITER", "RHAB"),
+               ("G_COLDANTIBODYTITER", "COLDAB"), ("FERRITI", "FERRITIN")]
+_v456_done = []
+
+
+def _v456_apply(db):
+    if db.execute("SELECT 1 FROM settings WHERE key='v456_ref_defaults'").fetchone():
+        return
+    src = [r for r in db.execute("PRAGMA database_list").fetchall() if r[1] == "main"][0][2]
+    if src:   # نسخة احتياطية قبل أي تغيير
+        bk = sqlite3.connect(src + ".before_v456.bak")
+        try:
+            db.backup(bk)
+        finally:
+            bk.close()
+    for name, old, new in _V456_RANGES:
+        db.execute("UPDATE reference_ranges SET low=?, high=?, range_text=? WHERE low IS ? AND high IS ? "
+                   "AND REPLACE(range_text, char(13), '') IS ? AND test_parameter_id IN "
+                   "(SELECT id FROM test_parameters WHERE name=?)", new + old + (name,))
+    for dup, keep in _V456_DUPES:
+        if not db.execute("SELECT 1 FROM test_definitions WHERE code=? AND is_active=1", (keep,)).fetchone():
+            continue
+        db.execute("UPDATE test_definitions SET is_active=0 WHERE code=? "
+                   "AND id NOT IN (SELECT test_definition_id FROM order_tests WHERE test_definition_id IS NOT NULL) "
+                   "AND id NOT IN (SELECT test_definition_id FROM package_tests WHERE test_definition_id IS NOT NULL)", (dup,))
+    db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('v456_ref_defaults', '1')")
+    db.commit()
+
+
+def _v456_once():
+    if _v456_done:
+        return
+    db = None
+    try:
+        db = get_db()
+        _v456_apply(db)
+        _v456_done.append(1)
+    except Exception:
+        app.logger.exception("v456 reference defaults")
+        if db is not None:
+            db.rollback()
+
+
+app.before_request_funcs.setdefault(None, []).insert(0, _v456_once)   # قبل أي فحص ممكن يرجّع رد مبكر
 
 
 if __name__ == "__main__":

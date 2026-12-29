@@ -86,6 +86,7 @@
   .rs-bg-head { display: grid; gap: 10px; margin-bottom: 6px; font-weight: 700; }
   .rs-bg-head > div { border-bottom: 1.5px solid #111827; padding-bottom: 4px; text-align: center; }
   .rs-bg-head > div.rs-bg-first { text-align: left; }
+  .rs-scope.rs-norng .rs-bg-head > div:empty { border-bottom: none; }
   .rs-bg-block { border-bottom: 1px dashed var(--rs-line); padding: var(--rs-row-gap) 0; container-type: inline-size; }  /* v119: لحساب حجم اسم التحليل نسبةً لعرض الصفحة (cqw) */
   .rs-bg-block:last-child { border-bottom: none; }
   .rs-bg-row { display: grid; gap: 10px; align-items: baseline; }
@@ -189,6 +190,14 @@
   .rs-scope .rs-r2-table td.rs-r2-first { font-size: var(--rs-name-size); }
   .rs-scope .rs-r2-table th, .rs-scope .rs-a-table th { font-size: calc(var(--rs-name-size) + 1px); }
   .rs-scope .rs-r2-table tr:not(.rs-r2-prev) td, .rs-scope .rs-a-table tr.rs-a-main td { vertical-align: baseline; }
+  /* v452: ترتيب تقارير الكيمياء والهرمونات واللوحة المجمعة (شكل فقط) */
+  .rs-scope .rs-r2-table td, .rs-scope .rs-a-table td { border-bottom: 1px solid #D5DCE5; }
+  .rs-scope .rs-r2-table tr, .rs-scope .rs-a-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .rs-scope:not(.rs-norng):not(.rs-nounit) .rs-r2-table th.rs-r2-first, .rs-scope:not(.rs-norng):not(.rs-nounit) .rs-a-table th.rs-a-first { width: 27%; }
+  .rs-scope:not(.rs-norng) th.rs-h-rng { width: 36%; }
+  .rs-scope td.rs-c-rng > div:has(> b) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+  .rs-scope td.rs-c-rng > div > b { justify-self: end; text-align: right; margin: 0; }
+  .rs-scope td.rs-c-rng > div:has(> b) { text-align: left; }
   /* v429: عمود الوحدة / المدى الطبيعي يختفي إذا ماكو أي تحليل بالجدول يحتاجه */
   .rs-scope.rs-nounit table th.rs-h-unit, .rs-scope.rs-nounit table td.rs-unit,
   .rs-scope.rs-nounit table td.rs-r2-unit, .rs-scope.rs-nounit table td.rs-pv-unit { display: none !important; }
@@ -314,22 +323,30 @@
 
 
 {# =============================== الماكرو الرئيسي =============================== #}
+{# v452: أسماء تُصحَّح عند الطباعة فقط (البيانات المحفوظة ما تتغير) #}
+{% macro rs_name(n) %}{% set k = (n or '')|string|lower|replace(' ','')|replace('-','')|replace('.','') %}{% if k == 'vldl' %}VLDL{% elif k == 'svldl' %}S.VLDL{% elif k == 'dct' %}Direct Coombs test{% elif k in ('ict', 'idct') %}Indirect Coombs test{% else %}{{ n }}{% endif %}{% endmacro %}
+
 {% macro render_results(rows, view, group_title=None, name_header=None, title_style='') %}
 {% set L = view.labels %}
 {% set ex = view.ex %}
 {% set style = view.style %}
-{% set need = namespace(unit=false, rng=false, v2=false) %}
+{# v455: نتيجة وصفية (Positive/Negative) ما تطلع وياها وحدة ولا حد رقمي #}
+{% if v455_qual is defined %}{% set rows = v455_qual(rows) %}{% endif %}
+{% set need = namespace(unit=false, rng=false, v2=false, r2=false) %}
 {% for row in rows %}
+  {# v452: تحاليل بنك الدم اللي مرجعها بس Negative ما تفتح عمود المرجع وحدها #}
+  {% set nk = (row.name or '')|string|lower|replace(' ','') %}
+  {% set bank = 'coombs' in nk or 'antiglobulin' in nk or nk in ('dct', 'ict', 'idct') %}
   {% if (row.unit and row.unit|string|trim not in ('', '-', '—')) or row.unit2 %}{% set need.unit = true %}{% endif %}
-  {% if row.range2 %}{% set need.rng = true %}{% endif %}
-  {% for t in row.range_tiers or [] %}{% if t.value and t.value|string|trim not in ('', '-', '—') %}{% set need.rng = true %}{% endif %}{% endfor %}
+  {% if row.range2 %}{% set need.rng = true %}{% set need.r2 = true %}{% endif %}
+  {% for t in row.range_tiers or [] %}{% if t.value and t.value|string|trim not in ('', '-', '—') and not (bank and t.value|string|trim|lower in ('negative', '-ve', 'neg')) %}{% set need.rng = true %}{% endif %}{% endfor %}
   {% if row.value2 not in (none, '') %}{% set need.v2 = true %}{% endif %}
 {% endfor %}
 <div class="rs-scope{% if style == 'r1' %} rs-r1{% endif %}{% if not need.unit %} rs-nounit{% endif %}{% if not need.rng %} rs-norng{% endif %}">
 
 {# ---------------------------- Style A (a1 / a2) ---------------------------- #}
 {% if style in ('a1', 'a2') %}
-  {% if group_title %}<div class="rs-a-dept" style="{{ title_style }}">{{ group_title }}</div>{% endif %}
+  {% if group_title %}<div class="rs-a-dept" style="{{ title_style }}">{{ group_title[:1]|upper }}{{ group_title[1:] }}</div>{% endif %}
   {% set ncols = 4 + (ex.test|length) + (ex.result|length) + (ex.unit|length) + (ex.range|length) %}
   <table class="rs-a-table">
     <tr>
@@ -346,7 +363,7 @@
     {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
     {% if row.result not in (none, '') or row.show_blank %}
     <tr class="rs-a-main"{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
-      <td class="rs-a-first" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</td>
+      <td class="rs-a-first" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ rs_name(row.name) }}</td>
       {% for e in ex.test %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
       <td class="rs-a-res">{{ cur_val(row, auto_color) }}{% if row.value2 not in (none, '') %}<span class="rs-a-sec">{{ row.value2 }}</span>{% endif %}{% if row.control %}<span class="rs-a-sec">{{ L.control }}: {{ row.control }}</span>{% endif %}</td>
       {% for e in ex.result %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
@@ -362,7 +379,7 @@
       {% for e in ex.range %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
     </tr>
     {% elif row.history %}
-    <tr class="rs-a-main"><td class="rs-a-first" colspan="{{ ncols }}">{{ row.name }}</td></tr>
+    <tr class="rs-a-main"><td class="rs-a-first" colspan="{{ ncols }}">{{ rs_name(row.name) }}</td></tr>
     {% endif %}
     {% for h in row.history %}
     <tr class="rs-a-prev">
@@ -390,28 +407,29 @@
   {% if tpl.append('minmax(0,1fr)') %}{% endif %}
   {% for e in ex.si %}{% if tpl.append('minmax(0,.6fr)') %}{% endif %}{% endfor %}
   {% set gt = 'grid-template-columns:' ~ (tpl|join(' ')) ~ ';' %}
-  {% if group_title %}<div class="report-heading" style="text-align:center; margin:14px 0 6px 0;{{ title_style }}">{{ group_title }}</div>{% endif %}
+  {% set col3 = view.range_col3 or not (need.v2 or need.r2 or ex.si) %}
+  {% if group_title %}<div class="report-heading" style="text-align:center; margin:14px 0 6px 0;{{ title_style }}">{{ group_title[:1]|upper }}{{ group_title[1:] }}</div>{% endif %}
   <div class="rs-bg-head" style="{{ gt }}">
     <div class="rs-bg-first">{{ name_header or L.test }}</div>
     {% for e in ex.test %}<div>{{ e.title }}</div>{% endfor %}
-    <div>{{ L.conv }}</div>
+    <div>{{ L.conv if need.unit else (L.result or 'Result') }}</div>
     {% for e in ex.conv %}<div>{{ e.title }}</div>{% endfor %}
-    <div>{% if view.range_col3 %}{{ L.normal_range if need.rng }}{% elif need.v2 %}{{ L.si }}{% endif %}</div>
+    <div>{% if col3 %}{{ L.normal_range if need.rng }}{% elif need.v2 %}{{ L.si }}{% endif %}</div>
     {% for e in ex.si %}<div>{{ e.title }}</div>{% endfor %}
   </div>
   {% for row in rows %}
   {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
   <div class="rs-bg-block"{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
     <div class="rs-bg-row" style="{{ gt }}">
-      <div class="rs-bg-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}font-size:min(var(--rs-name-size), calc(52cqw / {{ (([row.name|string|length, 14]|max) * 0.56)|round(2) }}));">{{ row.name }}</div>
+      <div class="rs-bg-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}font-size:min(var(--rs-name-size), calc(52cqw / {{ (([row.name|string|length, 14]|max) * 0.56)|round(2) }}));">{{ rs_name(row.name) }}</div>
       {% for e in ex.test %}<div class="rs-bg-extra">{{ (row.extras or {}).get(e.id, '') }}</div>{% endfor %}
       <div class="rs-bg-val rs-cur">
         {% if row.result not in (none, '') %}<div>{{ cur_val(row, auto_color) }}</div>{% else %}<div></div>{% endif %}
         <div class="rs-unit">{{ row.unit or '' }}</div>
       </div>
       {% for e in ex.conv %}<div class="rs-bg-extra">{{ (row.extras or {}).get(e.id, '') }}</div>{% endfor %}
-      {% if view.range_col3 %}
-      <div class="rs-bg-rng">{% for t in row.range_tiers %}<div>{% if t.label %}<b>{{ t.label }}</b>: {% endif %}{{ t.value }}</div>{% endfor %}</div>
+      {% if col3 %}
+      <div class="rs-bg-rng">{% for t in (row.range_tiers or []) if need.rng %}<div>{% if t.label %}<b>{{ t.label }}</b>: {% endif %}{{ t.value }}</div>{% endfor %}</div>
       {% else %}
       <div class="rs-bg-val rs-cur">
         <div>{% if row.value2 not in (none, '') %}<span class="rs-num">{{ row.value2 }}</span>{% endif %}</div>
@@ -420,7 +438,7 @@
       {% endif %}
       {% for e in ex.si %}<div class="rs-bg-extra">{{ (row.extras or {}).get(e.id, '') }}</div>{% endfor %}
     </div>
-    {% if row.range_tiers and not view.range_col3 %}
+    {% if row.range_tiers and not col3 %}
       {% if row.range_tiers|length == 1 and not row.range_tiers[0].label %}
       <div class="rs-bg-row" style="{{ gt }}">
         <div class="rs-bg-lab">{{ L.normal_range }}</div>
@@ -463,7 +481,7 @@
 {# ---------------------------- Style R2 (أعمدة كلاسيكية) ---------------------------- #}
 {% elif style == 'r2' %}
   {% set flagmap = {'High': 'H', 'Low': 'L', 'Critical': 'C', 'Critical High': 'HH', 'Critical Low': 'LL'} %}
-  {% if group_title %}<div class="report-heading" style="text-align:center; margin:14px 0 6px 0;{{ title_style }}">{{ group_title }}</div>{% endif %}
+  {% if group_title %}<div class="report-heading" style="text-align:center; margin:14px 0 6px 0;{{ title_style }}">{{ group_title[:1]|upper }}{{ group_title[1:] }}</div>{% endif %}
   {% set ncols = (5 if show_result_flag else 4) + (ex.test|length) + (ex.result|length) + (ex.unit|length) + (ex.range|length) %}
   <table class="rs-r2-table">
     <tr>
@@ -481,7 +499,7 @@
     {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
     {% if row.result not in (none, '') or row.show_blank %}
     <tr{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
-      <td class="rs-r2-first" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</td>
+      <td class="rs-r2-first" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ rs_name(row.name) }}</td>
       {% for e in ex.test %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
       <td class="rs-r2-res"><span class="rs-num" style="{% if row.color %}color:{{ row.color }};{% elif auto_color %}color:{{ auto_color }};{% endif %}">{{ row.result }}</span>{% if row.value2 not in (none, '') %}<span class="rs-a-sec">{{ row.value2 }}</span>{% endif %}{% if row.control %}<span class="rs-a-sec">{{ L.control }}: {{ row.control }}</span>{% endif %}</td>
       {% for e in ex.result %}<td>{{ (row.extras or {}).get(e.id, '') }}</td>{% endfor %}
@@ -495,7 +513,7 @@
       {% if show_result_flag %}<td class="rs-r2-flag">{% if show_result_flag and row.flag and row.flag != 'Normal' %}{{ flagmap.get(row.flag, row.flag) }}{% endif %}</td>{% endif %}
     </tr>
     {% elif row.history %}
-    <tr><td class="rs-r2-first" colspan="{{ ncols }}">{{ row.name }}</td></tr>
+    <tr><td class="rs-r2-first" colspan="{{ ncols }}">{{ rs_name(row.name) }}</td></tr>
     {% endif %}
     {% for h in row.history %}
     <tr class="rs-r2-prev">
@@ -524,13 +542,13 @@
       <th>{{ L.result }}</th>
       {% if show_result_flag %}<th>{{ L.flag }}</th>{% endif %}
     </tr>
-    {% if group_title %}<tr class="rs-r3-band"><td colspan="{{ r3cols }}" style="{{ title_style }}">{{ group_title }}</td></tr>{% endif %}
+    {% if group_title %}<tr class="rs-r3-band"><td colspan="{{ r3cols }}" style="{{ title_style }}">{{ group_title[:1]|upper }}{{ group_title[1:] }}</td></tr>{% endif %}
     {% for row in rows %}
     {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
     {% if row.result not in (none, '') or row.show_blank %}
     <tr{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
       <td class="rs-r3-first">
-        <div class="rs-r3-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</div>
+        <div class="rs-r3-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ rs_name(row.name) }}</div>
         {% for t in row.range_tiers or [] %}<div class="rs-r3-sub">{{ (t.label ~ ' ') if t.label else '' }}{{ t.value }}{% if row.unit %} {{ row.unit }}{% endif %}</div>{% endfor %}
         {% if row.range2 %}<div class="rs-r3-sub">{{ row.range2 }}{% if row.unit2 %} {{ row.unit2 }}{% endif %}</div>{% endif %}
         {% for e in ex.name %}{% set tv = (row.extras or {}).get(e.id, '') %}{% if tv %}<div class="rs-r3-sub"><b>{{ e.title }}:</b> {{ tv }}</div>{% endif %}{% endfor %}
@@ -554,12 +572,12 @@
 
 {# ---------------------------- Style B compact ---------------------------- #}
 {% else %}
-  {% if group_title %}<div class="report-heading" style="text-align:center; margin:14px 0 6px 0;{{ title_style }}">{{ group_title }}</div>{% endif %}
+  {% if group_title %}<div class="report-heading" style="text-align:center; margin:14px 0 6px 0;{{ title_style }}">{{ group_title[:1]|upper }}{{ group_title[1:] }}</div>{% endif %}
   {% for row in rows %}
   {% set auto_color = AUTO_FLAG_COLORS.get(row.flag) if (auto_flag_color_enabled and not row.color and row.flag) else none %}
   <div class="rs-bc-block"{% if row.page_break_before %} style="page-break-before: always; break-before: page;"{% endif %}>
     <div class="rs-bc-top">
-      <div class="rs-bc-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ row.name }}</div>
+      <div class="rs-bc-name" data-pn="{{ (row.param_name or '')|e }}" style="{% if row.color %}color:{{ row.color }};{% endif %}">{{ rs_name(row.name) }}</div>
       {% if ex.name %}<div class="rs-bc-extra">{% for e in ex.name %}{% set tv = (row.extras or {}).get(e.id, '') %}{% if tv %}<span style="margin-inline-start:10px;"><b>{{ e.title }}:</b> {{ tv }}</span>{% endif %}{% endfor %}</div>{% endif %}
       {% if row.result not in (none, '') %}
       <div class="rs-bc-vals">

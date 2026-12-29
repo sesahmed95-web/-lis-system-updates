@@ -113,12 +113,12 @@ function rsHide(key, row) {
 <style>.cbc-main td:not(:first-child), .cbc-main th { text-align:center !important; }</style>
 <table class="data-table cbc-main" style="text-align:center; direction:ltr;{% if row_spacing_px %} --row-pad-override:{{ row_spacing_px }}px;{% endif %}">
   <tr>
-    <th rowspan="2">{{ hd('test', 'Test') }}</th><th rowspan="2">{{ hd('result', 'result') }}</th><th rowspan="2">{{ hd('units', 'units') }}</th>
+    <th rowspan="2">{{ hd('test', 'Test') }}</th><th rowspan="2">{{ hd('result', 'Result') }}</th><th rowspan="2">{{ hd('units', 'Units') }}</th>
     <th colspan="2">{{ hd('range', 'Normal Range (Age and Sex related)') }}</th>
     {% for d in pcols %}<th rowspan="2">{{ hd('previous', 'Previous') }} <span style="font-weight:400;">{{ d }}</span></th>{% endfor %}
   </tr>
   <tr>
-    <th>{{ hd('low', 'low') }}</th><th>{{ hd('high', 'high') }}</th>
+    <th>{{ hd('low', 'Low') }}</th><th>{{ hd('high', 'High') }}</th>
   </tr>
   {% for group in cbc_groups %}
     {% if not loop.first %}
