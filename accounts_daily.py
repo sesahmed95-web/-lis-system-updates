@@ -347,7 +347,7 @@ function go(k,n){location.href='/accounts?p='+qm.value+(k?'&kind='+k+'&name='+en
 function mv(d){if(!qm.value)return;var a=qm.value.split('-'),x=new Date(Date.UTC(+a[0],+a[1]-1+d,1));qm.value=x.toISOString().slice(0,7);go(K,N)}
 function nz(t){return t.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ /g,'').toLowerCase()}
 function flt(){var q=nz(qq.value);document.querySelectorAll('.qs a').forEach(a=>a.hidden=!nz(a.dataset.n).includes(q))}</script>
-<div class="cap">مجاميع المختبر كله — {{'يوم' if p|length==10 else 'شهر' if p|length==7 else 'الفترة'}} {{shown.replace('_',' إلى ')}}</div><div class="tiles">{% for n,val in tiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% if mtiles %}<div class="cap">مجاميع المختبر كله — شهر {{p[:7]}} (تراكمي)</div><div class="tiles">{% for n,val in mtiles %}<div>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% endif %}
+<div class="cap">مجاميع المختبر كله — {{'يوم' if p|length==10 else 'شهر' if p|length==7 else 'الفترة'}} {{shown.replace('_',' إلى ')}}</div><div class="tiles">{% for n,val in tiles %}<div{% if val is number and val<0 %} class="neg"{% endif %}>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% if mtiles %}<div class="cap">مجاميع المختبر كله — شهر {{p[:7]}} (تراكمي)</div><div class="tiles">{% for n,val in mtiles %}<div{% if val is number and val<0 %} class="neg"{% endif %}>{{n}}<b>{{money(val)}}</b></div>{% endfor %}</div>{% endif %}
 {% if alerts %}<details class="al"><summary>⚠ {{alerts|length}} ملاحظة تحتاج مراجعة قبل الطباعة</summary>{% for i,x in alerts %}<div{% if ui and i %} onclick="vd({{i}})" style="cursor:pointer;color:#205072;text-decoration:underline" title="اضغط للتعديل"{% endif %}>{{x}}</div>{% endfor %}</details>{% endif %}
 <nav>{% for k,n in [('view','الحسابات'),('name','كشف باسم'),('exp','الصرفيات'),('leave','أجور الإجازة'),('pay','التسديد'),('off','أيام العطل'),('set','الإعدادات')] %}<a data-t="{{k}}" onclick="tab('{{k}}')">{{n}}</a>{% endfor %}</nav>
 <section id="view"><div class="q">{% for n,r in quick %}<a href="/accounts?p={{r}}">{{n}}</a>{% endfor %}</div><form><label>يوم<input type="date" name="p" value="{{p if p|length==10 else today}}"></label><button>عرض</button></form>
@@ -505,7 +505,23 @@ for(const el of [...SH.children]){
 var f=[...document.querySelectorAll('#view>form')];if(f.length){var s=document.createElement('select');f.forEach((x,i)=>{var l=[...x.querySelectorAll('label')].map(e=>e.firstChild.textContent.trim());s.add(new Option(l[0]==='من'?'من – إلى':l[0]==='من شهر'?'عدة أشهر':l[0],i))});
 function show(){f.forEach((x,i)=>x.style.display=i==s.value?'':'none')}s.onchange=show;f[0].before(s);s.value=Math.min(1,f.length-1);show()}
 var more=['leave','off','set'].map(t=>document.querySelector('nav a[data-t="'+t+'"]')).filter(Boolean);if(more.length){var m=document.createElement('a');m.textContent='المزيد ▾';var o=false;function h(){more.forEach(a=>a.style.display=o||a.classList.contains('on')?'':'none')}m.onclick=()=>{o=!o;h()};more[0].parentNode.append(m,...more);h()}
-var b=[...document.querySelectorAll('header button')].find(x=>x.textContent.trim()==='تنزيل PDF');if(b)b.className='main'})()</script>{% endif %}"""
+var b=[...document.querySelectorAll('header button')].find(x=>x.textContent.trim()==='تنزيل PDF');if(b)b.className='main'})()</script>{% endif %}{% if ui %}<style id="acc477">@media screen{
+.ui header{gap:8px;flex-wrap:wrap;border-radius:12px}.ui header>div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ui header button,.ui header select{min-height:36px;border-radius:8px;cursor:pointer}
+.ui header button[onclick="pdf('')"]{font-weight:700;box-shadow:0 0 0 2px #fff}
+.ui .tiles{display:flex;flex-wrap:wrap;gap:8px}.ui .tiles div{flex:1 1 150px;border-radius:10px;gap:8px}.ui .tiles b{font-size:21px;font-variant-numeric:tabular-nums;direction:ltr}
+.ui .tiles div.neg,.ui td.neg{background:#fee2e2!important;color:#b91c1c!important}.ui .tiles div.neg b{color:#b91c1c!important}
+.ui .cap{font-weight:700;color:#205072;margin-top:8px}
+.ui nav{position:sticky;top:0;z-index:5;border-radius:10px;gap:4px;flex-wrap:wrap}.ui nav a{padding:8px 16px;border-radius:8px;cursor:pointer}.ui nav a:hover{background:#dbeafe}
+.ui section form{align-items:center;gap:8px}
+.ui input:focus,.ui select:focus{outline:3px solid #38bdf8}
+.ui .cap{margin:4px 0 2px;font-size:13px}.ui .tiles{margin:2px 0!important}.ui .tiles div{padding:3px 10px!important;border-top-width:2px}.ui .tiles b{font-size:18px!important}
+.ui header{padding:3px 12px!important}.ui .qs{margin:4px 0!important}.ui .qs a{font-size:12px}.ui nav{margin:4px 0}.ui section form{margin:2px 0}
+.ui .act{gap:6px;row-gap:6px}}</style>
+<script>addEventListener('DOMContentLoaded',function(){document.querySelectorAll('.ui tr').forEach(function(r){if(r.textContent.indexOf('الصافي')<0||r.cells.length>2)return;[].forEach.call(r.cells,function(c){if(/^\\s*(-\\s?[\\d,]+|[\\d,]+\\s?-)\\s*$/.test(c.textContent))[].forEach.call(r.cells,function(x){x.classList.add('neg')})})})})</script>
+<style>.ui details.more{display:inline-block;position:relative}.ui details.more>summary{cursor:pointer;border:1px solid #205072;border-radius:8px;padding:7px 16px;color:#205072;font-weight:700}.ui details.more>div{position:absolute;bottom:calc(100% + 6px);inset-inline-end:0;background:#fff;border:1px solid #205072;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;min-width:220px;z-index:30;box-shadow:0 6px 20px #0003}</style>
+<script>addEventListener('load',function(){var c=document.querySelectorAll('.ui .cap'),n=c[1]&&c[1].nextElementSibling;if(n){var x=document.createElement('details'),y=document.createElement('summary');y.textContent='📅 '+c[1].textContent;y.style.cssText='cursor:pointer;font-weight:700;color:#205072';c[1].before(x);x.append(y,n);c[1].style.display='none'}var a=document.querySelector('.ui .act');if(!a)return;var m=[].filter.call(a.querySelectorAll('button'),function(b){var t=b.textContent.trim();return t==='Excel'||t==='طباعة PDF'||t.indexOf('بالواتساب')>-1||t.indexOf('تقرير الأطباء')===0||t.indexOf('لكل طبيب')>-1});if(!m.length)return;var d=document.createElement('details');d.className='more';d.innerHTML='<summary>المزيد ▴</summary><div></div>';a.appendChild(d);m.forEach(function(b){d.lastChild.appendChild(b)})})</script>
+{% endif %}"""
 
 def lis(name):
     """دالة من app.py (فتح الـPDF ببرنامج الجهاز)، أو None."""

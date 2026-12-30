@@ -1707,6 +1707,102 @@ def _inject_sky_table_headers(resp):
 
 
 
+# --- v476: تحسين شكلي إضافي فقط (ما يحذف ولا يغيّر أي حقل أو بيانات). للإيقاف: ملف lis_ui_off.txt بجانب app.py ---
+_LIS_UI476 = r"""<style id="lis-ui476">
+@media screen{
+body{padding-bottom:90px}
+input:focus,select:focus,textarea:focus{outline:3px solid #38BDF8!important;outline-offset:1px}
+button:focus-visible,a:focus-visible{outline:3px solid #38BDF8;outline-offset:2px}
+button:not(:disabled):hover{filter:brightness(1.08)}
+table tbody tr:hover>td{box-shadow:inset 0 0 0 100px rgba(56,189,248,.08)}
+.lis-neg{color:#B91C1C!important}
+.lis-neg-box{background:#FEE2E2!important;border-color:#FCA5A5!important}
+.lis-hero{height:300px!important;min-height:0!important;overflow:hidden!important}
+}
+</style>
+<script id="lis-ui476-js">(function(){
+var R=/^\s*(-\s?\d[\d,]*(\.\d+)?|\d[\d,]*(\.\d+)?\s?-)\s*$/;
+function run(){try{
+ document.querySelectorAll('h1,h2,h3,div,span,p').forEach(function(e){if(!e.closest('table')&&/^\s*Welcome,/.test(e.textContent)){var a=e;while(a&&a!==document.body){if(a.offsetHeight>420&&a.offsetHeight<800){a.classList.add('lis-hero');break;}a=a.parentElement;}}});
+ document.querySelectorAll('div,span,b,strong,td').forEach(function(e){
+  if(e.children.length||e.isContentEditable)return;
+  var n=R.test(e.textContent),p=e.parentElement,net=p&&p.textContent.length<60&&p.textContent.indexOf('الصافي')>-1;
+  e.classList.toggle('lis-neg',n&&!!net);
+  if(net){e.classList.toggle('lis-neg-box',n);p.classList.toggle('lis-neg-box',n);}
+ });
+}catch(x){}}
+var t;function later(){clearTimeout(t);t=setTimeout(run,250);}
+document.addEventListener('DOMContentLoaded',function(){run();new MutationObserver(later).observe(document.body,{childList:true,subtree:true,characterData:true});});
+})();</script>
+"""
+
+_LIS_UI478 = r"""<style id="lis-ui478">
+@media screen{
+.lis-ui button,.lis-ui .btn,.lis-ui input[type=submit]{border-radius:10px;cursor:pointer}
+.lis-ui table{font-variant-numeric:tabular-nums}
+.lis-ui table tbody tr:nth-child(even)>td{background-image:linear-gradient(rgba(32,80,114,.035),rgba(32,80,114,.035))}
+.lis-ui table td,.lis-ui table th{vertical-align:middle}
+.lis-ui h1,.lis-ui h2,.lis-ui h3{color:#1B4464;line-height:1.4}
+html[data-theme=dark] .lis-ui h1,html[data-theme=dark] .lis-ui h2,html[data-theme=dark] .lis-ui h3,.dark .lis-ui h1,.dark .lis-ui h2,.dark .lis-ui h3{color:inherit}
+.lis-ui input::placeholder,.lis-ui textarea::placeholder{color:#64748B}
+.lis-ui ::-webkit-scrollbar{width:11px;height:11px}.lis-ui ::-webkit-scrollbar-thumb{background:#94A3B8;border-radius:8px}
+/* زيارة جديدة */
+.lis-ui .nv-layout h3{font-size:16px}
+.lis-ui .nv-layout .form-field label{color:#334155}
+.lis-ui .nv-row input:not([type=checkbox]),.lis-ui .nv-row select{min-height:40px;font-size:15px}
+.lis-ui #patient_name{flex:1 1 auto;min-width:0;width:100%;font-weight:600}
+.lis-ui .nv-row-3:has(#totalAmountInput){align-items:end;background:#EFF6FF;border-radius:10px;padding:8px}
+.lis-ui #totalAmountInput,.lis-ui #paidAmountInput,.lis-ui #remainingAmountInput{font-size:18px;font-weight:700}
+.lis-ui .nv-bottombar .btn{padding:7px 10px;font-size:13px;white-space:nowrap}
+.lis-ui .nv-bottombar-left{gap:6px;row-gap:6px}
+.lis-ui #createVisitBtn{font-size:15px;padding:9px 20px}
+.lis-ui:has(#newVisitForm){padding-bottom:130px}
+@media screen and (min-width:1500px){.lis-ui .nv-bottombar,.lis-ui .nv-bottombar-left{flex-wrap:nowrap;gap:4px}.lis-ui .nv-bottombar{padding-inline:8px}.lis-ui .nv-bottombar *{white-space:nowrap}.lis-ui .nv-bottombar .btn,.lis-ui .nv-bottombar label{padding:6px 7px;font-size:12px;margin:0}.lis-ui .nv-bottombar-left>span{font-size:11px}}
+}
+</style>
+<style>@media screen{
+.lis-res .card{margin-bottom:8px;padding-block:10px}
+.lis-res table td{padding-block:3px!important}
+.lis-res table td input:not([type=checkbox]):not([type=radio]),.lis-res table td select{min-height:34px;font-size:16px;font-weight:700;margin-block:0}
+.lis-res table tbody tr:focus-within>td{background:#FEF9C3!important}
+.lis-res .btn{padding-block:6px}.lis-res details.lis-grp>summary{cursor:pointer;font-weight:700;padding:6px 14px;border:1px solid #205072;border-radius:8px;list-style-position:inside}.lis-res details.lis-grp[open]>div{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;align-items:center}
+}</style>
+<script>document.body.classList.add('lis-ui');if(/\/results\/?$/.test(location.pathname))document.body.classList.add('lis-res')</script>
+<script>addEventListener('load',function(){setTimeout(function(){if(!document.body.classList.contains('lis-res'))return;
+function all(){return [].slice.call(document.querySelectorAll('button,a'))}
+function by(t){return all().find(function(b){return !b.dataset.proxy&&b.textContent.indexOf(t)>-1})}
+var save=by('حفظ الكل');if(!save)return;var bar=save.parentElement;
+function group(title){var d=document.createElement('details');d.className='lis-grp';d.innerHTML='<summary>'+title+'</summary><div></div>';return d}
+function proxy(label,target){if(!target)return;var b=document.createElement('button');b.type='button';b.className='btn';b.dataset.proxy=1;b.textContent=label;b.onclick=function(e){e.preventDefault();target.click()};bar.insertBefore(b,save)}
+proxy('📷 صورة الجهاز',by('رفع صورة الجهاز')||all().find(function(b){return b.textContent.trim()==='📷'}));
+proxy('🧾 صورة ورقة النتيجة',[].find.call(document.querySelectorAll('label'),function(l){return l.textContent.indexOf('رفع قصاصة')>-1}));
+var row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin:4px 0;align-items:flex-start';
+var first=by('تقرير فارغ')||by('وصل الاستلام');
+if(first){var host=first.closest('.card')||first.parentElement;host.appendChild(row);
+ [['طباعة أخرى',['طباعة تقرير فارغ','تقرير فارغ CBC','طباعة النتائج المكتملة','طباعة اللوحة','أسماء التحاليل']],['الوصولات',['وصل الاستلام','الوصل PDF']]].forEach(function(g){
+  var d=group(g[0]);g[1].forEach(function(t){var e=all().find(function(b){return host.contains(b)&&b.textContent.indexOf(t)>-1});if(e)d.lastChild.appendChild(e)});if(d.lastChild.children.length)row.appendChild(d)});}
+var tools=group('أدوات إضافية'),found=[];
+['مسح تحاليل','عرض بالأقسام','Flag'].forEach(function(t){var e=by(t);while(e&&e.parentElement&&!e.parentElement.contains(save))e=e.parentElement;if(e&&!e.contains(save)&&found.indexOf(e)<0)found.push(e)});
+found.forEach(function(e){tools.lastChild.appendChild(e)});if(found.length)(row.parentElement?row:bar.parentElement).appendChild(tools)},900)})</script>
+"""
+
+@app.after_request
+def _inject_ui476(resp):
+    try:
+        if resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+            return resp
+        if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lis_ui_off.txt")):
+            return resp
+        data = resp.get_data()
+        screen = b"lis-sidebar-hidden" in data or request.path.startswith(("/stats", "/statistics", "/billing", "/settings", "/management/calc-settings"))
+        if not screen or b"@page" in data or "print" in request.path or "pdf" in request.path or b'id="lis-ui476"' in data:
+            return resp
+        resp.set_data(_lis_inj_last(data, _LIS_UI476 + _LIS_UI478))
+    except Exception:
+        pass
+    return resp
+
+
 # --- v64: زر الإغلاق بصفحات الطباعة ما يبقى ميّت لو المتصفح رفض window.close() ---
 _LIS_CLOSE_SHIM = (b'<script id="lis-close-shim">(function(){var c=window.close.bind(window),busy=0;'
                    b'window.addEventListener("beforeprint",function(){busy=1;window.__lisPrintBusy=1;});'
@@ -3414,14 +3510,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v473", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v482", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v473", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v482", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -8406,19 +8502,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color])
 input:focus,select:focus,textarea:focus{outline:3px solid rgba(56,189,248,.55)!important;outline-offset:0}
 table th{font-weight:700}table tbody tr:hover>td{background:rgba(56,189,248,.09)}
 h1,h2,h3{line-height:1.35}
-body.lis473-tucked .lis473-fab{display:none!important}
-#lis473More{position:fixed;left:10px;bottom:62px;z-index:9000;border:0;border-radius:20px;padding:6px 12px;background:#205072;color:#fff;cursor:pointer;font:600 12px Tahoma;opacity:.85}
-}@media print{#lis473More{display:none!important}}</style><script>(function(){
-/* الأزرار العائمة الثانوية تنجمع بزر واحد حتى ما تغطي الحقول */
-var RE=/^\\s*(AI|.{0,3}منحنيات CBC|.{0,3}قاموس الاختصارات)\\s*$/;
-function mark(){var n=0;[].forEach.call(document.querySelectorAll('button,a,div'),function(e){
- if(e.id==='lis473More'||e.textContent.length>30||!RE.test(e.textContent))return;
- if(getComputedStyle(e).position==='fixed'||e.classList.contains('lis473-fab')){e.classList.add('lis473-fab');n++}});return n}
-function start(){if(document.getElementById('lis473More')||!mark())return;
- var b=document.createElement('button');b.type='button';b.id='lis473More';b.textContent='＋ أدوات';
- b.onclick=function(){var t=document.body.classList.toggle('lis473-tucked');b.textContent=t?'＋ أدوات':'× إخفاء'};
- document.body.appendChild(b);document.body.classList.add('lis473-tucked')}
-window.addEventListener('load',function(){setTimeout(start,700);setTimeout(function(){start();mark()},2500)})})();</script>"""
+}</style>"""
 
 
 @app.after_request
@@ -8428,6 +8512,45 @@ def _v473_ui(resp):
         head, sep, tail = html.rpartition("</body>")
         if sep and 'class="topbar"' in html:
             resp.set_data(head + _V473_UI + sep + tail)
+    return resp
+
+
+# v474: زر ☰ واحد بكل الصفحات (السحابة وAI والمنحنيات والقاموس)، وعرض حجم الخط الحقيقي عند التحديد
+_V474_DOCK = """<style>.lis-dock-off{display:none!important}@media print{#lisDock,#lisPt{display:none!important}}</style><script>(function(){
+window.addEventListener('load',function(){
+ if(document.getElementById('lisDock'))return;
+ var open=false,b=document.createElement('button');b.id='lisDock';b.type='button';b.textContent='☰';b.title='أدوات';
+ b.style.cssText='position:fixed;left:6px;bottom:6px;z-index:10001;width:36px;height:36px;border-radius:50%;border:0;background:#26529C;color:#fff;font-size:18px;cursor:pointer';
+ function scan(){[].forEach.call(document.body.children,function(e){if(e===b||e.classList.contains('lis-dock-off'))return;var c=getComputedStyle(e),r=e.getBoundingClientRect();
+   if(c.position==='fixed'&&r.width>0&&r.width<260&&r.height<90&&r.left<60&&r.top>innerHeight*.55)e.setAttribute('data-dock','1')});
+  var n=document.querySelectorAll('[data-dock]');[].forEach.call(n,function(e){e.classList.toggle('lis-dock-off',!open)});b.style.display=n.length?'':'none'}
+ b.onclick=function(){open=!open;scan();var y=48;if(open)[].forEach.call(document.querySelectorAll('[data-dock]'),function(e){e.style.top='auto';e.style.bottom=y+'px';y+=e.offsetHeight+8})};
+ document.body.appendChild(b);scan();new MutationObserver(scan).observe(document.body,{childList:true})})})();</script>"""
+
+_V474_SIZE = """<script>(function(){var box;
+function scale(e){var k=1;for(;e&&e.nodeType===1;e=e.parentElement){var c=getComputedStyle(e);k*=parseFloat(c.zoom)||1;var m=/^matrix\\(([^,]+)/.exec(c.transform);if(m)k*=Math.abs(parseFloat(m[1]))||1}return k}
+document.addEventListener('selectionchange',function(){var s=getSelection(),n=s.rangeCount&&!s.isCollapsed&&s.getRangeAt(0).startContainer;
+ var e=n&&(n.nodeType===3?n.parentElement:n.childNodes[s.getRangeAt(0).startOffset]||n);
+ if(e&&e.nodeType===3)e=e.parentElement;
+ if(!e||!s.toString().trim()){if(box)box.style.display='none';return}
+ var px=parseFloat(getComputedStyle(e).fontSize)*scale(e),pt=Math.round(px*7.5)/10;
+ if(!box){box=document.createElement('div');box.id='lisPt';box.dir='rtl';box.style.cssText='position:fixed;top:8px;left:8px;z-index:99999;background:#0f172a;color:#fff;padding:8px 14px;border-radius:10px;font:600 14px Tahoma';document.body.appendChild(box)}
+ box.textContent='الحجم على الورق: '+pt+' pt — بخانة الحجم يقابله: '+(LISPT?pt:Math.round(px));box.style.display='block'})})();</script>"""
+
+
+@app.after_request
+def _v474_tools(resp):
+    if resp.status_code != 200 or resp.mimetype != "text/html" or resp.direct_passthrough:
+        return resp
+    head, sep, tail = resp.get_data(as_text=True).rpartition("</body>")
+    if not sep:
+        return resp
+    if re.search(r"report|print|preview|panel|pdf", request.path):
+        unit = "true" if get_setting(get_db(), "font_unit_pt", "0") == "1" else "false"
+        add = _V474_SIZE.replace("LISPT", unit)
+    else:
+        add = _V474_DOCK
+    resp.set_data(head + add + sep + tail)
     return resp
 
 

@@ -81,6 +81,11 @@
   @media screen { .bm2 .bm2-row.x-empty .bm2-h { opacity:.55; } }
 </style>
 {% if rs.id == 'plain' %}<style>.bm2 .bm2-box, .bm2 .bm2-row { border:0 !important; } .bm2 .bm2-row { padding-inline:0; }</style>{% endif %}
+{% if rs.id in ('s4','s5','s6') %}<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+{% if rs.id == 's4' %}.bm2 .bm2-box,.bmb-wrap > div[style*="border"]{border:0 !important;padding:0 !important}.bm2 .bm2-row,.bmb-cn,.bmb-cc{border:0 !important;border-left:4px solid #1f5f8b !important;background:#f4f8fb;padding:5px 10px !important;margin:6px 0}.bm2 .bm2-h{color:#1f5f8b}
+{% elif rs.id == 's5' %}.bm2 .bm2-box,.bmb-wrap > div[style*="border"]{border:0 !important;border-top:2px solid #111 !important;border-bottom:2px solid #111 !important;padding-inline:0 !important}.bm2 .bm2-row{border:0 !important;border-bottom:1px solid #9ca3af !important;padding:6px 0 !important}
+{% else %}.bm2 .bm2-row{padding-top:1px !important;padding-bottom:1px !important;margin:0 !important;line-height:1.3 !important}.bm2 .bm2-title{margin:2px 0 !important}.bmb-wrap > div[style*="border"]{padding:4px 10px !important;margin:3px 0 !important;line-height:1.3 !important}
+{% endif %}</style>{% endif %}
 <div class="bm2">
   <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
   <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط — الحقول الفارغة لا تُطبع</div>
