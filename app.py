@@ -3510,14 +3510,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v482", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v483", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v482", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v483", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -9356,8 +9356,33 @@ def _v458_pref(db, visit_id, td_id):
         return {}
 
 
+def _v483_field_label(db, visit_id, td_id, patient):
+    """v483: اسم الحقل المعدَّل (زر ✎) لتحليل بخانة واحدة — patient=True لهذا المريض، False لكل المرضى. فاضي = ما معدَّل."""
+    try:
+        ps = db.execute("SELECT name FROM test_parameters WHERE test_definition_id=?", (td_id,)).fetchall()
+        if len(ps) != 1:
+            return ""
+        orig = str(ps[0]["name"] or "")
+        if patient:
+            r = db.execute("SELECT r.html AS h FROM lis_rich r JOIN order_tests ot ON ot.id=r.order_test_id "
+                           "JOIN orders o ON o.id=ot.order_id WHERE o.visit_id=? AND ot.test_definition_id=? AND r.key=?",
+                           (visit_id, td_id, "lbl-" + orig.replace(" ", "_"))).fetchone()
+            return _v281_clean_label(r["h"]) if r else ""
+        td = db.execute("SELECT code FROM test_definitions WHERE id=?", (td_id,)).fetchone()
+        return _v281_global_map(db, td["code"]).get(orig, "") if td else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _v458_report_name(db, visit_id, td_id, name):
     pref = _v458_pref(db, visit_id, td_id)
+    # v483: الأولوية: اختيار هذا المريض، ثم اسمه المعدَّل، ثم اختيار كل المرضى، ثم الاسم المعدَّل لكل المرضى
+    if not (pref and pref.get("visit_id")):
+        label = _v483_field_label(db, visit_id, td_id, True)
+        if not label and not pref:
+            label = _v483_field_label(db, visit_id, td_id, False)
+        if label:
+            return label
     full = (pref.get("full_name") or "").strip() or name
     short = (pref.get("short_name") or "").strip() or _td_short_name(db, td_id)
     mode = pref.get("mode") or ""
@@ -18614,6 +18639,14 @@ def api_param_label():
     if not code:
         return jsonify({"ok": False, "error": "التحليل غير موجود"}), 404
     key = "lbl-" + orig.replace(" ", "_")
+    # v483: تحليل بخانة واحدة — آخر تعديل يغلب أي اختيار اسم سابق للتقرير
+    row = db.execute("SELECT ot.test_definition_id AS td, o.visit_id AS vid FROM order_tests ot "
+                     "JOIN orders o ON o.id=ot.order_id WHERE ot.id=?", (ot_id,)).fetchone()
+    if row and db.execute("SELECT COUNT(*) FROM test_parameters WHERE test_definition_id=?", (row["td"],)).fetchone()[0] == 1:
+        _v458_pref(db, row["vid"], row["td"])   # ينشئ الجدول
+        for vid in ([row["vid"], 0] if scope == "all" else [row["vid"]]):
+            db.execute("DELETE FROM report_name_pref WHERE visit_id=? AND test_definition_id=?", (vid, row["td"]))
+        db.commit()
     if scope == "patient":
         from html import escape as _esc
         ok, res = lab_rich.save(db, ot_id, key, (_esc(label) + ":") if label else "")
