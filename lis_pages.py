@@ -456,7 +456,7 @@ _V242_ENGINE_JS = r'''/* v242: محرك تعديل التقرير داخل ال�
       txt: ', .rich-note, [class*="rich"], .conclusion'
     };
     ['name', 'val', 'unit', 'sec', 'txt', 'ttl', 'hdr'].forEach(function (k) {
-      var px = F[k] || DF[k]; if (!px) return;
+      var px = F[k] ? Math.round(F[k] * (D.k || 1)) : DF[k]; if (!px) return;   /* v471: الرقم المكتوب = pt إذا الخيار شغال */
       var sel = NARROW[k] + (F[k] ? (BROAD[k] || '') : '');
       if (k === 'name' || k === 'val' || k === 'unit') sel = '[data-v242k="' + k + '"], ' + sel;
       Array.prototype.forEach.call(ROOT.querySelectorAll(sel), function (el) {

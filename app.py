@@ -1896,6 +1896,14 @@ def inject_globals():
     # قوالب reports/* (وbase_report.html) دون تمريرها يدويًا من كل route.
     test_name_font_size = get_setting(db, "test_name_font_size", "16")
     result_value_font_size = _rv_font_size(db)   # v276: افتراضياً النتيجة ≤ حجم اسم الباراميتر، وقابلة للتعديل من الإعدادات
+    # v468: خيار «الأحجام بنقطة الوورد pt» (مطفي افتراضياً). القوالب تحسب بالبكسل: px = pt × 4/3
+    if get_setting(db, "font_unit_pt", "0") == "1":
+        def _pt_px(v):
+            try:
+                return str(int(float(v) * 4 / 3 + 0.5))
+            except (TypeError, ValueError):
+                return v
+        test_name_font_size, result_value_font_size = _pt_px(test_name_font_size), _pt_px(result_value_font_size)
     # v26: مقياس خط كل نتائج التقرير (نسبة %) + ملاءمة تلقائية لصفحة A4 واحدة
     results_font_scale = get_setting(db, "results_font_scale", "100")
     results_autofit_a4 = get_setting(db, "results_autofit_a4", "0")
@@ -3406,14 +3414,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v456", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v473", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v456", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v473", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -8369,6 +8377,58 @@ def _v451_wrap():
             if ep in app.view_functions:
                 app.view_functions[ep] = _v451_background(ep, app.view_functions[ep])
         app.config["V451_WRAP"] = True
+
+
+# v472: الأرقام العربية (١٢٣ / ۱۲۳) تنكتب إنكليزية بكل حقل — حقول الأرقام كانت ترفضها
+_V472_DIGITS = """<script>(function(){var A='٠١٢٣٤٥٦٧٨٩',F='۰۱۲۳۴۵۶۷۸۹';
+function ok(t){if(!t||t.readOnly||t.disabled||t.tagName!=='INPUT'&&t.tagName!=='TEXTAREA')return false;
+ var n=t.name||'';return t.type==='number'||t.inputMode==='decimal'||t.inputMode==='numeric'||/^ot\\d+_param_\\d+$/.test(n)||/age|phone|paid|amount|price|discount|sample/i.test(n+' '+t.id)}
+document.addEventListener('keydown',function(e){var t=e.target;if(e.ctrlKey||e.metaKey||e.altKey||e.key.length!==1||!ok(t))return;
+ var i=A.indexOf(e.key);if(i<0)i=F.indexOf(e.key);var c=i>=0?String(i):e.key==='٫'?'.':null;if(c===null)return;
+ e.preventDefault();document.execCommand('insertText',false,c)},true)})();</script>"""
+
+
+@app.after_request
+def _v472_digits(resp):
+    if resp.status_code == 200 and resp.mimetype == "text/html" and not resp.direct_passthrough:
+        head, sep, tail = resp.get_data(as_text=True).rpartition("</body>")
+        if sep:
+            resp.set_data(head + _V472_DIGITS + sep + tail)
+    return resp
+
+
+# v473: ترتيب موحّد لكل الصفحات — شكل بالشاشة فقط، ما يخفي حقل ولا يمس الطباعة
+_V473_UI = """<style>@media screen{
+.main .card,.content .card{border-radius:14px;box-shadow:0 1px 4px rgba(15,23,42,.08)!important}
+.btn{box-shadow:none!important;border-radius:9px;min-height:32px;font-weight:600}
+.btn:hover{filter:brightness(1.07)}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{border-radius:8px}
+input:focus,select:focus,textarea:focus{outline:3px solid rgba(56,189,248,.55)!important;outline-offset:0}
+table th{font-weight:700}table tbody tr:hover>td{background:rgba(56,189,248,.09)}
+h1,h2,h3{line-height:1.35}
+body.lis473-tucked .lis473-fab{display:none!important}
+#lis473More{position:fixed;left:10px;bottom:62px;z-index:9000;border:0;border-radius:20px;padding:6px 12px;background:#205072;color:#fff;cursor:pointer;font:600 12px Tahoma;opacity:.85}
+}@media print{#lis473More{display:none!important}}</style><script>(function(){
+/* الأزرار العائمة الثانوية تنجمع بزر واحد حتى ما تغطي الحقول */
+var RE=/^\\s*(AI|.{0,3}منحنيات CBC|.{0,3}قاموس الاختصارات)\\s*$/;
+function mark(){var n=0;[].forEach.call(document.querySelectorAll('button,a,div'),function(e){
+ if(e.id==='lis473More'||e.textContent.length>30||!RE.test(e.textContent))return;
+ if(getComputedStyle(e).position==='fixed'||e.classList.contains('lis473-fab')){e.classList.add('lis473-fab');n++}});return n}
+function start(){if(document.getElementById('lis473More')||!mark())return;
+ var b=document.createElement('button');b.type='button';b.id='lis473More';b.textContent='＋ أدوات';
+ b.onclick=function(){var t=document.body.classList.toggle('lis473-tucked');b.textContent=t?'＋ أدوات':'× إخفاء'};
+ document.body.appendChild(b);document.body.classList.add('lis473-tucked')}
+window.addEventListener('load',function(){setTimeout(start,700);setTimeout(function(){start();mark()},2500)})})();</script>"""
+
+
+@app.after_request
+def _v473_ui(resp):
+    if resp.status_code == 200 and resp.mimetype == "text/html" and not resp.direct_passthrough:
+        html = resp.get_data(as_text=True)
+        head, sep, tail = html.rpartition("</body>")
+        if sep and 'class="topbar"' in html:
+            resp.set_data(head + _V473_UI + sep + tail)
+    return resp
 
 
 @app.template_filter("lis_abbr")
@@ -13519,6 +13579,20 @@ def _v241_fmt_css(fmt):
 
 # ---------------------------------------------------------------- v242: أحجام/خط/أسماء/وحدات/حذف/إضافة لكل تقرير أو لكل تقارير النوع
 _V242_DEF_FMT = {"name": 16, "val": 14, "unit": 14, "sec": 18, "txt": 14, "font": "Cambria"}
+
+
+def _v471_fmt_def(db):
+    """v471: مع خيار pt (مثل الوورد) محرك التقرير ياخذ حجم الإعدادات (pt → px) بدل 14 بكسل الثابتة. بدون الخيار: كما كان."""
+    if get_setting(db, "font_unit_pt", "0") != "1":
+        return _V242_DEF_FMT, 1
+    k = 4.0 / 3
+    def px(v, d):
+        try:
+            return int(float(v) * k + 0.5)
+        except (TypeError, ValueError):
+            return int(d * k + 0.5)
+    name, val = px(get_setting(db, "test_name_font_size", "14"), 14), px(_rv_font_size(db), 14)
+    return dict(_V242_DEF_FMT, name=name, val=val, unit=val, txt=val, sec=px(18, 18)), k
 _V242_TYPE_KEY = "report_type_edits"
 
 
@@ -13607,7 +13681,7 @@ def _v242_payload(db, tdid, parameters, params, units, ed):
         v = params.get(n, "")
         v = "" if v is None else str(v)
         plist.append({"n": n, "l": resolve_label(p), "u": (units.get(n, "") or ""), "v": v[:120]})
-    data = {"def": _V242_DEF_FMT, "fmt": fmt, "params": plist,
+    data = {"def": _v471_fmt_def(db)[0], "k": _v471_fmt_def(db)[1], "fmt": fmt, "params": plist,
             "rows": {k: v for k, v in rows.items() if k in names}, "extra": _v242_clean_extra((ed or {}).get("extra"))}
     js = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     extra = ""
@@ -19065,6 +19139,8 @@ def app_settings():
                 set_setting(db, "results_autofit_min", str(max(50, min(100, int(request.form.get("results_autofit_min", "70").strip() or 70)))))
             except ValueError:
                 pass
+        if request.form.get("font_unit_present"):
+            set_setting(db, "font_unit_pt", "1" if request.form.get("font_unit_pt") else "0")
         rv_size_raw = request.form.get("result_value_font_size", "").strip()
         if rv_size_raw:
             try:
@@ -19380,6 +19456,7 @@ def app_settings():
         "letterhead_font_family": get_setting(db, "letterhead_font_family", "Segoe UI, Tahoma, Arial, sans-serif"),
         "test_name_font_size": get_setting(db, "test_name_font_size", "16"),
         "result_value_font_size": _rv_font_size(db),
+        "font_unit_pt": get_setting(db, "font_unit_pt", "0"),
         "results_font_scale": get_setting(db, "results_font_scale", "100"),
         "results_autofit_a4": get_setting(db, "results_autofit_a4", "0"),
         "results_autofit_min": get_setting(db, "results_autofit_min", "70"),

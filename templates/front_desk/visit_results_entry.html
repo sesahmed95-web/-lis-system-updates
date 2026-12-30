@@ -4289,4 +4289,53 @@ function lisSaveRT(inp){
 })();
 </script>
 {% include "_results_assist.html" %}
+
+{# v470: ترتيب شكلي فقط — ما ينحذف ولا ينتقل أي زر أو حقل #}
+<style>
+#lisBar .v470{display:inline-flex;gap:6px;flex-wrap:wrap;margin-inline-start:auto}
+#lisBar .v470 button{border:0;border-radius:9px;padding:6px 14px;font-weight:700;cursor:pointer;color:#fff;background:#1F5C86}
+#lisBar .v470 button.p{background:#15803D}
+#lisBar .v470 button.t{background:#fff;color:#1F4E6E;border:1px solid #CBD5E1}
+#printAllLink{background:#15803D!important;border-color:#15803D!important;color:#fff!important;order:-1}
+#rbGrid .rb-box>div:first-child{position:sticky;top:var(--v470top,52px);z-index:6;background:var(--card,#fff);padding-block:6px;border-bottom:1px solid #E2E8F0}
+#visitResultsForm input,#visitResultsForm textarea,#visitResultsForm select{scroll-margin-top:150px}
+body:not(.v470-all) #visitResultsForm tr.uni-txt td:not(.v470-open):has(>textarea)>*:not(textarea){display:none!important}
+body:not(.v470-all) #visitResultsForm tr.uni-txt td:not(.v470-open)>textarea{cursor:text}
+</style>
+<script>
+(function () {
+  var KEY = 'lisV470Tools';
+  try { if (localStorage.getItem(KEY) === '1') document.body.classList.add('v470-all'); } catch (e) {}
+  // حقل الكتابة الذي تضغط عليه تنفتح أدواته وتبقى مفتوحة (حتى ما يتحرك المكان تحت المؤشر)
+  document.addEventListener('focusin', function (e) {
+    var td = e.target && e.target.closest && e.target.closest('#visitResultsForm tr.uni-txt td');
+    if (td && td.querySelector(':scope>textarea')) td.classList.add('v470-open');
+  });
+  function btn(text, cls, fn) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text;
+    b.addEventListener('click', fn); return b;
+  }
+  function press(sel) { var x = document.querySelector(sel); if (x) x.click(); }
+  function toolsLabel() { return document.body.classList.contains('v470-all') ? '✎ إخفاء أدوات الكتابة' : '✎ إظهار كل أدوات الكتابة'; }
+  var box = document.createElement('span'); box.className = 'v470';
+  box.appendChild(btn('💾 حفظ الكل', '', function () { press('#uniSave button'); }));
+  box.appendChild(btn('🖨 طباعة النتائج (Ctrl+P)', 'p', function () { press('#printAllLink'); }));
+  var panel = [].find.call(document.querySelectorAll('.rb-headcard button'), function (b) { return b.textContent.indexOf('اللوحة المجم') >= 0; });
+  if (panel) box.appendChild(btn('🧾 اللوحة المجمّعة', '', function () { panel.click(); }));
+  var tg = btn(toolsLabel(), 't', function () {
+    document.body.classList.toggle('v470-all');
+    try { localStorage.setItem(KEY, document.body.classList.contains('v470-all') ? '1' : ''); } catch (e) {}
+    tg.textContent = toolsLabel();
+  });
+  box.appendChild(tg);
+  function mount() {
+    var bar = document.getElementById('lisBar'); if (!bar) return;
+    if (box.parentNode !== bar) bar.appendChild(box);
+    document.documentElement.style.setProperty('--v470top', Math.round(bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(bar).top) || 0)) + 'px');
+  }
+  mount();
+  new MutationObserver(mount).observe(document.getElementById('visitResultsForm') ? document.querySelector('.content') || document.body : document.body, {childList: true, subtree: true});
+  window.addEventListener('resize', mount);
+})();
+</script>
 {% endblock %}

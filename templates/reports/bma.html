@@ -80,6 +80,7 @@
   @media print { .bm2 .bm2-row.x-empty { display:none !important; } .bm2 .bm2-row.x-last { border-bottom:0 !important; } .bm2 .bm2-box.x-allempty { display:none !important; } }
   @media screen { .bm2 .bm2-row.x-empty .bm2-h { opacity:.55; } }
 </style>
+{% if rs.id == 'plain' %}<style>.bm2 .bm2-box, .bm2 .bm2-row { border:0 !important; } .bm2 .bm2-row { padding-inline:0; }</style>{% endif %}
 <div class="bm2">
   <div class="bm2-title">{{ rich_note(order_test_id, 'bm2-title', 'Bone marrow aspirate report', style='display:inline') }}</div>
   <div class="no-print" style="font:11px Tahoma,Arial,sans-serif;color:#64748b;direction:rtl;text-align:right;margin:2px 0 4px">✎ اضغط على أي عنوان أو نص بالتقرير لتعديله — يُحفظ لهذا المريض فقط — الحقول الفارغة لا تُطبع</div>

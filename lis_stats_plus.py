@@ -81,6 +81,19 @@ def _invoices(db, vids):
     return out
 
 
+def _discounts(db, vids):
+    """خصم فاتورة كل زيارة، حتى ما ينحسب الخصم «باقي" على المريض."""
+    out = {}
+    if "discount_amount" not in _cols(db, "invoices"):
+        return out
+    for i in range(0, len(vids), 500):
+        part = vids[i:i + 500]
+        for r in db.execute("SELECT visit_id, discount_amount FROM invoices WHERE visit_id IN (%s) ORDER BY id"
+                            % ",".join("?" * len(part)), part).fetchall():
+            out[r["visit_id"]] = r["discount_amount"] or 0
+    return out
+
+
 def _visits(db, f, t, only_center=False):
     vc = _cols(db, "visits")
     ex = "COALESCE(v.examining_doctor,'')" if "examining_doctor" in vc else "''"
@@ -192,10 +205,11 @@ def _local_rows(db, f, t):
     vids = [v["vid"] for v in vs]
     tests = _visit_tests(db, vids)
     inv = _invoices(db, vids)
+    disc = _discounts(db, vids)
     out = []
     for v in vs:
         tt, pp = inv.get(v["vid"], (0, 0))
-        out.append({"date": (v["created"] or "")[:10], "name": v["pname"] or "", "age": v["age"], "unit": v["unit"] or "",
+        out.append({"disc": disc.get(v["vid"], 0), "date": (v["created"] or "")[:10], "name": v["pname"] or "", "age": v["age"], "unit": v["unit"] or "",
                     "gender": v["gender"] or "", "sender": v["center"] or v["doctor"] or "", "is_lab": bool(v["center"]),
                     "tests": [(x["name"], x["price"], x.get("short")) for x in tests.get(v["vid"], [])], "total": tt, "paid": pp,
                     "exp": 0.0, "exp_note": "", "lis_id": str(v["vid"]), "reg": str(v["reg"] or ""), "comp": {}, "src": "LIS"})
@@ -277,11 +291,16 @@ def _day_body(db, f, t, ctx=None, lab_q="", full=False):
             return r["total"]
         s_ = sum((x[1] or 0) for x in r["tests"])
         return s_ if s_ else r["paid"]
+
+    def rest(r):
+        return max(tot(r) - (r.get("disc") or 0) - r["paid"], 0)
     g_tot = sum(tot(r) for r in rows)
     g_paid = sum(r["paid"] for r in rows)
+    g_rest = sum(rest(r) for r in rows)
     h = ["<div class='kpi'><div><b>%d</b><span>عدد المرضى</span></div><div><b>%d</b><span>عدد التحاليل</span></div>"
-         "<div><b>%s</b><span>المجموع الكلي</span></div><div><b>%s</b><span>إجمالي المدفوع</span></div></div>"
-         % (len(rows), ntests, _n(g_tot), _n(g_paid))]
+         "<div><b>%s</b><span>المجموع الكلي</span></div><div><b>%s</b><span>إجمالي الواصل</span></div>"
+         "<div><b>%s</b><span>إجمالي الباقي</span></div></div>"
+         % (len(rows), ntests, _n(g_tot), _n(g_paid), _n(g_rest))]
     if not rows:
         return "".join(h) + "<p class='muted'>لا توجد زيارات بهذه الفترة.</p>"
     days = []
@@ -292,10 +311,9 @@ def _day_body(db, f, t, ctx=None, lab_q="", full=False):
     for day, drows in days:
         h.append("<div class='dayh'><b>%s</b> — %d مريض</div>" % (_E(day), len(drows)))
         h.append("<table><thead><tr><th>#</th><th>اسم المريض</th><th>العمر</th><th>الجنس</th><th>الطبيب المرسل</th>"
-                 "<th>سعر التحاليل</th><th>التحاليل</th><th>المجموع الكلي</th><th>المدفوع</th></tr></thead><tbody>")
-        dt = dp = 0.0
+                 "<th>التحاليل</th><th>المجموع الكلي</th><th>الواصل</th><th>الباقي</th></tr></thead><tbody>")
+        dt = dp = dr = 0.0
         for i, r in enumerate(drows, 1):
-            prices = "".join("<div>%s</div>" % (_n(x[1]) if x[1] is not None else "—") for x in r["tests"]) or "—"
             tags = []
             for x in r["tests"]:
                 nm = _full(x[0]) if full else _abbr(x[0], x[2] if len(x) > 2 else None)
@@ -304,13 +322,15 @@ def _day_body(db, f, t, ctx=None, lab_q="", full=False):
             tt = tot(r)
             dt += tt
             dp += r["paid"]
+            left = rest(r)
+            dr += left
             sender = (r["is_lab"] and r["sender"]) and ("مختبر: " + r["sender"]) or r["sender"] or "—"
-            h.append("<tr><td>%d</td><td><b>%s</b></td><td class='num'>%s</td><td>%s</td><td>%s</td><td class='num pr'>%s</td><td>%s</td>"
-                     "<td class='num'>%s</td><td class='num'>%s</td></tr>"
-                     % (i, _E(r["name"]), _E(age), _E(r["gender"] or "—"), _E(sender), prices, "".join(tags) or "—", _n(tt), _n(r["paid"])))
-        h.append("<tr class='sum'><td colspan='7'><b>مجموع اليوم</b></td><td class='num'><b>%s</b></td><td class='num'><b>%s</b></td></tr></tbody></table>" % (_n(dt), _n(dp)))
+            h.append("<tr><td>%d</td><td><b>%s</b></td><td class='num'>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+                     "<td class='num'>%s</td><td class='num'>%s</td><td class='num'>%s</td></tr>"
+                     % (i, _E(r["name"]), _E(age), _E(r["gender"] or "—"), _E(sender), "".join(tags) or "—", _n(tt), _n(r["paid"]), ("<b style='color:#b91c1c'>%s</b>" % _n(left)) if left else "—"))
+        h.append("<tr class='sum'><td colspan='6'><b>مجموع اليوم</b></td><td class='num'><b>%s</b></td><td class='num'><b>%s</b></td><td class='num'><b>%s</b></td></tr></tbody></table>" % (_n(dt), _n(dp), _n(dr)))
     h.append("<table class='grand'><tbody><tr class='sum'><td><b>المجموع الكلي للتحاليل</b></td><td class='num'><b>%s</b></td>"
-             "<td><b>المدفوع</b></td><td class='num'><b>%s</b></td></tr></tbody></table>" % (_n(g_tot), _n(g_paid)))
+             "<td><b>الواصل</b></td><td class='num'><b>%s</b></td><td><b>الباقي</b></td><td class='num'><b>%s</b></td></tr></tbody></table>" % (_n(g_tot), _n(g_paid), _n(g_rest)))
     return "".join(h)
 
 

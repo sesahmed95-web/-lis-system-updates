@@ -47,6 +47,7 @@
 {% set notes_txt = (params.get('Clinical notes', '') or '')|string %}
 {# v232: Clinical notes ليست دائماً مطلوبة — لو فارغة لا يُطبع عنوانها ولا مكانها (تبقى ظاهرة على الشاشة للكتابة) #}
 <style>@media print { .bmb-cn.cn-empty, .bmb-cc.cc-empty, .bmb-wrap.w-empty > div[style*="border"] { display:none !important; } }</style>
+{% if rs.id == 'plain' %}<style>.bmb-wrap > div[style*="border"] { border:0 !important; padding:0 !important; }</style>{% endif %}
 <div class="bmb-wrap" style="direction:ltr; text-align:left; font-size:{{ result_value_font_size|default(16) }}px;">
   <div class="bmb-cn{{ ' cn-empty' if not notes_txt.strip() else '' }}" style="margin:6px 0 4px; font-weight:bold;">{{ rich_note(order_test_id, 'lbl-Clinical_notes', 'Clinical notes: -', style='display:inline; font-size:16px; font-weight:bold;') }}</div>
   <div style="border:1.5px solid #000; padding:8px 14px;">

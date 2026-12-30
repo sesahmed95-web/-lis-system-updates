@@ -133,6 +133,8 @@
     <div class="form-field">
       <label>حجم خط النتيجة (بكسل) — القيمة الافتراضية 16</label>
       <input type="number" name="result_value_font_size" min="8" max="30" value="{{ current.result_value_font_size }}" style="width:120px;">
+      <input type="hidden" name="font_unit_present" value="1">
+      <label style="display:block;margin-top:8px;"><input type="checkbox" name="font_unit_pt" value="1" style="width:auto;" {% if current.font_unit_pt == '1' %}checked{% endif %}> أحجام اسم التحليل والنتيجة بمقياس الوورد (pt) — يكبّر الطباعة بحوالي الثلث</label>
     </div>
     <button class="btn" type="submit">{{ t('save_settings') }}</button>
   </form>
