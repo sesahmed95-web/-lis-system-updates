@@ -1472,6 +1472,26 @@ def ensure_coag_parameters(conn):
 AGE_UNIT_DAYS = {"Hours": 1 / 24, "Days": 1, "Weeks": 7, "Months": 30, "Years": 365}
 
 
+def lis_text_flag(value, rng):
+    """علم نتيجة رقمية مكتوبة بصيغة لا يقرأها float. يغيّر العلم فقط، والقيمة تبقى كما كتبت.
+    غير المؤكد يبقى Normal: ‎>50 ومداه الأعلى 100 ما نعرف وين يقع."""
+    if not rng:
+        return "Normal"
+    m = re.match(r"^\s*(>=|<=|>|<|≥|≤)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+,\d{1,2}|\d+(?:\.\d+)?)\s*$", value or "")
+    if not m:
+        return "Normal"
+    op, num = m.group(1) or "", m.group(2)
+    if re.match(r"^\d+,\d{1,2}$", num):
+        num = num.replace(",", ".")
+    v = float(num.replace(",", ""))
+    low, high = rng["low"], rng["high"]
+    if high is not None and op not in ("<", "<=", "≤") and (v > high or (op == ">" and v >= high)):
+        return "Critical" if high and v > high * 2 else "High"
+    if low is not None and op not in (">", ">=", "≥") and (v < low or (op == "<" and v <= low)):
+        return "Low"
+    return "Normal"
+
+
 def age_to_days(value, unit):
     """Converts an age value in the given unit to an approximate number of
     days, so ages in different units can be compared on one scale. Months

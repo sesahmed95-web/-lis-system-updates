@@ -512,6 +512,14 @@ def process_astm_message(records):
                     flag = _flag_for(db, param_id, value_numeric, pat, analyzer)
                 except ValueError:
                     value_text = value_field
+                    # v466: الجهاز يرسل ‎>200 أو ‎<5 — تنعلّم High/Low بدل Normal
+                    try:
+                        from database import find_reference_range as _frr, lis_text_flag
+                        flag = lis_text_flag(value_field, _frr(
+                            db, param_id, pat["gender"] if pat else None, pat["age"] if pat else None,
+                            pat["age_unit"] if pat else None, patient_id=pat["pid"] if pat else None, analyzer=analyzer))
+                    except Exception as exc:
+                        print("text flag failed:", exc)
             else:
                 value_text = value_field
 

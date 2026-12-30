@@ -92,6 +92,18 @@
 (function () {
   var PDF_URL = {{ pdf_url | tojson }};
   var FILE_NAME = {{ pdf_filename | tojson }};
+  // تنزيل تلقائي لملف PDF باسم المريض عند مسح الـQR (مرة وحدة لكل نسخة نتيجة على نفس الموبايل)
+  var KEY = 'lis-dl:' + PDF_URL + ':' + {{ updated_at | tojson }};
+  var seen = false;
+  try { seen = !!localStorage.getItem(KEY); } catch (e) {}
+  if (!seen) {
+    setTimeout(function () {
+      var dl = document.getElementById('btnDownload');
+      dl.setAttribute('download', FILE_NAME);
+      dl.click();
+      try { localStorage.setItem(KEY, '1'); } catch (e) {}
+    }, 600);
+  }
   var share = document.getElementById('btnShare');
   var toast = document.getElementById('toast');
   function say(msg) { toast.textContent = msg; toast.style.display = 'block'; setTimeout(function () { toast.style.display = 'none'; }, 3500); }
