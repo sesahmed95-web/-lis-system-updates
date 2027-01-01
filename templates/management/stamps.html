@@ -117,7 +117,7 @@
       </div>
     </form>
     <form method="POST" action="{{ url_for('stamp_delete', stamp_id=s['id']) }}"
-          onsubmit="return confirm('حذف \'{{ s['label'] }}\' نهائياً؟ أي أماكن سبق أن انلصق بها (يدوياً أو تلقائياً) فوق تقارير قديمة ستفقد الختم أيضاً.');">
+          onsubmit="return confirm({{ ('حذف \'' ~ (s['label'])|string ~ '\' نهائياً؟ أي أماكن سبق أن انلصق بها (يدوياً أو تلقائياً) فوق تقارير قديمة ستفقد الختم أيضاً.')|tojson|forceescape }});">
       <button class="btn small" type="submit" style="background:#DC2626; color:#fff;">🗑️ حذف</button>
     </form>
   </div>

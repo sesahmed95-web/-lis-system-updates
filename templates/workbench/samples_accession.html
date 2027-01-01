@@ -15,7 +15,7 @@
         <td>{{ ot['test_name'] }}</td>
         <td>{{ ot['department'] }}</td>
         <td>{{ ot['sample_type'] }}</td>
-        <td class="mono">{{ ot['barcode'] }}</td>
+        <td class="mono">{{ ot['barcode'] or '—' }}</td>
         <td>
           <form method="POST" action="{{ url_for('accept_sample', order_test_id=ot['id']) }}">
             <button class="btn small success" type="submit">{{ t('accept') }}</button>

@@ -155,7 +155,7 @@
             <button class="btn small" type="submit">⏳ تمديد</button>
           </form>
           <form method="POST" action="{{ url_for('designer_delete_client') }}"
-                onsubmit="return confirm('حذف العميل {{ row['username'] }} بكل أسطره من السجل؟ (لا يلغي الترخيص عنده، فقط ينظّف السجل هنا)');">
+                onsubmit="return confirm({{ ('حذف العميل ' ~ (row['username'])|string ~ ' بكل أسطره من السجل؟ (لا يلغي الترخيص عنده، فقط ينظّف السجل هنا)')|tojson|forceescape }});">
             <input type="hidden" name="hardware_id" value="{{ row['hardware_id'] }}">
             <button class="btn small secondary" type="submit" style="color:#b91c1c;">🗑 حذف العميل</button>
           </form>

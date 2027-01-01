@@ -3,7 +3,7 @@
 {% block content %}
 <div class="card">
   <h3>{{ ot['test_name'] }} — {{ ot['patient_name'] }} <span class="muted mono">#{{ ot['registration_number'] }}</span></h3>
-  <p class="muted">{{ t('barcode') }}: <span class="mono">{{ ot['barcode'] }}</span> · {{ t('status') }}: <span class="badge badge-{{ ot['status'] }}">{{ ot['status'] }}</span></p>
+  <p class="muted">{{ t('barcode') }}: <span class="mono">{{ ot['barcode'] or '—' }}</span> · {{ t('status') }}: <span class="badge badge-{{ ot['status'] }}">{{ ot['status'] }}</span></p>
   {% if ot['test_code'] in ('CBC', 'BF', 'WBCDIFF', 'FLUIDEXAM') and ot['status'] in ('Completed', 'Verified') %}
   <p><a class="btn small" href="{{ url_for('print_report', order_test_id=ot['id']) }}">Print Report</a></p>
   {% endif %}
@@ -106,14 +106,14 @@
             <div class="muted" style="margin-top:4px; font-size:11.5px;">
               القيمة السابقة: <span class="mono">{{ prev_val }}</span>
               <button type="button" class="btn small secondary" style="padding:2px 8px; font-size:11px;"
-                onclick="document.getElementById('param_{{ p['id'] }}').value='{{ prev_val }}'">↩ استرجاع</button>
+                data-v="{{ prev_val }}" onclick="document.getElementById('param_{{ p['id'] }}').value=this.dataset.v">↩ استرجاع</button>
             </div>
             {% endif %}
             {% if sugg %}
             <div style="margin-top:4px;">
               {% for s in sugg %}
               <button type="button" class="btn small secondary" style="margin-inline-end:4px; margin-top:4px;"
-                onclick="document.getElementById('param_{{ p['id'] }}').value='{{ s }}'">{{ s }}</button>
+                data-v="{{ s }}" onclick="document.getElementById('param_{{ p['id'] }}').value=this.dataset.v">{{ s }}</button>
               {% endfor %}
             </div>
             {% endif %}

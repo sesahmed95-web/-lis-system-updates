@@ -156,7 +156,9 @@
         pwd = prompt('أدخل كلمة مرور واجهة "' + (choice === 'reception' ? 'الاستقبال' : 'المختبر') + '":');
         if (pwd === null) return;
       }
-      var name = prompt('اسمك (اختياري -- يُسجَّل فقط لمعرفة مين سوى شنو):') || '';
+      // v487: يُسأل مرة وحدة على هذا الجهاز، وبعدها يُستعمل نفس الاسم
+      var name = null; try { name = localStorage.getItem('lisUserName'); } catch (e) {}
+      if (name === null) { name = prompt('اسمك (اختياري -- يُسجَّل فقط لمعرفة مين سوى شنو):') || ''; try { if (name) localStorage.setItem('lisUserName', name); } catch (e) {} }
       var form = document.getElementById('enterForm');
       form.action = '/enter/' + choice;
       document.getElementById('enterPasswordInput').value = pwd;

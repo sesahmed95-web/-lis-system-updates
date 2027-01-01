@@ -1083,7 +1083,7 @@ set();b.onclick=function(){on=!on;try{localStorage.setItem(k,on?'1':'0')}catch(e
           <span class="badge badge-{{ ot['status'] }}">{{ ot['status'] }}</span>
         </div>
       </div>
-      <p class="muted" style="margin:4px 0 10px;">{{ t('barcode') }}: <span class="mono">{{ ot['barcode'] }}</span></p>
+      <p class="muted" style="margin:4px 0 10px;">{{ t('barcode') }}: <span class="mono">{{ ot['barcode'] or '—' }}</span></p>
       <span class="lis-tc" data-ot="{{ ot['id'] }}" data-code="{{ ot['test_code'] }}" style="display:none"></span>
       {% if ot['test_code'] in ('GUE', 'GSE', 'SFA') %}
       {# تدقيق إملائي/كتابة مرة وحدة لكل التقرير بدل كل باراميتر لحاله #}
@@ -1280,14 +1280,14 @@ set();b.onclick=function(){on=!on;try{localStorage.setItem(k,on?'1':'0')}catch(e
               <div class="muted" style="margin-top:4px; font-size:11.5px;">
                 القيمة السابقة: <span class="mono">{{ prev_val }}</span>
                 <button type="button" class="btn small secondary" style="padding:2px 8px; font-size:11px;"
-                  onclick="document.getElementById('{{ fid }}').value='{{ prev_val }}'">↩ استرجاع</button>
+                  data-v="{{ prev_val }}" onclick="document.getElementById('{{ fid }}').value=this.dataset.v">↩ استرجاع</button>
               </div>
               {% endif %}
               {% if sugg %}
               <div style="margin-top:4px;">
                 {% for s in sugg %}
                 <button type="button" class="btn small secondary" style="margin-inline-end:4px; margin-top:4px;"
-                  onclick="document.getElementById('{{ fid }}').value='{{ s }}'">{{ s }}</button>
+                  data-v="{{ s }}" onclick="document.getElementById('{{ fid }}').value=this.dataset.v">{{ s }}</button>
                 {% endfor %}
               </div>
               {% endif %}
@@ -1304,7 +1304,7 @@ set();b.onclick=function(){on=!on;try{localStorage.setItem(k,on?'1':'0')}catch(e
            title="يحفظ النتيجة ثم يطبع؛ إذا ما انكتبت أي نتيجة يظهر تنبيه «أكمل النتيجة» بدل نافذة الطباعة">🖨 طباعة التقرير</a>
         {% if visit['phone'] and ot['status'] in ['Completed', 'Verified'] %}
         <form method="POST" action="{{ url_for('whatsapp_send_result', order_test_id=ot['id']) }}" style="display:inline;"
-              onsubmit="return confirm('إرسال نتيجة {{ ot['test_name'] }} فقط عبر واتساب لرقم المريض؟');">
+              data-n="{{ ot['test_name'] }}" onsubmit="return confirm('إرسال نتيجة ' + this.dataset.n + ' فقط عبر واتساب لرقم المريض؟');">
           <button class="btn small" type="submit">📱 إرسال هذه النتيجة واتساب</button>
         </form>
         {% endif %}
@@ -1404,7 +1404,25 @@ set();b.onclick=function(){on=!on;try{localStorage.setItem(k,on?'1':'0')}catch(e
     return null;
   }
 
-  var diffBoxes = []; // { box, coreInputs:[], nrbcInput, atypicalInput, atypicalCheck, reactiveInput, reactiveCheck, sumEl }
+  // v487: تأكيد قبل الطباعة/الاعتماد إذا مجموع العد التفريقي مو 100 (الحفظ التلقائي يبقى مثل ما هو)
+(function () {
+  function bad() {
+    return [].map.call(document.querySelectorAll('.diff-sum-badge.bad'), function (b) { return parseFloat(b.textContent.replace(/^[^:]*:/, '')) || 0; })
+      .filter(function (n) { return n > 0 && Math.abs(n - 100) > 0.5; });
+  }
+  var okSig = '';
+  function guard(e) {
+    var n = bad(); if (!n.length || okSig === n.join()) return;
+    if (confirm('مجموع العد التفريقي ' + n.join(' ، ') + ' وليس 100.\nتكمل على أي حال؟')) { okSig = n.join(); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+  }
+  window.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('button,a');
+    if (el && /طباعة|Verify|اعتماد|🖨/.test(el.textContent) && !/فارغ|صورة|ملصق/.test(el.textContent)) guard(e);
+  }, true);
+  window.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyP') guard(e); }, true);
+})();
+var diffBoxes = []; // { box, coreInputs:[], nrbcInput, atypicalInput, atypicalCheck, reactiveInput, reactiveCheck, sumEl }
 
   document.querySelectorAll(".rb-box").forEach(function (box) {
     var _c100 = (box.getAttribute("data-code") || "").toUpperCase();   /* v252: شرط الـ100 فقط لهذه التحاليل */
@@ -3456,7 +3474,7 @@ window.__aiSymResolve = function (values) {
     box.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:100000;align-items:center;justify-content:center';
     box.innerHTML = '<div style="background:#fff;border-radius:12px;padding:16px 18px;width:min(420px,92vw);direction:rtl;font:14px Tahoma,Arial;box-shadow:0 12px 40px rgba(0,0,0,.35)">' +
       '<div style="font-weight:700;margin-bottom:6px">تعديل اسم الحقل <span id="lplOrig" dir="ltr" style="color:#64748b;font-weight:400"></span></div>' +
-      '<input id="lplName" dir="ltr" style="width:100%;padding:7px 9px;border:1px solid #94a3b8;border-radius:8px;font:15px Arial;box-sizing:border-box" placeholder="الاسم الجديد (فارغ = الاسم الأصلي)">' +
+      '<input id="lplName" dir="ltr" style="width:100%;padding:7px 9px;border:1px solid #94a3b8;border-radius:8px;font:15px Arial;box-sizing:border-box" placeholder="الاسم الجديد (فارغ = الاسم الكامل الظاهر جوه)">' +
       '<div style="margin-top:10px;padding:8px 10px;background:#f1f5f9;border-radius:8px">' +
       '<label style="display:block;cursor:pointer"><input type="radio" name="lplMode" value="replace" checked> استبدال الاسم (يصير الاسم الجديد فقط)</label>' +
       '<label style="display:block;margin-top:4px;cursor:pointer"><input type="radio" name="lplMode" value="after"> إضافة بجانب الاسم الأصلي: <span dir="ltr">الأصلي (النص)</span></label>' +
@@ -3468,6 +3486,11 @@ window.__aiSymResolve = function (values) {
       '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button type="button" id="lplOk" style="background:#15803d;color:#fff;border:0;border-radius:8px;padding:7px 18px;cursor:pointer;font:700 14px Tahoma">حفظ</button><button type="button" id="lplNo" style="background:#e2e8f0;border:0;border-radius:8px;padding:7px 14px;cursor:pointer;font:14px Tahoma">إلغاء</button></div></div>';
     document.body.appendChild(box);
     box.addEventListener('mousedown', function (e) { if (e.target === box) box.style.display = 'none'; });
+    var rs = document.createElement('button'); rs.type = 'button'; rs.id = 'lplReset';
+    rs.textContent = '↩ رجوع للاسم الافتراضي (المختصر)';
+    rs.style.cssText = 'background:none;border:0;color:#1d4ed8;cursor:pointer;margin-inline-end:auto;font:13px Tahoma';
+    var okb = box.querySelector('#lplOk'); okb.parentNode.insertBefore(rs, okb);
+    rs.onclick = function () { box._reset = true; okb.click(); box._reset = false; };
     box.querySelector('#lplNo').onclick = function () { box.style.display = 'none'; };
     return box;
   }
@@ -3479,7 +3502,7 @@ window.__aiSymResolve = function (values) {
     var orig = td.getAttribute('data-orig') || '', ot = td.getAttribute('data-ot');
     var cur = (td.firstChild && td.firstChild.textContent || '').trim();
     var bx = ensureBox(), inp = bx.querySelector('#lplName'), msg = bx.querySelector('#lplMsg');
-    bx.querySelector('#lplOrig').textContent = '(' + orig + ')'; msg.textContent = '';
+    bx.querySelector('#lplOrig').textContent = '(' + orig + ')'; msg.textContent = ''; bx._reset = false;
     var mode0 = 'replace', txt0 = cur === orig ? '' : cur;
     if (cur !== orig && cur.indexOf(orig + ' (') === 0 && cur.slice(-1) === ')' && cur.length > orig.length + 3) { mode0 = 'after'; txt0 = cur.slice(orig.length + 2, -1); }
     else if (cur !== orig && cur.length > orig.length + 3 && cur.slice(-(orig.length + 3)) === ' (' + orig + ')') { mode0 = 'before'; txt0 = cur.slice(0, cur.length - orig.length - 3); }
@@ -3497,7 +3520,7 @@ window.__aiSymResolve = function (values) {
     prev();
     bx.style.display = 'flex'; setTimeout(function () { inp.focus(); inp.select(); }, 30);
     function go() {
-      var label = build(), scope = bx.querySelector('input[name=lplScope]:checked').value;
+      var label = bx._reset ? '' : (build() || orig), scope = bx.querySelector('input[name=lplScope]:checked').value;
       if (label.length > 80) { msg.textContent = 'الاسم طويل (' + label.length + ' حرف) — الحد الأقصى 80 حرف، اختصر النص'; return; }
       msg.textContent = '...';
       fetch('/api/param-label', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
@@ -3506,7 +3529,7 @@ window.__aiSymResolve = function (values) {
         .then(function (d) {
           if (d && d.ok) {
             bx.style.display = 'none';
-            if (td.firstChild) td.firstChild.textContent = label || orig;
+            if (td.firstChild) td.firstChild.textContent = label || orig;   // v491
             if (scope === 'all') {   // حدّث نفس الحقل ببقية تحاليل نفس الصفحة التي لها نفس الاسم الأصلي والنوع
               Array.prototype.forEach.call(document.querySelectorAll('td.lis-pname[data-orig]'), function (o) {
                 if (o !== td && o.getAttribute('data-orig') === orig && o.getAttribute('data-ot') === ot && o.firstChild) o.firstChild.textContent = label || orig;
@@ -4338,4 +4361,16 @@ body:not(.v470-all) #visitResultsForm tr.uni-txt td:not(.v470-open)>textarea{cur
   window.addEventListener('resize', mount);
 })();
 </script>
+<style>/* v488: ترتيب أعلى صفحة النتائج — مسافات أقل فقط، ما ينخفي شي */
+@media screen{
+.rb-headcard{padding:7px 12px!important;margin-bottom:5px!important}
+.rb-headcard + div{padding:3px 10px!important;margin:0 0 5px!important}
+.rb-headcard + div .btn{padding:4px 12px!important;min-height:28px}
+#lisBar{padding:4px 10px!important;margin:0 0 5px!important}
+#lisRtPanel{margin:0 0 6px!important;padding:3px 10px!important}
+#visitResultsForm .card{padding-top:8px!important}
+#visitResultsForm .card details{margin:3px 0!important;padding-top:3px!important;padding-bottom:3px!important}
+#visitResultsForm .card p{margin:2px 0!important}
+#visitResultsForm td{padding-top:4px!important;padding-bottom:4px!important}
+}</style>
 {% endblock %}

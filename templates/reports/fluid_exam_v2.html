@@ -50,6 +50,14 @@
 {% endfor %}
 {# الوحدة: من تعريف الباراميتر (قابلة للتعديل من خانة «الوحدة» بصفحة إدخال النتائج) وإلا الافتراضي؛ الشرطة - تخفي الوحدة #}
 {% set u_wbc = '' if U.wbc == '-' else (U.wbc or '/cmm') %}
+{# v489: «Nil» بأي صيغة (Nil. / NIL / ▶ nil) = بلا وحدة /cmm #}
+{# v490: Nil حتى لو الوحدة مكتوبة داخل القيمة نفسها (Nil. /cmm) = تنطبع Nil بلا وحدة #}
+{% set W = namespace(k=V.wbc|string|lower|replace('▶','')|replace('.','')|replace(' ','')|trim, v=V.wbc|string) %}
+{% for x in ['/cumm','/cmm','cumm','cmm','/mm3','/mm³','/µl','/ul'] %}{% set W.k = W.k|replace(x,'') %}{% endfor %}
+{% if W.k in ('nil','nill') %}{% set u_wbc = '' %}
+  {% for x in ['/cumm','/Cumm','/CUMM','/cmm','/Cmm','/CMM','cumm','CUMM','cmm','Cmm','CMM','/mm3','/mm³','/µl','/µL','/ul','/uL'] %}{% set W.v = W.v|replace(x,'') %}{% endfor %}
+  {% set _ = V.update({'wbc': W.v|trim}) %}
+{% endif %}
 {% set u_rbc = '' if U.rbc == '-' else (U.rbc or '') %}
 {% set u_diff = '%' %}
 {% set UF = {} %}
@@ -153,7 +161,7 @@
 {% if fs in ('5','6','7','8','9') %}
   {% macro c3(lbl, val, unit='', span=0) %}<td class="l">{{ lbl }}</td>{% if span %}<td class="v" colspan="2">{{ val }}</td>{% else %}<td class="v">{{ val }}</td><td class="u">{{ unit }}</td>{% endif %}{% endmacro %}
   {% macro empty3() %}<td class="l"></td><td class="v"></td><td class="u"></td>{% endmacro %}
-  {% set wbc_u = '' if (V.wbc and V.wbc|lower == 'nil') else u_wbc %}
+  {% set wbc_u = u_wbc %}
   {% set LD = [('Neutrophils','neut'),('Lymphocytes','lymph'),('Monocytes','mono')] %}
   {% set RD = [('Eosinophils','eos'),('Basophils','baso'),('Others','oth')] %}
   <table class="fx5 no-align">
@@ -179,7 +187,7 @@
     <tr><td class="l">Specimen:</td><td class="v" colspan="2">{{ V.spec }}</td></tr>
     <tr><td class="l">Appearance:</td><td class="v" colspan="2">{{ V.app }}</td></tr>
     <tr><td class="l">RBCs</td><td class="v" colspan="2">{{ dv(V.rbc, u_rbc) }}</td></tr>
-    <tr><td class="l">W.B.C count:</td><td class="v" colspan="2">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
+    <tr><td class="l">W.B.C count:</td><td class="v" colspan="2">{{ dv(V.wbc, u_wbc if V.wbc else '') }}</td></tr>
     <tr><td class="sec" colspan="3">Differential W.B.C</td></tr>
     {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td>{% if key == 'oth' %}<td class="v" colspan="2">{{ V[key] }}</td>{% else %}<td class="v">{{ V[key] }}</td><td class="v" style="width:12%">{% if V[key] %}%{% endif %}</td>{% endif %}</tr>{% endfor %}
     {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v" colspan="2">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
@@ -191,7 +199,7 @@
     <tr><td class="l">Specimen</td><td class="v">{{ V.spec }}</td></tr>
     <tr><td class="l">Appearance</td><td class="v">{{ V.app }}</td></tr>
     <tr><td class="l">RBCs</td><td class="v">{{ dv(V.rbc, u_rbc) }}</td></tr>
-    <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
+    <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc else '') }}</td></tr>
     <tr><td class="sec" colspan="2">Differential W.B.C</td></tr>
     {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td><td class="v">{{ dv(V[key], '' if key == 'oth' else u_diff) }}</td></tr>{% endfor %}
     {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
@@ -203,7 +211,7 @@
     <tr><td class="l">Specimen</td><td class="v">{{ V.spec }}</td></tr>
     <tr><td class="l">Appearance</td><td class="v">{{ V.app }}</td></tr>
     <tr><td class="l">RBCs</td><td class="v">{{ dv(V.rbc, u_rbc) }}</td></tr>
-    <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
+    <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc else '') }}</td></tr>
     <tr><td class="sec" colspan="2">Differential W.B.C</td></tr>
     {% for lbl, key in DIFF %}<tr><td class="l">{{ lbl }}</td><td class="v">{{ dv(V[key], '' if key == 'oth' else u_diff) }}</td></tr>{% endfor %}
     {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
@@ -216,7 +224,7 @@
     <div class="card4"><h5>Physical / Cell count</h5><table class="no-align">
       <tr><td class="l">Appearance</td><td class="v">{{ V.app }}</td></tr>
       <tr><td class="l">RBCs</td><td class="v">{{ dv(V.rbc, u_rbc) }}</td></tr>
-      <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc and V.wbc|lower != 'nil' else '') }}</td></tr>
+      <tr><td class="l">W.B.C count</td><td class="v">{{ dv(V.wbc, u_wbc if V.wbc else '') }}</td></tr>
       {% for k, v in EXTRA %}<tr><td class="l">{{ k }}</td><td class="v">{{ v }}{% set _eu = ((units.get(k) if units else '') or '')|string|trim %}{% if _eu and _eu != '-' %} <span class="eu">{{ _eu }}</span>{% endif %}</td></tr>{% endfor %}
     </table></div>
     <div class="card4"><h5>Differential W.B.C</h5><table class="no-align">

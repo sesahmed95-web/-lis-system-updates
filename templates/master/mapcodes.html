@@ -76,7 +76,7 @@
         <td>{% if r['receive_enabled'] %}✅{% else %}—{% endif %}</td>
         <td>
           <button type="button" class="btn small secondary" onclick="document.getElementById('map-view-{{ r['id'] }}').style.display='none'; document.getElementById('map-edit-{{ r['id'] }}').style.display='table-row';">{{ t('edit') }}</button>
-          <form method="POST" action="{{ url_for('delete_mapcode', mapcode_id=r['id']) }}" style="display:inline" onsubmit="return confirm('{{ t('confirm_delete_mapcode') }}');">
+          <form method="POST" action="{{ url_for('delete_mapcode', mapcode_id=r['id']) }}" style="display:inline" onsubmit="return confirm({{ ((t('confirm_delete_mapcode'))|string)|tojson|forceescape }});">
             <button type="submit" class="btn small danger">{{ t('delete') }}</button>
           </form>
         </td>

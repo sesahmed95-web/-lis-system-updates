@@ -113,7 +113,7 @@
     <div class="dl-row" style="margin-top:14px;">
       <button class="btn" type="submit">💾 حفظ واجهة {{ c.label }}</button>
       <button class="btn secondary" type="submit" name="action" value="reset"
-              onclick="return confirm('إعادة واجهة {{ c.label }} للإعدادات العامة وحذف صورتها الخاصة؟');">↺ إعادة للعام</button>
+              onclick="return confirm({{ ('إعادة واجهة ' ~ (c.label)|string ~ ' للإعدادات العامة وحذف صورتها الخاصة؟')|tojson|forceescape }});">↺ إعادة للعام</button>
     </div>
   </div>
 

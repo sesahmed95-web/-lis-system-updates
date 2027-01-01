@@ -18,7 +18,7 @@
 
   <div style="display:flex; gap:10px; margin-bottom:20px;">
     <a class="btn secondary" href="{{ url_for('referral_lab_statement_pdf', center_id=lab['id'], month=month) }}">⬇️ تنزيل PDF</a>
-    <form method="POST" action="{{ url_for('referral_lab_statement_whatsapp', center_id=lab['id'], month=month) }}" onsubmit="return confirm('إرسال كشف حساب {{ month }} عبر واتساب لمدير {{ lab['name'] }}؟');">
+    <form method="POST" action="{{ url_for('referral_lab_statement_whatsapp', center_id=lab['id'], month=month) }}" onsubmit="return confirm({{ ('إرسال كشف حساب ' ~ (month)|string ~ ' عبر واتساب لمدير ' ~ (lab['name'])|string ~ '؟')|tojson|forceescape }});">
       <button class="btn" type="submit">📤 إرسال عبر واتساب لمدير المختبر</button>
     </form>
     {% if not lab['phone'] %}

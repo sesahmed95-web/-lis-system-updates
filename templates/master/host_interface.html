@@ -31,7 +31,7 @@
 <div class="card">
   <div style="display:flex; justify-content:space-between; align-items:center;">
     <h3>{{ t('recent_messages') }}</h3>
-    <form method="POST" action="{{ url_for('clear_host_interface_log') }}" onsubmit="return confirm('{{ t('confirm_clear_log') }}');">
+    <form method="POST" action="{{ url_for('clear_host_interface_log') }}" onsubmit="return confirm({{ ((t('confirm_clear_log'))|string)|tojson|forceescape }});">
       <button type="submit" class="btn small secondary">{{ t('clear_log') }}</button>
     </form>
   </div>

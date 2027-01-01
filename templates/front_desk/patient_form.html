@@ -40,31 +40,31 @@
       </div>
       <div class="form-field">
         <label>{{ t('phone') }}</label>
-        <input type="text" name="phone" value="{{ patient['phone'] if patient else '' }}">
+        <input type="text" name="phone" value="{{ (patient['phone'] or '') if patient else '' }}">
       </div>
       <div class="form-field">
         <label>Email</label>
-        <input type="text" name="email" value="{{ patient['email'] if patient else '' }}">
+        <input type="text" name="email" value="{{ (patient['email'] or '') if patient else '' }}">
       </div>
       <div class="form-field">
         <label>{{ t('address') }}</label>
-        <input type="text" name="address" value="{{ patient['address'] if patient else '' }}">
+        <input type="text" name="address" value="{{ (patient['address'] or '') if patient else '' }}">
       </div>
       <div class="form-field">
         <label>{{ t('national_id') }}</label>
-        <input type="text" name="national_id" value="{{ patient['national_id'] if patient else '' }}">
+        <input type="text" name="national_id" value="{{ (patient['national_id'] or '') if patient else '' }}">
       </div>
       <div class="form-field">
         <label>{{ t('passport_number') }}</label>
-        <input type="text" name="passport_number" value="{{ patient['passport_number'] if patient else '' }}">
+        <input type="text" name="passport_number" value="{{ (patient['passport_number'] or '') if patient else '' }}">
       </div>
       <div class="form-field">
         <label>{{ t('lab_card_number') }}</label>
-        <input type="text" name="lab_card_number" value="{{ patient['lab_card_number'] if patient else '' }}">
+        <input type="text" name="lab_card_number" value="{{ (patient['lab_card_number'] or '') if patient else '' }}">
       </div>
       <div class="form-field">
         <label>Travel Certificate Number</label>
-        <input type="text" name="travel_certificate_number" value="{{ patient['travel_certificate_number'] if patient else '' }}">
+        <input type="text" name="travel_certificate_number" value="{{ (patient['travel_certificate_number'] or '') if patient else '' }}">
       </div>
       <div class="form-field">
         <label>{{ t('contact_method') }}</label>

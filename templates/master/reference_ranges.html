@@ -123,9 +123,9 @@
           {% else %}—{% endif %}
         </td>
         <td style="white-space:nowrap;">
-          <button type="button" class="btn small secondary" onclick="rrToggleEdit('{{ row_key }}')">{{ t('edit') }}</button>
+          <button type="button" class="btn small secondary" onclick="rrToggleEdit({{ row_key|tojson|forceescape }})">{{ t('edit') }}</button>
           <form method="POST" action="{{ url_for('delete_reference_range_tier') }}" style="display:inline"
-                onsubmit="return confirm('{{ t('confirm_delete_range') }}');">
+                onsubmit="return confirm({{ ((t('confirm_delete_range'))|string)|tojson|forceescape }});">
             <input type="hidden" name="range_id" value="{{ row.range_id }}">
             <input type="hidden" name="label" value="{{ row.label or '' }}">
             <button type="submit" class="btn small danger">{{ t('delete') }}</button>
@@ -141,7 +141,7 @@
             {% include "master/_reference_range_tier_fields.html" with context %}
             <div class="form-field" style="align-self:end; flex-direction:row; gap:8px;">
               <button type="submit" class="btn small success">{{ t('save') }}</button>
-              <button type="button" class="btn small secondary" onclick="rrToggleEdit('{{ row_key }}')">{{ t('cancel') }}</button>
+              <button type="button" class="btn small secondary" onclick="rrToggleEdit({{ row_key|tojson|forceescape }})">{{ t('cancel') }}</button>
             </div>
           </form>
         </td>

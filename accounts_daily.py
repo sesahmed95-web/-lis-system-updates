@@ -320,7 +320,7 @@ section{display:none;background:#f8fafc;border:1px solid #e2e8f0;border-top:0;bo
 section form{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:4px 0} label{display:flex;flex-direction:column;gap:3px;color:#475569} .ck{flex-direction:row;align-items:center} header .ck{color:#fff} section table{margin:0;background:#fff} td form{justify-content:center}
 input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;border-radius:7px} button{background:#205072;color:#fff;border-color:#205072;cursor:pointer} button.alt{background:#fff;color:#205072} button.ok{background:#15803d;border-color:#15803d}
 .al{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-bottom:10px} .paid{display:inline-block;border:2px solid #15803d;color:#15803d;border-radius:8px;padding:4px 14px;font-weight:bold}
-.ui{max-width:1200px;margin:auto} .ui header div{display:flex;gap:6px;flex-wrap:wrap}
+.ui{max-width:1200px;margin:auto} .ui header div{display:flex;gap:8px;flex-wrap:wrap} .ui header .grp{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:4px 8px} .ui header .grp em{color:#cfe0ee;font-style:normal;font-size:11px;font-weight:700} .ui header .grp .ck{color:#fff}
 .ui header{background:#205072;border-radius:12px;padding:10px 16px} .ui header h2,.ui header small{color:#fff} .ui header button,.ui header select{background:#fff;color:#205072;border-color:#fff} .ui header button.ok{background:#15803d;color:#fff}
 .ui nav{gap:4px;border:0;background:#eef2f6;padding:5px;border-radius:10px} .ui nav a{border-radius:7px;border:0} .ui nav a.on{background:#fff;border:0;box-shadow:0 1px 3px #0002}
 .ui section{border:1px solid #e2e8f0;border-radius:10px;margin-top:8px} .ui #view.on{display:flex;flex-wrap:wrap;gap:16px 40px}
@@ -332,12 +332,12 @@ input,select,button{font:inherit;padding:7px 10px;border:1px solid #cbd5e1;borde
 
 PAGE = CSS + """<style>.ui header{background:{{hbg}}!important}.ui header h2,.ui header small,.ui header .ck,.ui header label{color:{{hfg}}!important}.ui header button,.ui header select{color:{{hbtn}}!important}</style><style>@page{size:A4 {{orient}}}{% if not ui %} body{margin:0;width:{{W}}px} .brk{break-before:page} *{-webkit-print-color-adjust:exact;print-color-adjust:exact} h2{text-align:center;border-bottom:2px solid #205072;padding-bottom:6px;margin-bottom:8px} th,td{border-color:#94a3b8;vertical-align:middle;font-variant-numeric:tabular-nums} th{background:#205072;color:#fff} tbody tr:nth-child(even) td{background:#f1f5f9} tr{break-inside:avoid} .sum{margin-inline:auto} .flow,.flow th,.flow td{font-size:12px!important} .net td{background:#dcfce7!important}{% endif %}</style><div dir="rtl" class="sheet{% if ui %} ui{% endif %}">
 {% if ui %}<div class="bar">
-<header><h2>لوحة الحسابات <small>{{shown.replace('_',' ← ')}}</small></h2><div>
-<button onclick="top.location.href='/reports/accounts/search'">بحث وتصدير</button><select onchange="if(this.value)top.location.href=this.value"><option value="">التقارير السابقة</option><option value="/reports/daily">يومي</option><option value="/reports/monthly">شهري</option>{% for u,n in oldr %}<option value="{{u}}">{{n}}</option>{% endfor %}</select>
-<select id="o" title="اتجاه الورقة"><option value="l">أفقي</option><option value="p" {{'selected' if o=='p'}}>عمودي</option></select>
+<header><h2>لوحة الحسابات <small>{{shown.replace('_',' ← ')}}</small></h2><div><span class="grp"><em>تنقّل</em><button type="button" onclick="if(history.length>1)history.back();else top.location.href='/dashboard'">→ رجوع</button><button type="button" onclick="top.location.href='/dashboard'">🏠 الرئيسية</button>
+</span><span class="grp"><em>بحث وتقارير</em><button onclick="top.location.href='/reports/accounts/search'">بحث وتصدير</button><select onchange="if(this.value)top.location.href=this.value"><option value="">التقارير السابقة</option><option value="/reports/daily">يومي</option><option value="/reports/monthly">شهري</option>{% for u,n in oldr %}<option value="{{u}}">{{n}}</option>{% endfor %}</select>
+</span><span class="grp"><em>طباعة وإرسال</em><select id="o" title="اتجاه الورقة"><option value="l">أفقي</option><option value="p" {{'selected' if o=='p'}}>عمودي</option></select>
 <label class="ck" title="خاص بملخص الشهر"><input type="checkbox" id="il" {{'checked' if il}} onchange="try{localStorage.accIl=this.checked?1:0}catch(e){};location.search=location.search.replace(/[&?]il=[0-9]/,'')+'&il='+(this.checked?1:0)"> مع أجور الإجازة</label>
 <button onclick="pdf('view=1')">معاينة</button><button onclick="pdf('')">تنزيل PDF</button><button onclick="share()">واتساب</button>
-<button class="alt" id="be" onclick="edit()">تعديل</button><button class="ok" id="bs" onclick="save()" hidden>حفظ التعديلات</button></div></header>
+</span><span class="grp"><em>تعديل</em><button class="alt" id="be" onclick="edit()">تعديل</button><button class="ok" id="bs" onclick="save()" hidden>حفظ التعديلات</button></span></div></header>
 <style>.qs{background:#fff;border:2px solid #205072;border-radius:12px;padding:10px 14px;margin:8px 0}.qs .r{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}.qs b{min-width:110px;color:#205072}.qs a{border:1px solid #205072;border-radius:18px;padding:5px 14px;color:#205072;text-decoration:none}.qs a.sel{background:#205072;color:#fff}#qq{flex:1;min-width:220px;font-size:15px}
 .ui .tiles div{padding:6px 10px}.ui .tiles b{font-size:18px}.ui .tiles div:nth-child(5){background:#dcfce7}.ui .tiles div:nth-child(6){background:#ffedd5}.qs{padding:4px 10px!important}.qs .r{flex-wrap:nowrap!important;overflow-x:auto;margin:2px 0!important;white-space:nowrap}.qs a{padding:2px 12px!important}.ui header{padding:5px 16px}.ui .tiles{margin:6px 0}.ui .tiles div{display:flex;justify-content:space-between;align-items:center}.ui .tiles b{display:inline}.ui .al{padding:3px 12px;margin-bottom:4px}.ui nav{padding:2px}.ui nav a{padding:4px 14px}.ui section{padding:6px 10px;margin-top:4px}.ui section .q{width:auto;margin:0}.ui section form{margin:0}.ui section label{flex-direction:row;align-items:center}.ui section input,.ui section select,.ui section button{padding:3px 8px}.ui #view.on{gap:8px 20px;align-items:center}.ui>h2{margin:8px 0 4px;font-size:16px}.ui>h3{margin:6px 0;padding:4px 12px}.ui .cap{font-size:12px;color:#475569;margin-top:4px}.ui .tiles{margin:2px 0 4px}.ui .act{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}.ui .act button{font-weight:bold;padding:6px 22px}.ui .act .wa{background:#15803d;border-color:#15803d}.ui header button.main{background:#15803d;color:#fff!important;font-weight:bold}</style>
 <div class="qs"><div class="r"><button type="button" onclick="mv(-1)">‹ السابق</button><input type="month" id="qm" value="{{p[:7]}}" onchange="mv(0)"><button type="button" onclick="mv(1)">التالي ›</button><input id="qq" placeholder="اكتب اسم مختبر أو طبيب فاحص ثم Enter" oninput="flt()" onkeydown="if(event.key==='Enter'){var a=[...document.querySelectorAll('.qs a')].find(x=>!x.hidden);if(a&&this.value)a.click()}"></div>
@@ -521,6 +521,31 @@ var b=[...document.querySelectorAll('header button')].find(x=>x.textContent.trim
 <script>addEventListener('DOMContentLoaded',function(){document.querySelectorAll('.ui tr').forEach(function(r){if(r.textContent.indexOf('الصافي')<0||r.cells.length>2)return;[].forEach.call(r.cells,function(c){if(/^\\s*(-\\s?[\\d,]+|[\\d,]+\\s?-)\\s*$/.test(c.textContent))[].forEach.call(r.cells,function(x){x.classList.add('neg')})})})})</script>
 <style>.ui details.more{display:inline-block;position:relative}.ui details.more>summary{cursor:pointer;border:1px solid #205072;border-radius:8px;padding:7px 16px;color:#205072;font-weight:700}.ui details.more>div{position:absolute;bottom:calc(100% + 6px);inset-inline-end:0;background:#fff;border:1px solid #205072;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;min-width:220px;z-index:30;box-shadow:0 6px 20px #0003}</style>
 <script>addEventListener('load',function(){var c=document.querySelectorAll('.ui .cap'),n=c[1]&&c[1].nextElementSibling;if(n){var x=document.createElement('details'),y=document.createElement('summary');y.textContent='📅 '+c[1].textContent;y.style.cssText='cursor:pointer;font-weight:700;color:#205072';c[1].before(x);x.append(y,n);c[1].style.display='none'}var a=document.querySelector('.ui .act');if(!a)return;var m=[].filter.call(a.querySelectorAll('button'),function(b){var t=b.textContent.trim();return t==='Excel'||t==='طباعة PDF'||t.indexOf('بالواتساب')>-1||t.indexOf('تقرير الأطباء')===0||t.indexOf('لكل طبيب')>-1});if(!m.length)return;var d=document.createElement('details');d.className='more';d.innerHTML='<summary>المزيد ▴</summary><div></div>';a.appendChild(d);m.forEach(function(b){d.lastChild.appendChild(b)})})</script>
+<style>/* v490: كل أزرار التصدير بمكان واحد مقسمة — نقل فقط، ما ينمسح شي */
+.ui .act.xbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin:8px 0}
+.xbar fieldset{display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-content:flex-start;margin:0;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:6px 10px 10px;background:#f8fafc}
+.xbar legend{font-weight:700;color:#205072;padding:0 6px}
+.ui .act.xbar button{padding:6px 12px}
+.xbar select{max-width:100%}
+.xbar label.ck{flex-direction:row;color:#475569}
+@media print{.ui .act.xbar{display:none}}</style>
+<script>addEventListener('load',function(){
+var a=document.querySelector('.ui .act');if(!a)return;
+function box(t){var f=document.createElement('fieldset'),l=document.createElement('legend');l.textContent=t;f.appendChild(l);return f}
+var per=box('طباعة وإرسال هذه الفترة'),doc=box('الأطباء الفاحصين'),day=box('يوم محدد'),other=box('أخرى');
+var g=[].filter.call(document.querySelectorAll('.ui header .grp'),function(x){return x.querySelector('#o')})[0];
+if(g){[].slice.call(g.children).forEach(function(c){if(c.tagName!=='EM')per.appendChild(c)});g.remove()}
+var m=a.querySelector('details.more');
+var items=[].slice.call(a.children).filter(function(c){return c!==m}).concat(m?[].slice.call(m.lastChild.children):[]);
+items.forEach(function(c){
+var k=(c.getAttribute('onclick')||'')+(c.getAttribute('onchange')||'');
+if(c.classList.contains('dayb'))day.appendChild(c);
+else if(k.indexOf('allPdf')>-1||k.indexOf('allFiles')>-1||k.indexOf("'exam'")>-1)doc.appendChild(c);
+else if(k.indexOf('pdf(')>-1||k.indexOf('share(')>-1||k.indexOf('xl(')>-1||k.indexOf('xopen(')>-1)per.appendChild(c);
+else other.appendChild(c)});
+if(m)m.remove();
+[per,doc,day,other].forEach(function(f){if(f.children.length>1)a.appendChild(f)});
+a.classList.add('xbar')})</script>
 {% endif %}"""
 
 def lis(name):

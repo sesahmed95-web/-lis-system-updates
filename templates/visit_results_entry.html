@@ -476,7 +476,7 @@
           <span class="badge badge-{{ ot['status'] }}">{{ ot['status'] }}</span>
         </div>
       </div>
-      <p class="muted" style="margin:4px 0 10px;">{{ t('barcode') }}: <span class="mono">{{ ot['barcode'] }}</span></p>
+      <p class="muted" style="margin:4px 0 10px;">{{ t('barcode') }}: <span class="mono">{{ ot['barcode'] or '—' }}</span></p>
 
       <div class="form-field" style="max-width:260px; margin-bottom:10px;">
         <label style="font-size:0.85em;">الجهاز (Analyzer) — اختياري</label>

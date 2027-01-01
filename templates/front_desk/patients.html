@@ -31,8 +31,8 @@ function lisPatientCard(pid, a){
         <td class="pc-open" style="cursor:pointer;" title="فتح بطاقة المريض" onclick="return lisPatientCard({{ p['id'] }}, this.querySelector('a'));"><a href="{{ url_for('patient_history', patient_id=p['id']) }}" title="فتح بطاقة المريض" style="color:inherit; text-decoration:underline; text-decoration-style:dotted;" onclick="event.stopPropagation(); return lisPatientCard({{ p['id'] }}, this);">{{ p['full_name'] }}</a></td>
         <td class="pc-open" style="cursor:pointer;" title="فتح بطاقة المريض" onclick="return lisPatientCard({{ p['id'] }}, this.parentNode.querySelector('a'));">{{ p['gender'] }}</td>
         <td class="pc-open" style="cursor:pointer;" title="فتح بطاقة المريض" onclick="return lisPatientCard({{ p['id'] }}, this.parentNode.querySelector('a'));">{{ p['age'] }}</td>
-        <td class="mono">{{ p['phone'] }}</td>
-        <td class="mono">{{ p['national_id'] }}</td>
+        <td class="mono">{{ p['phone'] or '' }}</td>
+        <td class="mono">{{ p['national_id'] or '' }}</td>
         <td>
           <a class="btn small secondary" href="{{ url_for('patient_edit', patient_id=p['id']) }}">{{ t('edit_patient') }}</a>
           <a class="btn small secondary" href="{{ url_for('patient_history', patient_id=p['id']) }}">📜 سجل الزيارات</a>

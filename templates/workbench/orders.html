@@ -97,7 +97,7 @@
         </td>
         <td class="og-dept">{{ ot['department'] }}</td>
         
-        <td class="mono">{{ ot['barcode'] }}</td>
+        <td class="mono">{{ ot['barcode'] or '—' }}</td>
         <td><span class="badge badge-{{ ot['status'] }}">{{ ot['status'] }}</span></td>
         <td>
           <div class="acts">

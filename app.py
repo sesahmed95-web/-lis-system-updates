@@ -1723,7 +1723,7 @@ table tbody tr:hover>td{box-shadow:inset 0 0 0 100px rgba(56,189,248,.08)}
 <script id="lis-ui476-js">(function(){
 var R=/^\s*(-\s?\d[\d,]*(\.\d+)?|\d[\d,]*(\.\d+)?\s?-)\s*$/;
 function run(){try{
- document.querySelectorAll('h1,h2,h3,div,span,p').forEach(function(e){if(!e.closest('table')&&/^\s*Welcome,/.test(e.textContent)){var a=e;while(a&&a!==document.body){if(a.offsetHeight>420&&a.offsetHeight<800){a.classList.add('lis-hero');break;}a=a.parentElement;}}});
+ document.querySelectorAll('h1,h2,h3,div,span,p').forEach(function(e){if(!e.closest('table')&&/^\s*(Welcome|مرحباً)\s*[,،]/.test(e.textContent)){var a=e.closest('.dash-hero');if(a)a.classList.add('lis-hero');}});
  document.querySelectorAll('div,span,b,strong,td').forEach(function(e){
   if(e.children.length||e.isContentEditable)return;
   var n=R.test(e.textContent),p=e.parentElement,net=p&&p.textContent.length<60&&p.textContent.indexOf('الصافي')>-1;
@@ -2389,7 +2389,7 @@ def log_action(action, entity, entity_id, details=""):
 
 
 def next_registration_number(db):
-    row = db.execute("SELECT MAX(registration_number) AS m FROM visits").fetchone()
+    row = db.execute("SELECT MAX(CAST(registration_number AS INTEGER)) AS m FROM visits").fetchone()
     return (row["m"] or 18999) + 1
 
 
@@ -2534,6 +2534,10 @@ def landing_enter(interface):
     if interface not in ("reception", "lab", "both"):
         return redirect(url_for("landing"))
     db = get_db()
+    if interface == "both" and not session.get("designer_id"):
+        _gate = _lis_both_gate(db, url_for("landing_enter", interface="both"))
+        if _gate is not None:
+            return _gate
     if interface != "both":
         stored_hash = get_setting(db, f"interface_{interface}_password_hash", "")
         if stored_hash:
@@ -2732,6 +2736,10 @@ def interface_set():
         flash("اختيار غير صحيح.")
         return redirect(url_for("interface_choose"))
     db = get_db()
+    if choice == "both" and session.get("interface") != "both" and not session.get("designer_id"):
+        _gate = _lis_both_gate(db, url_for("interface_set"))
+        if _gate is not None:
+            return _gate
     if choice != "both":
         setting_key = f"interface_{choice}_password_hash"
         stored_hash = get_setting(db, setting_key, "")
@@ -3430,8 +3438,9 @@ def recent_visits_page():
     recent_visits = db.execute(
         "SELECT v.id, v.registration_number, p.id as patient_id, p.full_name, v.status, v.created_at "
         "FROM visits v JOIN patients p ON p.id=v.patient_id "
-        "ORDER BY v.id DESC LIMIT 100"
+        "ORDER BY v.id DESC LIMIT " + str(_lis_limit(100))
     ).fetchall()
+    _lis_mark(recent_visits)
     return render_template("front_desk/recent_visits.html", recent_visits=recent_visits)
 
 
@@ -3510,14 +3519,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v483", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v491", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v483", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v491", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -3621,7 +3630,7 @@ def new_visit():
         is_home_visit = 1 if request.form.get("is_home_visit") == "1" else 0
         home_visit_address = request.form.get("home_visit_address", "") if is_home_visit else ""
         try:
-            home_visit_fee = float(request.form.get("home_visit_fee") or 0) if is_home_visit else 0.0
+            home_visit_fee = _lis_num(request.form.get("home_visit_fee")) if is_home_visit else 0.0
         except ValueError:
             home_visit_fee = 0.0
         examining_doctor = request.form.get("examining_doctor", "")
@@ -3804,7 +3813,7 @@ def new_visit():
         # يُسجَّل كدفعة فعلية بجدول payments (نفس آلية /billing/pay) حتى يظهر
         # بسجلات المحاسبة والتقارير، و"الباقي" يُحسب تلقائيًا من الفرق.
         try:
-            paid_amount = float(request.form.get("paid_amount") or 0)
+            paid_amount = _lis_num(request.form.get("paid_amount"))
         except ValueError:
             paid_amount = 0.0
         paid_amount = max(0.0, paid_amount)
@@ -4629,8 +4638,9 @@ def patients_list():
     if q:
         query += "WHERE full_name LIKE ? OR phone LIKE ? OR national_id LIKE ? "
         params = [f"%{q}%", f"%{q}%", f"%{q}%"]
-    query += "ORDER BY id DESC LIMIT 200"
+    query += "ORDER BY id DESC LIMIT " + str(_lis_limit(200))
     patients = db.execute(query, params).fetchall()
+    _lis_mark(patients)
     return render_template("front_desk/patients.html", patients=patients, q=q)
 
 
@@ -5628,6 +5638,8 @@ def api_visit_pay(visit_id):
         return jsonify({"ok": False, "error": "المبلغ غير صالح"}), 400
     if amount <= 0:
         return jsonify({"ok": False, "error": "أدخل مبلغًا أكبر من صفر"}), 400
+    if _lis_dup_payment(inv["id"], amount):
+        return jsonify({"ok": False, "error": "نفس المبلغ انسجل قبل ثواني — ما تكرر الدفع."}), 409
     now = datetime.now().isoformat(timespec="seconds")
     new_paid = float(inv["paid_amount"] or 0) + amount
     status = "Paid" if new_paid >= float(inv["total_amount"] or 0) else "Partial"
@@ -5875,9 +5887,10 @@ def results_list():
         # البحث (q) يبقى يشوف كل شي. ?all=1 يعرض الكل.
         if request.args.get("all") != "1":
             query += "HAVING SUM(CASE WHEN ot.status NOT IN ('Completed', 'Verified') THEN 1 ELSE 0 END) > 0 "
-    query += "ORDER BY v.id DESC LIMIT 200"
+    query += "ORDER BY v.id DESC LIMIT " + str(_lis_limit(200))
     q_params = [f"%{q}%", _scan_like(q), f"%{q}%"] if q else []
     rows = db.execute(query, q_params).fetchall()
+    _lis_mark(rows)
     return render_template("front_desk/results.html", rows=rows, filter_type=filter_type,
                             filter_label=filter_label, q=q)
 
@@ -5921,7 +5934,8 @@ def completed_results():
         "(SELECT COUNT(*) FROM order_tests ot3 JOIN orders o3 ON o3.id = ot3.order_id WHERE o3.visit_id = v.id) as total_tests "
         "FROM order_tests ot JOIN orders o ON o.id = ot.order_id JOIN visits v ON v.id = o.visit_id "
         "JOIN patients p ON p.id = v.patient_id JOIN test_definitions td ON td.id = ot.test_definition_id "
-        "WHERE " + " AND ".join(where) + " GROUP BY v.id ORDER BY v.id DESC LIMIT 200", params).fetchall()
+        "WHERE " + " AND ".join(where) + " GROUP BY v.id ORDER BY v.id DESC LIMIT " + str(_lis_limit(200)), params).fetchall()
+    _lis_mark(rows)
     visits = []
     for r in rows:
         tests = []
@@ -6065,9 +6079,10 @@ def global_result_search():
             "JOIN visits v ON v.id = o.visit_id "
             "JOIN patients p ON p.id = v.patient_id "
             "WHERE p.full_name LIKE ? OR CAST(v.registration_number AS TEXT) LIKE ? OR ot.barcode LIKE ? "
-            "ORDER BY ot.id DESC LIMIT 100",
+            "ORDER BY ot.id DESC LIMIT " + str(_lis_limit(100)),
             (f"%{q}%", _scan_like(q), f"%{q}%"),
         ).fetchall()
+        _lis_mark(rows)
     return render_template("search_results.html", q=q, rows=rows)
 
 
@@ -6134,8 +6149,9 @@ def followups_list():
     if status_filter:
         query += "WHERE f.status = ? "
         params.append(status_filter)
-    query += "ORDER BY f.id DESC LIMIT 200"
+    query += "ORDER BY f.id DESC LIMIT " + str(_lis_limit(200))
     rows = db.execute(query, params).fetchall()
+    _lis_mark(rows)
     return render_template("front_desk/followups.html", rows=rows, status_filter=status_filter)
 
 
@@ -6163,7 +6179,7 @@ def doctors_list():
             "VALUES (?, ?, ?, ?, ?)",
             (request.form.get("full_name", "").strip(), request.form.get("specialty"),
              _v309_ascii_digits(request.form.get("phone")), request.form.get("email"),
-             float(request.form.get("commission_percent") or 0)),
+             _lis_num(request.form.get("commission_percent"))),
         )
         db.commit()
         flash("Doctor added.")
@@ -6509,8 +6525,9 @@ def visits_list():
         params.append(today)
     if conditions:
         query += "WHERE " + " AND ".join(conditions) + " "
-    query += "ORDER BY v.created_at DESC, v.id DESC LIMIT 100"
+    query += "ORDER BY v.created_at DESC, v.id DESC LIMIT " + str(_lis_limit(100))
     visits = db.execute(query, params).fetchall()
+    _lis_mark(visits)
     # عمود "التحاليل": كل تحاليل الزيارة بسعر كل تحليل (بنفس سطر المريض)
     visit_tests = {}
     _vids = [v["id"] for v in visits]
@@ -6702,7 +6719,7 @@ def visit_edit(visit_id):
         is_home_visit = 1 if request.form.get("is_home_visit") == "1" else 0
         home_visit_address = request.form.get("home_visit_address", "") if is_home_visit else ""
         try:
-            home_visit_fee = float(request.form.get("home_visit_fee") or 0) if is_home_visit else 0.0
+            home_visit_fee = _lis_num(request.form.get("home_visit_fee")) if is_home_visit else 0.0
         except ValueError:
             home_visit_fee = 0.0
         db.execute(
@@ -6791,8 +6808,8 @@ def visit_edit(visit_id):
 
         elif doctor_changed:
             db.execute("UPDATE order_tests SET doctor_id=? WHERE order_id=?", (referring_doctor_id, order["id"]))
-        extra_charges = float(request.form.get("extra_charges") or 0)
-        discount_amount = float(request.form.get("discount_amount") or 0)
+        extra_charges = _lis_num(request.form.get("extra_charges"))
+        discount_amount = _lis_num(request.form.get("discount_amount"))
         new_total = db.execute(
             "SELECT COALESCE(SUM(ot.price),0) as total FROM order_tests ot WHERE ot.order_id=?",
             (order["id"],),
@@ -6860,7 +6877,7 @@ def visit_update_test_price(visit_id, order_test_id):
         flash("This invoice is locked and cannot be edited.")
         return redirect(url_for("visit_edit", visit_id=visit_id))
     try:
-        new_price = float(request.form.get(f"price_{order_test_id}"))
+        new_price = _lis_num(request.form.get(f"price_{order_test_id}"), None)
     except (TypeError, ValueError):
         flash("Invalid price.")
         return redirect(url_for("visit_edit", visit_id=visit_id))
@@ -8104,7 +8121,7 @@ def api_public_completed_today():
         "LIMIT 30"
     ).fetchall()
     return jsonify([
-        {"order_test_id": r["order_test_id"], "patient_name": r["full_name"],
+        {"order_test_id": r["order_test_id"], "patient_name": _lis_public_name(db, r["full_name"]),
          "test_name": r["test_name"], "completed_at": r["completed_at"]}
         for r in rows
     ])
@@ -11057,8 +11074,9 @@ def orders_list():
         params.append(order_date)
     if conditions:
         query += "WHERE " + " AND ".join(conditions) + " "
-    query += "ORDER BY ot.id DESC LIMIT 400"
+    query += "ORDER BY ot.id DESC LIMIT " + str(_lis_limit(400))
     order_tests = db.execute(query, params).fetchall()
+    _lis_mark(order_tests)
     fee_waiver_configured = bool(get_setting(db, "fee_waiver_password_hash", ""))
     # تجميع كل مريض (زيارة) بعنوان واحد وتحته تحاليله — بنفس ترتيب الأحدث أولاً
     groups, by_visit = [], {}
@@ -16264,8 +16282,9 @@ def pdf_archive_delete(visit_id):
 def whatsapp_queue():
     db = get_db()
     rows = db.execute(
-        "SELECT * FROM whatsapp_sends ORDER BY id DESC LIMIT 200"
+        "SELECT * FROM whatsapp_sends ORDER BY id DESC LIMIT " + str(_lis_limit(200))
     ).fetchall()
+    _lis_mark(rows)
     return render_template("whatsapp_queue.html", rows=rows)
 
 
@@ -16386,7 +16405,7 @@ def rates():
             code = request.form.get("new_code", "").strip()
             name = request.form.get("new_name", "").strip()
             department = request.form.get("new_department", "").strip()
-            price = float(request.form.get("new_price") or 0)
+            price = _lis_num(request.form.get("new_price"))
             if not code or not name:
                 flash("الكود والاسم مطلوبان لإضافة تحليل جديد.")
             else:
@@ -16411,7 +16430,7 @@ def rates():
             return redirect(url_for("rates"))
 
         test_id = request.form.get("test_id")
-        price = float(request.form.get("price") or 0)
+        price = _lis_num(request.form.get("price"))
         db.execute("UPDATE test_definitions SET price=? WHERE id=?", (price, test_id))
         db.commit()
         flash("Price updated.")
@@ -16456,8 +16475,9 @@ def invoices_list():
         "SELECT i.id, i.total_amount, i.discount_amount, i.paid_amount, i.status, i.created_at, i.is_locked, "
         "p.full_name as patient_name, v.registration_number, v.id as visit_id "
         "FROM invoices i JOIN visits v ON v.id = i.visit_id JOIN patients p ON p.id = v.patient_id "
-        "ORDER BY i.id DESC LIMIT 200"
+        "ORDER BY i.id DESC LIMIT " + str(_lis_limit(200))
     ).fetchall()
+    _lis_mark(rows)
     return render_template("billing/invoices.html", rows=rows)
 
 
@@ -16482,7 +16502,10 @@ def apply_discount(invoice_id):
     if inv and inv["is_locked"]:
         flash("Invoice is locked. Reopen it first to make changes.")
         return redirect(url_for("invoices_list"))
-    amount = float(request.form.get("discount_amount") or 0)
+    amount = _lis_num(request.form.get("discount_amount"))
+    if amount < 0:
+        flash("الخصم ما يصير بالسالب — ما تغيّر شي.")
+        return redirect(url_for("invoices_list"))
     db.execute("UPDATE invoices SET discount_amount=? WHERE id=?", (amount, invoice_id))
     db.commit()
     log_action("Discount", "invoice", invoice_id, f"amount={amount}")
@@ -16509,9 +16532,13 @@ def registers():
 @login_required
 def pay_invoice(visit_id):
     db = get_db()
-    amount = float(request.form.get("amount") or 0)
+    amount = _lis_num(request.form.get("amount"))
     invoice = db.execute("SELECT * FROM invoices WHERE visit_id=?", (visit_id,)).fetchone()
-    if invoice:
+    if invoice and amount <= 0:
+        flash("أدخل مبلغًا أكبر من صفر — ما انسجل شي.")
+    elif invoice and _lis_dup_payment(invoice["id"], amount):
+        flash("نفس المبلغ انسجل قبل ثواني — ما تكرر الدفع.")
+    elif invoice:
         now = datetime.now().isoformat(timespec="seconds")
         db.execute("INSERT INTO payments (invoice_id, amount, method, user_id, paid_at) "
                    "VALUES (?, ?, 'Cash', ?, ?)", (invoice["id"], amount, session.get("user_id"), now))
@@ -16620,8 +16647,9 @@ def suggestions_list():
         "SELECT s.id, s.content, s.test_parameter_id, tp.name as param_name, td.name as test_name, "
         "td.id as test_definition_id FROM suggestions s "
         "JOIN test_parameters tp ON tp.id = s.test_parameter_id "
-        "JOIN test_definitions td ON td.id = tp.test_definition_id ORDER BY td.name LIMIT 200"
+        "JOIN test_definitions td ON td.id = tp.test_definition_id ORDER BY td.name LIMIT " + str(_lis_limit(200))
     ).fetchall()
+    _lis_mark(rows)
     parameters = db.execute(
         "SELECT tp.id, tp.name, td.name as test_name, td.id as test_definition_id FROM test_parameters tp "
         "JOIN test_definitions td ON td.id = tp.test_definition_id ORDER BY td.name"
@@ -16725,8 +16753,9 @@ def mapcodes_list():
     rows = db.execute(
         "SELECT m.*, tp.name as param_name, td.name as test_name FROM mapcodes m "
         "JOIN test_parameters tp ON tp.id = m.test_parameter_id "
-        "JOIN test_definitions td ON td.id = tp.test_definition_id ORDER BY td.name LIMIT 200"
+        "JOIN test_definitions td ON td.id = tp.test_definition_id ORDER BY td.name LIMIT " + str(_lis_limit(200))
     ).fetchall()
+    _lis_mark(rows)
     parameters = db.execute(
         "SELECT tp.id, tp.name, td.name as test_name FROM test_parameters tp "
         "JOIN test_definitions td ON td.id = tp.test_definition_id ORDER BY td.name"
@@ -17298,8 +17327,9 @@ def reference_ranges():
         "JOIN test_parameters tp ON tp.id = rr.test_parameter_id "
         "JOIN test_definitions td ON td.id = tp.test_definition_id "
         "LEFT JOIN patients p ON p.id = rr.patient_id "
-        "ORDER BY td.name LIMIT 200"
+        "ORDER BY td.name LIMIT " + str(_lis_limit(200))
     ).fetchall()
+    _lis_mark(ranges)
     parameters = db.execute(
         "SELECT tp.id, tp.name, tp.highlight, tp.unit, tp.unit2, tp.unit2_factor, td.name as test_name "
         "FROM test_parameters tp "
@@ -17492,7 +17522,7 @@ def rename_test_definition(test_id):
 def update_test_price(test_id):
     db = get_db()
     try:
-        price = float(request.form.get("price") or request.json.get("price"))
+        price = _lis_num(request.form.get("price") or request.json.get("price"), None)
     except (TypeError, ValueError):
         return {"ok": False, "error": "invalid price"}, 400
     db.execute("UPDATE test_definitions SET price=? WHERE id=?", (price, test_id))
@@ -17913,7 +17943,7 @@ def test_catalog():
         department = request.form.get("department", "").strip()
         report_group = request.form.get("report_group", "").strip()
         sample_type = request.form.get("sample_type", "").strip()
-        price = float(request.form.get("price") or 0)
+        price = _lis_num(request.form.get("price"))
         is_examining_test = 1 if request.form.get("is_examining_test") else 0
         params_raw = request.form.get("parameters", "").strip()
 
@@ -18044,7 +18074,7 @@ def api_quick_add_test_with_price():
     db = get_db()
     name = (request.form.get("name") or "").strip()
     try:
-        price = float(request.form.get("price") or 0)
+        price = _lis_num(request.form.get("price"))
     except ValueError:
         price = 0
     if not name:
@@ -26544,6 +26574,183 @@ def _v456_once():
 
 
 app.before_request_funcs.setdefault(None, []).insert(0, _v456_once)   # قبل أي فحص ممكن يرجّع رد مبكر
+
+
+# ------------------------------------------------------------------ v484
+# إضافات الحماية وسهولة الاستعمال (ما انحذف أي شي).
+import urllib.parse
+
+
+class LisBadNumber(ValueError):
+    pass
+
+
+def _lis_num(value, default=0.0):
+    """رقم من حقل: يقبل الأرقام العربية وفاصلة الآلاف (10,000). فاضي = default (None = خطأ)."""
+    text = str(value if value is not None else "").strip()
+    if not text:
+        if default is None:
+            raise LisBadNumber("فارغ")
+        return default
+    text = text.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬،", "01234567890123456789.,,"))
+    if re.fullmatch(r"-?\d{1,3}(,\d{3})+(\.\d+)?", text):
+        text = text.replace(",", "")
+    try:
+        number = float(text)
+    except ValueError:
+        raise LisBadNumber(text)
+    if number != number or number in (float("inf"), float("-inf")):
+        raise LisBadNumber(text)
+    return number
+
+
+def _lis_message_page(title, body, code):
+    page = ('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title>'
+            '<body style="font:16px Tahoma,sans-serif;background:#f1f5f9;padding:24px">'
+            '<div style="max-width:460px;margin:auto;background:#fff;padding:20px;border-radius:10px">'
+            '<h3>' + title + '</h3><p>' + body + '</p>'
+            '<button onclick="history.back()">رجوع</button> <a href="/">الرئيسية</a></div></body></html>')
+    return page, code
+
+
+def _lis_wants_json():
+    return request.path.startswith("/api/") or request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+
+@app.errorhandler(LisBadNumber)
+def _lis_bad_number(exc):
+    msg = "رقم غير صحيح بأحد الحقول. اكتب الرقم مثل 10000 أو 10,000 — ما انحفظ شي."
+    if _lis_wants_json():
+        return jsonify(ok=False, error=msg), 400
+    return _lis_message_page("رقم غير صحيح", msg, 400)
+
+
+@app.errorhandler(500)
+def _lis_server_error(exc):
+    # فلاسك يسجّل التفاصيل بـ error_log.txt قبل ما يوصل هنا؛ هنا بس شكل الرسالة
+    msg = "صار خطأ بهذي العملية. تفاصيله انحفظت بملف error_log.txt — دزّه للمطوّر."
+    if _lis_wants_json():
+        return jsonify(ok=False, error=msg), 500
+    return _lis_message_page("صار خطأ", msg, 500)
+
+
+_LIS_PAY_SEEN = {}
+_LIS_PAY_LOCK = threading.Lock()
+
+
+def _lis_dup_payment(invoice_id, amount, window=8):
+    now = time.time()
+    key = (invoice_id, round(float(amount), 3))
+    with _LIS_PAY_LOCK:
+        last = _LIS_PAY_SEEN.get(key, 0)
+        if now - last < window:
+            return True
+        _LIS_PAY_SEEN[key] = now
+    return False
+
+
+def _lis_both_gate(db, action):
+    """واجهة «الاثنين معًا» تطلب كلمة مرور كل واجهة مضبوط إلها رمز. None = مسموح."""
+    need = []
+    for key, label in (("reception", "كلمة مرور الاستقبال"), ("lab", "كلمة مرور المختبر")):
+        stored = get_setting(db, "interface_%s_password_hash" % key, "")
+        if stored:
+            need.append((key, label, stored))
+    if not need:
+        return None
+    who = (request.remote_addr, "__both__")
+    wait = _lis_login_wait(_LIS_LOGIN_FAILS, who, time.time())
+    typed = [request.form.get(n) or "" for n in ("password", "pw_reception", "pw_lab")]
+    typed = [t for t in typed if t]
+    error = ""
+    if wait:
+        error = "محاولات خاطئة كثيرة. انتظر %d ثانية." % wait
+    elif typed:
+        hashes = [hash_password(t) for t in typed]
+        if all(stored in hashes for _k, _l, stored in need):
+            _lis_login_wait(_LIS_LOGIN_FAILS, who, time.time(), failed=False)
+            return None
+        _lis_login_wait(_LIS_LOGIN_FAILS, who, time.time(), failed=True)
+        error = "كلمة المرور غير صحيحة."
+    return render_template_string(
+        '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><title>الاثنين معًا</title>'
+        '<body style="font:16px Tahoma,sans-serif;background:#f1f5f9;padding:24px">'
+        '<form method="post" action="{{ action }}" style="max-width:360px;margin:auto;background:#fff;padding:20px;border-radius:10px">'
+        '<h3>الدخول للاستقبال والمختبر معًا</h3><p style="color:#b91c1c">{{ error }}</p>'
+        '<input type="hidden" name="interface" value="both">'
+        '<input type="hidden" name="operator_name" value="{{ operator }}">'
+        '{% for key, label, _h in need %}<label>{{ label }}<input type="password" name="pw_{{ key }}" required '
+        'style="display:block;width:100%;box-sizing:border-box;padding:8px;margin:4px 0 12px"></label>{% endfor %}'
+        '<button>دخول</button> <a href="/">رجوع</a></form></body></html>',
+        action=action, error=error, need=need, operator=request.form.get("operator_name", ""))
+
+
+def _lis_public_name(db, full_name):
+    """شاشة العرض بدون دخول: الاسم الأول + أول حرف من الثاني."""
+    if session.get("designer_id") or "interface" in session or get_setting(db, "public_board_full_names", "") == "1":
+        return full_name
+    parts = (full_name or "").split()
+    if len(parts) < 2:
+        return full_name
+    return "%s %s." % (parts[0], parts[1][:1])
+
+
+def _lis_limit(base):
+    """عدد الأسطر بالقائمة: الافتراضي base، ويزيد بزر «عرض المزيد» (?show=)."""
+    try:
+        wanted = int(request.args.get("show") or base)
+    except (ValueError, TypeError):
+        wanted = base
+    g.lis_limit = (base, max(base, min(wanted, 20000)))
+    return g.lis_limit[1]
+
+
+def _lis_mark(rows):
+    info = g.get("lis_limit")
+    if info and len(rows) >= info[1]:
+        g.lis_more = info
+
+
+@app.after_request
+def _lis_more_button(response):
+    info = g.get("lis_more")
+    if (not info or request.method != "GET" or response.status_code != 200
+            or response.mimetype != "text/html" or response.direct_passthrough):
+        return response
+    base, shown = info
+    args = request.args.to_dict()
+    args["show"] = str(shown + base)
+    href = html_escape(request.path + "?" + urllib.parse.urlencode(args), quote=True)
+    bar = ('<div dir="rtl" style="text-align:center;margin:14px;font:14px Tahoma,sans-serif">'
+           'المعروض %d سطر — <a href="%s" style="font-weight:bold">عرض المزيد</a></div>') % (shown, href)
+    page = response.get_data(as_text=True)
+    cut = page.rfind("</body>")
+    if cut >= 0:
+        response.set_data(page[:cut] + bar + page[cut:])
+    return response
+
+
+@app.after_request
+def _v487_default_password_warning(resp):
+    """تنبيه بالشاشة الرئيسية ما دام حساب admin على كلمة المرور الافتراضية."""
+    try:
+        if request.path != "/dashboard" or resp.status_code != 200 or resp.mimetype != "text/html" or not session.get("user_id"):
+            return resp
+        from database import verify_password
+        r = get_db().execute("SELECT password_hash FROM users WHERE username='admin'").fetchone()
+        if not r or not verify_password(r["password_hash"], "admin123"):
+            return resp
+        head, sep, tail = resp.get_data(as_text=True).rpartition("</body>")
+        if sep:
+            box = ('<div dir="rtl" style="position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:9999;background:#fef2f2;color:#991b1b;'
+                   'border:2px solid #dc2626;border-radius:10px;padding:10px 16px;font:700 14px Tahoma">⚠️ حساب admin بعده على كلمة المرور الافتراضية (admin123). غيّرها من إدارة المستخدمين. '
+                   '<button type="button" onclick="this.parentNode.remove()" style="margin-inline-start:10px;cursor:pointer">إغلاق</button></div>')
+            resp.set_data(head + box + sep + tail)
+    except Exception:
+        app.logger.exception("v487 password warning")
+    return resp
 
 
 if __name__ == "__main__":
