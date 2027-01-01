@@ -2617,7 +2617,7 @@ window.lisRs = (function () {
   if (!ids.length) return;
   var bar = document.createElement('div');
   bar.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;border:1.5px dashed #0f766e;border-radius:10px;background:rgba(15,118,110,.06);';
-  bar.innerHTML = '<label class="btn small" style="cursor:pointer;margin:0;">🧾 رفع قصاصة الطبيب (Retic / Blood Film / BMA / BMB / سوائل)<input type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>' +
+  bar.innerHTML = '<label class="btn small" style="cursor:pointer;margin:0;">🧾 رفع قصاصة الطبيب (Retic / Blood Film / BMA / BMB / Fluids)<input type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;"></label>' +
     '<span class="sl-msg" style="font-size:12.5px;font-weight:700;flex:1;min-width:200px;"></span>';
   form.insertBefore(bar, form.firstChild);
   var msg = function (t, bad) { var x = bar.querySelector('.sl-msg'); x.textContent = t; x.style.color = bad ? '#b00020' : '#0a7a3b'; };
@@ -4373,4 +4373,47 @@ body:not(.v470-all) #visitResultsForm tr.uni-txt td:not(.v470-open)>textarea{cur
 #visitResultsForm .card p{margin:2px 0!important}
 #visitResultsForm td{padding-top:4px!important;padding-bottom:4px!important}
 }</style>
+<style>/* v492: صفحة النتائج مضغوطة — شكل ومكان فقط، ما ينمسح شي */
+@media screen{
+.rb-headcard{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px;row-gap:4px;padding:4px 12px!important}
+.rb-headcard>*{margin:0!important}
+.rb-headcard summary{padding-top:3px!important;padding-bottom:3px!important}
+#lisBar{row-gap:4px}
+#lisBar>.v492up{display:inline-flex;align-items:center;gap:6px;margin:0;padding:0;border:0;background:none}
+#lisRtPanel{padding:1px 10px!important;font-size:12px}
+#rbGrid .rb-box table td .lis-lf:empty{display:none!important}
+#rbGrid .rb-box .math-toolbar{gap:2px!important;margin:1px 0!important}
+#rbGrid .rb-box .math-toolbar button{padding:0 6px!important;min-width:24px!important;min-height:0!important;height:22px!important;margin:0!important;font-size:12px!important;box-shadow:none!important}
+#rbGrid .rb-box{padding-top:8px!important}
+#rbGrid .rb-box table td{padding-top:1px!important;padding-bottom:1px!important;height:auto!important;vertical-align:middle}
+#rbGrid .rb-box table td input:not([type=checkbox]):not([type=radio]){min-height:0!important;height:29px!important;padding-top:2px!important;padding-bottom:2px!important;margin-top:0!important;margin-bottom:0!important}
+}</style>
+<script>/* زر رفع القصاصة ينتقل لنفس شريط الأزرار (نفس الزر ونفس وظيفته) */
+addEventListener('load',function(){var h=document.querySelector('.rb-headcard'),bar=document.getElementById('lisBar'),s=document.querySelector('#visitResultsForm .sl-msg');
+if(bar&&s){var box=s.parentElement;box.removeAttribute('style');box.className='v492up';bar.appendChild(box)}});</script>
+<style>/* v494: رموز الكتابة بزر واحد + إخفاء زر Save المكرر برأس كل تحليل — إخفاء فقط، ما ينمسح شي */
+@media screen{
+body.v494-bar #rbGrid .rb-box>div:first-child>div>button[type=submit]{display:none!important}
+#rbGrid td:not(.v494-sym)>.math-toolbar,#rbGrid td:not(.v494-sym)>.conclusion-toolbar{display:none!important}
+body.v470-all #rbGrid td:not(.v494-sym)>.math-toolbar,body.v470-all #rbGrid td:not(.v494-sym)>.conclusion-toolbar{display:flex!important}
+body.v470-all #rbGrid .v494-btn{display:none!important}
+.v494-btn{display:block;margin:2px 0;padding:1px 10px;font-size:12px;cursor:pointer;border:1px solid #CBD5E1;border-radius:7px;background:#fff;color:#1F4E6E}
+}</style>
+<script>
+(function(){
+  function run(){
+    if(document.querySelector('#lisBar .v470')) document.body.classList.add('v494-bar');
+    Array.prototype.forEach.call(document.querySelectorAll('#rbGrid td'),function(td){
+      var first=td.querySelector(':scope>.math-toolbar,:scope>.conclusion-toolbar');
+      if(!first||td.querySelector(':scope>.v494-btn')) return;
+      var b=document.createElement('button'); b.type='button'; b.className='v494-btn'; b.tabIndex=-1;
+      function label(){var on=td.classList.contains('v494-sym'); b.textContent=on?'Ω إخفاء الرموز':'Ω رموز'; b.setAttribute('aria-expanded',on);}
+      b.addEventListener('mousedown',function(e){e.preventDefault();});
+      b.addEventListener('click',function(){td.classList.add('v470-open'); td.classList.toggle('v494-sym'); label();});
+      label(); td.insertBefore(b,first);
+    });
+  }
+  if(document.readyState==='complete') run(); else addEventListener('load',run);
+})();
+</script>
 {% endblock %}

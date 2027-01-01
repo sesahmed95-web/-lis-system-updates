@@ -7736,3 +7736,4 @@
 [2026-12-28T13:40:30] SLOW 20.2s GET /ledger/flags.json?refresh=1 (ledger_sync.flags_json)
 [2026-12-30T15:17:58] SLOW 2.1s POST /designer/update/check-now? (designer_update_check_now)
 [2026-12-30T16:16:37] SLOW 7.2s GET /front-desk/visits/56/print/full-report?autoprint=1 (print_visit_full_report)
+[2027-01-01T10:08:20] SLOW 2.2s POST /designer/update/check-now? (designer_update_check_now)
