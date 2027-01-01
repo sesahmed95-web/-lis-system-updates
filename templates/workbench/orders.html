@@ -229,4 +229,16 @@
       .catch(() => alert('تعذّر الاتصال بالسيرفر.'));
   }
 </script>
+<style id="og-compact">
+/* سطر واحد لكل تحليل، وزر السطر رابط هادئ حتى يبقى الزر البارز بس بعنوان المريض */
+.og-table .og-row td{padding-top:2px;padding-bottom:2px}
+.og-table .og-row .acts{flex-wrap:nowrap;justify-content:flex-end}
+.og-table .og-row .acts>*{margin-block:0}
+.og-table .og-row .acts a.btn.secondary[href*="result"]{background:none!important;border:0!important;box-shadow:none!important;color:#1F6FA6!important;text-decoration:underline;padding:2px 6px}
+.og-table .og-head td{padding-top:4px;padding-bottom:4px;border-top-width:6px}
+.og-table .og-head .btn{padding-top:4px;padding-bottom:4px}
+.og-table .og-row td:last-child{white-space:nowrap;text-align:end}
+.og-table .og-row .acts{display:inline-flex!important;vertical-align:middle}
+.og-table .og-row .v496-t{display:inline-block!important;width:auto;margin:0 6px!important;vertical-align:middle}
+</style>
 {% endblock %}

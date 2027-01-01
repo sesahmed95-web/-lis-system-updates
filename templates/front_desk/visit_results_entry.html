@@ -3770,6 +3770,14 @@ document.addEventListener('DOMContentLoaded', function () {
     })();
     bar.append(swatches('color', 'لون الخط', ['#000000', '#d00000', '#0047ab', '#0a7d32', '#7b2cbf', '#c25a00', '#8b4513']),
       swatches('bg', 'التظليل', ['#ffff00', '#9dfca0', '#8ee8ff', '#ffc0d9', '#ffd59e', '#d9d9d9']));
+    /* v495: صندوق التنسيق ينطوي ورا زر واحد — ما ينمسح منه شي */
+    var tg = el('button', '', 'فتح / طي أدوات التنسيق', function () { var open = bar.classList.contains('v495-closed'); paint(open); try { localStorage.setItem('lisV495Fmt', open ? '1' : ''); } catch (e) {} if (cur) show(cur); });
+    tg.className += ' v495-t';
+    function paint(open) { bar.classList.toggle('v495-closed', !open); tg.textContent = open ? '🎨 طي التنسيق' : '🎨 تنسيق'; tg.setAttribute('aria-expanded', open); }
+    var st = document.createElement('style'); st.textContent = '.rs-np.v495-closed>*:not(.v495-t){display:none!important}.rs-np.v495-closed{width:fit-content!important}.rs-np>.v495-t{width:auto!important;padding:0 10px!important;border-radius:6px!important;white-space:nowrap}';
+    document.head.appendChild(st);
+    var was = false; try { was = localStorage.getItem('lisV495Fmt') === '1'; } catch (e) {}
+    bar.insertBefore(tg, bar.firstChild); paint(was);
     document.body.append(bar);
   }
   function show(inp) {

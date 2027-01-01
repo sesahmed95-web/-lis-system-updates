@@ -122,6 +122,18 @@
     if ({{ 'true' if ui_3d else 'false' }}) document.documentElement.classList.add('ui3d');
   })();
 </script>
+<style>/* v495: ترتيب مضغوط لباقي الصفحات — مسافات فقط، ما ينمسح ولا ينخفي أي شي (صفحة النتائج إلها ترتيبها) */
+@media screen{
+html body .content:not(:has(#visitResultsForm)){padding:8px 12px}
+.content:not(:has(#visitResultsForm)) .card{padding:10px 14px;margin-bottom:8px}
+.content:not(:has(#visitResultsForm)) .card h2,.content:not(:has(#visitResultsForm)) .card h3{margin-bottom:6px}
+.content:not(:has(#visitResultsForm)) .stat-grid{gap:8px;margin-bottom:8px}
+.content:not(:has(#visitResultsForm)) .stat-card{padding-top:8px;padding-bottom:8px}
+.content:not(:has(#visitResultsForm)) table th,.content:not(:has(#visitResultsForm)) table td{padding-top:5px;padding-bottom:5px}
+.content:not(:has(#visitResultsForm)) .form-field{margin-bottom:5px;gap:2px}
+.content:not(:has(#visitResultsForm)) .filters{gap:8px;margin-bottom:8px}
+.content:not(:has(#visitResultsForm)) input:is([type=text],[type=number],[type=password],[type=search]),.content:not(:has(#visitResultsForm)) select{padding-top:4px;padding-bottom:4px}
+}</style>
 </head>
 <body>
 <script>
@@ -561,5 +573,71 @@
 <a href="{{ url_for('designer_login') }}" title="⚙"
    style="position:fixed; bottom:10px; inset-inline-end:10px; opacity:.25; font-size:18px;
           text-decoration:none; z-index:999; color: var(--text, #333);">⚙</a>
+<style>/* v496: طي الأقسام والأزرار الثانوية — إخفاء بزر فتح، ما ينمسح شي. الطباعة ما تتأثر */
+@media screen{
+.v496-off{display:none!important}
+.v496-t{cursor:pointer;border:1px solid #CBD5E1;border-radius:8px;background:#fff;color:#1F4E6E;padding:4px 12px;margin:0 0 8px;margin-inline-end:6px;font-size:13px}
+td .v496-t{margin:2px;padding:3px 10px}
+}</style>
+<script>
+(function(){
+  function get(k){try{return localStorage.getItem(k)==='1'}catch(e){return false}}
+  function put(k,v){try{localStorage.setItem(k,v?'1':'')}catch(e){}}
+  function $$(q,r){return Array.prototype.slice.call((r||document).querySelectorAll(q))}
+  function toggle(els,label,key,place){
+    els=els.filter(Boolean); if(!els.length) return;
+    var b=document.createElement('button'); b.type='button'; b.className='v496-t';
+    function paint(open){els.forEach(function(e){e.classList.toggle('v496-off',!open)}); b.textContent=(open?'▼ إخفاء ':'◀ ')+label; b.setAttribute('aria-expanded',open)}
+    b.onclick=function(){var o=b.getAttribute('aria-expanded')!=='true'; paint(o); if(key) put(key,o)};
+    paint(key?get(key):false); place(b,els[0]); return b;
+  }
+  function before(b,e){e.parentNode.insertBefore(b,e)}
+  function rows(keep){
+    var all=[];
+    $$('.content table tbody tr').forEach(function(tr){
+      var x=$$('td button, td a.btn, td a.pill, td select',tr).filter(function(e){return !keep.test((e.textContent||'').trim())});
+      if(!x.length||(x.length<2&&!/حذف|Delete/.test(x[0].textContent))) return;
+      var cell=x[x.length-1].closest('td'); all=all.concat(x);
+      toggle(x,'⋯',null,function(b){cell.appendChild(b)});
+    });
+    $$('.content table tbody .v496-t').forEach(function(b){
+      var fix=function(){b.textContent=b.getAttribute('aria-expanded')==='true'?'▲':'⋯ المزيد'}; b.addEventListener('click',fix); fix();
+    });
+    return all;
+  }
+  function run(){
+    var p=location.pathname, cards=$$('.content>.card');
+    function withH(t){return cards.filter(function(c){var h=c.querySelector('h3');return h&&h.textContent.indexOf(t)>=0})[0]}
+    if(p==='/master/test-catalog'){
+      toggle([withH('تصنيف تلقائي')],'التصنيف التلقائي','v496-cat-auto',before);
+      toggle([cards.filter(function(c){return c.querySelector('form.form-grid')})[0]],'إضافة تحليل جديد','v496-cat-add',before);
+    }
+    if(p==='/master/reference-ranges'){
+      toggle([withH('إضافة باراميتر')],'إضافة باراميتر جديد','v496-rr-p',before);
+      toggle([withH('إضافة نسبة')],'إضافة نسبة جديدة','v496-rr-r',before);
+    }
+    if(p==='/management/doctors') toggle([cards.filter(function(c){return c.querySelector('form.form-grid')})[0]],'إضافة طبيب','v496-doc',before);
+    if(p==='/reports/daily'){
+      toggle([document.getElementById('colsToolbar')],'اختيار الأعمدة','v496-cols',before);
+      toggle([document.getElementById('waBox')],'إرسال الحسابات بالواتساب','v496-wa',before);
+    }
+    if(p==='/reports/accounts'){
+      var boxes=$$('fieldset').filter(function(f){var l=f.querySelector('legend');return l&&/طباعة وإرسال|الأطباء الفاحصين|يوم محدد|أخرى/.test(l.textContent)});
+      toggle(boxes,'الطباعة والإرسال والتقارير','v496-acc',before);
+    }
+    if(p==='/front-desk/visits') toggle($$('table.vt tr.acts'),'أزرار الزيارات','v496-visits',function(b){var w=document.querySelector('.vt-wrap');w.parentNode.insertBefore(b,w)});
+    if(p==='/front-desk/results') rows(/Enter Results|إدخال النتائج/);
+    if(p==='/completed-results') rows(/طباعة كل النتائج|Print all/);
+    if(p==='/front-desk/patients') rows(/Edit|تعديل|سجل/);
+    if(p==='/front-desk/recent-visits') rows(/Enter Results|إدخال النتائج/);
+    if(p==='/master/test-catalog') cards.forEach(function(c){if(c.querySelector('table'))c.style.overflowX='auto';$$('th,td',c).forEach(function(x){x.style.paddingLeft=x.style.paddingRight='4px'})});
+    if(p==='/workbench/orders') rows(/Enter Results|Print Report|إدخال النتائج|طباعة/);
+    if(p==='/management/settings'){var c=document.querySelector('.content'); if(c) c.style.zoom='1.08';}
+    if(p==='/front-desk/new-visit'){var d=document.getElementById('nvExtra');
+      if(d&&!$$('input,textarea',d).some(function(i){return i.type!=='checkbox'&&i.type!=='radio'&&i.type!=='hidden'&&!i.readOnly&&!i.disabled&&i.value})){d.open=false; setTimeout(function(){d.open=false},700);}}
+  }
+  if(document.readyState==='complete') run(); else addEventListener('load',function(){setTimeout(run,60)});
+})();
+</script>
 </body>
 </html>

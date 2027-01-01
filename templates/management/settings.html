@@ -985,4 +985,13 @@
 </script>
 <!-- v127: أُزيلت الشبكة القديمة (st-wrap) لأنها تتعارض مع الشريط الجانبي (st-grid) وتحشر بطاقة البوابة بعمود -->
 {% include "_enter_nav.html" ignore missing %}
+<style id="st-compact">
+/* ترتيب مضغوط لبطاقات الإعدادات: حقلين أو ثلاثة بالسطر بدل عمود واحد بالنص */
+.st-panel .card form:not([style*="flex"]){display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px 18px;align-items:start}
+.st-panel .card form:not([style*="flex"])>:not(.form-field){grid-column:1/-1}
+.st-panel .card form>.form-field{margin:0;display:flex;flex-direction:column;align-items:stretch;text-align:start;min-width:0}
+.st-panel .card form>.form-field>label{text-align:start;margin-bottom:4px}
+.st-panel .card form>.form-field>:is(input:not([type=checkbox]):not([type=radio]),select,textarea){width:100%;max-width:100%;margin:0;text-align:start}
+.st-panel .card form>.form-field>img{align-self:flex-start}
+</style>
 {% endblock %}
