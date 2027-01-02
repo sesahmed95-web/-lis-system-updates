@@ -43,3 +43,13 @@
       x2 Thread-6 (_persist_loop)[astm_host.py:_persist_loop < threading.py:run < threading.py:_bootstrap_inner < threading.py:_bootstrap]
       x2 portal-sync[threading.py:wait < threading.py:wait < cloud_sync.py:_loop < threading.py:run]
       x2 portal-public[selectors.py:_select < selectors.py:select < socketserver.py:serve_forever < serving.py:serve_forever]
+01-02 14:09:20 /front-desk/visits/57/results total=0.34s cpu=0.33s others=-
+      x3 Thread-600 (process_request_thread)[socket.py:readinto < server.py:handle_one_request < server.py:handle < serving.py:handle]
+      x3 Thread-11 (background_loop)[auto_updater.py:background_loop < threading.py:run < threading.py:_bootstrap_inner < threading.py:_bootstrap]
+      x3 Thread-10 (loop)[lis_offsite.py:loop < threading.py:run < threading.py:_bootstrap_inner < threading.py:_bootstrap]
+      x3 Thread-9 (_daily_backup_loop)[app.py:_daily_backup_loop < threading.py:run < threading.py:_bootstrap_inner < threading.py:_bootstrap]
+      x3 Thread-8 (_hang_watchdog)[app.py:_hang_watchdog < threading.py:run < threading.py:_bootstrap_inner < threading.py:_bootstrap]
+      x3 Thread-6 (_persist_loop)[astm_host.py:_persist_loop < threading.py:run < threading.py:_bootstrap_inner < threading.py:_bootstrap]
+      x3 portal-sync[threading.py:wait < threading.py:wait < cloud_sync.py:_loop < threading.py:run]
+      x3 portal-public[selectors.py:_select < selectors.py:select < socketserver.py:serve_forever < serving.py:serve_forever]
+01-02 14:09:57 /designer/update/check-now total=1.78s cpu=0.09s others=-

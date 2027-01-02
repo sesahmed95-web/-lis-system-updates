@@ -3904,4 +3904,45 @@ document.addEventListener('DOMContentLoaded', function () {
 .content .btn{box-shadow:0 1px 2px rgba(15,23,42,.10)!important;border-radius:9px!important}
 .content details>summary{color:#1F4E6E;font-weight:700}
 </style>
+<style>/* v518: زيارة جديدة مضغوطة — شكل فقط */
+@media screen and (min-width:900px){
+.nv-bottombar{margin-top:4px!important;padding:4px 8px!important;gap:5px!important}
+.nv-bottombar button,.nv-bottombar .btn{padding:3px 9px!important;font-size:12px!important;min-height:0!important;height:28px;margin:0!important}
+.nv-bottombar label{padding:2px 8px!important;font-size:12px}
+main .card{padding-top:8px!important;padding-bottom:8px!important;margin-bottom:8px!important}
+main .card input:not([type=checkbox]):not([type=radio]),main .card select{height:32px!important;min-height:0!important;padding-top:2px!important;padding-bottom:2px!important}
+main .card label{margin-bottom:1px!important;margin-top:2px!important}
+main details{margin-bottom:6px!important}
+}</style>
+<script>/* newvisit_similar_name_v519 */
+(function(){
+  function norm(s){return (s||'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\s.\u064B-\u0652ـ]/g,'').toLowerCase();}
+  function dist(a,b){var p=[],i,j;for(j=0;j<=b.length;j++)p[j]=j;
+    for(i=1;i<=a.length;i++){var d=p[0];p[0]=i;for(j=1;j<=b.length;j++){var t=p[j];p[j]=Math.min(p[j]+1,p[j-1]+1,d+(a[i-1]===b[j-1]?0:1));d=t;}}
+    return p[b.length];}
+  function similar(v,names){
+    v=(v||'').trim(); if(v.length<3||names.indexOf(v)>=0)return null;
+    var n=norm(v),best=null,score=99;
+    names.forEach(function(x){var d=dist(n,norm(x));if(d<score){score=d;best=x;}});
+    return score<=(n.length<7?1:2)?best:null;
+  }
+  if(typeof module!=='undefined'){module.exports=similar;return;}
+  [['doctor_name','doctorsList'],['referral_lab_name','referralLabsList']].forEach(function(p){
+    var input=document.getElementById(p[0]),list=document.getElementById(p[1]);
+    if(!input||!list)return;
+    var hint=document.createElement('button');
+    hint.type='button';hint.className='btn small secondary';hint.style.display='none';
+    input.insertAdjacentElement('afterend',hint);
+    var found=null;
+    function check(){
+      found=similar(input.value,Array.prototype.map.call(list.options,function(o){return o.value.trim();}));
+      hint.style.display=found?'':'none';
+      if(found)hint.textContent='هل تقصد: '+found+' ؟ (اضغط للاختيار)';
+    }
+    input.addEventListener('change',check);
+    hint.addEventListener('click',function(){input.value=found;hint.style.display='none';
+      input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));});
+  });
+})();
+</script>
 {% endblock %}

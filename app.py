@@ -3523,14 +3523,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v514", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v518", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v514", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v518", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -7700,6 +7700,9 @@ def _v388_order(names):
 
 def _slip_abbr(t):
     sn = str(t["short_name"] or "").strip()
+    _n = str(t["name"] or "").lower()
+    if "film" in _n and "retic" in _n and "retic" not in sn.lower():   # v517: الوصل يذكر الرتيك ويا الفيلم
+        return (sn or "BF") + " ، Retic"
     if sn:
         return sn
     low = str(t["name"] or "").lower()
@@ -26836,12 +26839,6 @@ def _v487_default_password_warning(resp):
         app.logger.exception("v487 password warning")
     return resp
 
-
-try:   # v514: تسجيل مؤقت لبطء صفحة النتائج
-    import lis_slowlog
-    lis_slowlog.register(app)
-except Exception:
-    app.logger.exception("slowlog")
 
 if __name__ == "__main__":
     _startup_mark("انتهى تحميل كل الوحدات، بدء init_db")
