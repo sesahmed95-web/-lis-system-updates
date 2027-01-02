@@ -32,6 +32,9 @@ else:
 DB_PATH = os.path.join(_BASE_DIR, "lis.db")
 
 
+_WAL_DONE = set()
+
+
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -41,7 +44,9 @@ def get_db():
     # لخطأ "database is locked". WAL يخلي القراءة والكتابة تصير بنفس
     # الوقت من أكثر من اتصال، وbusy_timeout يخلي أي اتصال ينتظر لين
     # 5 ثواني قبل لا يرمي الخطأ (بدل ما يفشل فورًا).
-    conn.execute("PRAGMA journal_mode=WAL")
+    if DB_PATH not in _WAL_DONE:   # v514: WAL ينحفظ بملف القاعدة، فيكفي مرة وحدة
+        conn.execute("PRAGMA journal_mode=WAL")
+        _WAL_DONE.add(DB_PATH)
     conn.execute("PRAGMA busy_timeout=5000")
     _track_request_connection(conn)
     return conn

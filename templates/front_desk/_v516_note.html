@@ -1,0 +1,26 @@
+<style>
+tr.v516hide{display:none!important}
+.v516btn{margin:4px 0;padding:2px 12px!important;font-size:12px!important;min-height:0!important}
+html[dir=rtl] [data-v516ar]{font-size:0!important}
+html[dir=rtl] [data-v516ar]::after{content:attr(data-v516ar);font-size:12px}
+@media print{.v516btn{display:none!important}}
+</style>
+<script>addEventListener('load',function(){
+/* v516: سطر Comment يبقى مطوي إذا فارغ، ويفتح بزر. الحقل نفسه ما ينمسح وينحفظ مثل قبل */
+document.querySelectorAll('#rbGrid td.lis-pname[data-orig="Comment"]').forEach(function(td){
+var row=td.closest('tr'),field=row&&row.querySelector('textarea,input[type=text]');
+if(!field||field.value.trim())return;
+var table=row.closest('table'),b=document.createElement('button');
+b.type='button';b.className='btn small secondary v516btn';
+function show(on){if(on)row.style.removeProperty('display');else row.style.setProperty('display','none','important');}
+function label(){b.textContent=(row.classList.contains('v516hide')?'➕ ':'➖ ')+'ملاحظة (Comment)';}
+row.classList.add('v516hide');show(false);label();table.parentNode.insertBefore(b,table);
+b.onclick=function(){if(field.value.trim())return;row.classList.toggle('v516hide');show(!row.classList.contains('v516hide'));label();if(!row.classList.contains('v516hide'))field.focus();};
+});
+var ar={Pending:'قيد الانتظار',Completed:'مكتمل',Verified:'معتمد','In-progress':'قيد العمل'},q=false;
+function badges(){q=false;document.querySelectorAll('#rbGrid .rb-box>div:first-child *').forEach(function(e){
+if(e.children.length)return;var v=ar[e.textContent.trim()];
+if(v){if(e.getAttribute('data-v516ar')!==v)e.setAttribute('data-v516ar',v);}else if(e.hasAttribute('data-v516ar'))e.removeAttribute('data-v516ar');});}
+badges();var g=document.getElementById('rbGrid');
+if(g)new MutationObserver(function(){if(!q){q=true;requestAnimationFrame(badges);}}).observe(g,{childList:true,subtree:true,characterData:true});
+});</script>

@@ -1,0 +1,50 @@
+<style>
+@media screen{
+/* شريط المريض: رجوع، الاسم، البيانات، ثم القوائم بالطرف الآخر */
+.rb-headcard.rb-headcard{row-gap:6px;padding:8px 14px!important;border-inline-start:5px solid #1F5C86}
+.rb-headcard.rb-headcard>a[href]{order:-3;box-shadow:none!important;font-weight:700;padding:6px 14px!important}
+.rb-headcard.rb-headcard>a[href]::before{content:'← '}
+.rb-headcard.rb-headcard>h3{order:-2;font-size:1.3em}
+.rb-headcard.rb-headcard>h3 .mono{display:inline-block;font-size:.65em;background:#EAF2F8;color:#1F4E6E;border-radius:999px;padding:2px 10px;margin-inline-start:6px;vertical-align:middle}
+.rb-headcard.rb-headcard>p.rb-sub{order:-1;margin-inline-end:auto!important;padding-inline-start:12px!important;border-inline-start:1px solid #CBD5E1}
+/* شريط العمل: سطر للتقدم والأزرار الأساسية، وسطر لأدوات الصور */
+#lisBar{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px!important;padding:8px 12px!important}
+#lisBar .v508next{order:2}
+#lisBar .v508save{order:3;margin-inline-start:auto!important}
+#lisBar .v508print{order:4}
+#lisBar .v508panel{order:5}
+#lisBar .v513br{order:1;flex-basis:100%;height:0}
+#lisBar .v508next{margin-inline-start:0}
+#lisBar .v508br{order:6;flex-basis:100%;height:0;border-top:1px solid #E2E8F0}
+#lisBar .v508cam{order:7}
+#lisBar .v508tools{order:9;margin-inline-start:auto!important}
+#lisBar .v508cam,#lisBar .v508tools{background:#fff!important;color:#1F4E6E!important;border:1px solid #CBD5E1!important}
+#uniSave{margin-inline-start:52px!important}
+/* v510: زر الحساب بجانب الخانة، ما يغطيها */
+#rbGrid .rb-box table td:has(>button.v507r){direction:ltr;white-space:nowrap}
+html body #visitResultsForm #rbGrid .rb-box table td:has(>button.v507r)>input[type=text]{display:inline-block!important;width:calc(100% - 30px)!important;min-width:0!important;vertical-align:middle}
+html body #visitResultsForm #rbGrid .rb-box table td>button.v507r{position:static;display:inline-block;width:26px!important;height:26px;min-height:0!important;padding:0!important;margin:0 0 0 4px!important;vertical-align:middle}
+#rbGrid .rb-box table td:has(>button.v507r)>br{display:none}
+#rbGrid .rb-box table td:has(>button.v507r) .lis-lf:not(:empty){right:40px}
+/* v510: بالواجهة العربية المدى والوحدة والاسم تبقى بترتيبها الصحيح */
+#rbGrid td.lis-range,#rbGrid td.lis-range span,#rbGrid td.lis-unit,#rbGrid td.lis-pname{unicode-bidi:plaintext}
+html[dir=rtl] #rbGrid td.lis-range,html[dir=rtl] #rbGrid td.lis-unit,html[dir=rtl] #rbGrid td.lis-pname,[dir=rtl] #rbGrid td.lis-range,[dir=rtl] #rbGrid td.lis-unit,[dir=rtl] #rbGrid td.lis-pname{text-align:right}
+#v505c{justify-content:flex-end;margin:2px 0!important}
+#v505c button{font-size:12px!important;padding:2px 10px!important;min-height:0!important}
+}
+</style>
+<script>addEventListener('load',function(){
+/* v508: ترتيب فقط بإضافة أصناف؛ الأزرار نفسها ووظائفها ما تتغير */
+var map=[['أول حقل ناقص','v508next'],['حفظ الكل','v508save'],['طباعة النتائج','v508print'],['اللوحة المجم','v508panel'],['صورة الجهاز','v508cam'],['صورة ورقة النتيجة','v508cam'],['رفع قصاصة','v508cam'],['أدوات الكتابة','v508tools']];
+function tag(){var bar=document.getElementById('lisBar');if(!bar)return;
+bar.querySelectorAll('button,label,a').forEach(function(b){map.forEach(function(m){if(b.textContent.indexOf(m[0])>-1&&!b.classList.contains(m[1]))b.classList.add(m[1]);});});
+if(!bar.querySelector('.v508br')){var i=document.createElement('i');i.className='v508br';bar.appendChild(i);}}
+tag();setTimeout(tag,1200);
+/* v513: إذا أزرار العمل انقسمت على سطرين، تنزل كلها سوا (بدون نقل أي زر) */
+function fit(){var lb=document.getElementById('lisBar');if(!lb)return;
+var a=['.v508next','.v508save','.v508print','.v508panel'].map(function(c){return lb.querySelector(c)}).filter(Boolean);
+var br=lb.querySelector('.v513br');if(br)br.remove();
+if(a.some(function(x){return Math.abs(x.offsetTop-a[0].offsetTop)>8})){br=document.createElement('i');br.className='v513br';lb.appendChild(br);}}
+setTimeout(fit,300);setTimeout(fit,1500);addEventListener('resize',fit);
+var bar=document.getElementById('lisBar');if(bar)new MutationObserver(tag).observe(bar,{childList:true,subtree:true});
+});</script>

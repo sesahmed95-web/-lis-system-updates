@@ -1,0 +1,19 @@
+<style>
+@media screen{
+.v509row{display:flex;align-items:flex-start;gap:8px;margin-bottom:6px}
+.v509row>#lisRtPanel{flex:1;margin:0!important}
+.v509row>#v505c{margin:0!important;flex:none}
+}
+</style>
+<script>addEventListener('load',function(){
+/* v509: عنوان الشريط الرئيسي بدون تكرار اسم المريض (الاسم يبقى بشريط المريض وبعنوان النافذة) */
+var name={{ (visit['patient_name'] or '')|string|tojson }}.trim();
+var bar=document.querySelector('.topbar');
+if(bar&&name){var w=document.createTreeWalker(bar,NodeFilter.SHOW_TEXT),n;
+while((n=w.nextNode())){var i=n.nodeValue.indexOf('—');
+if(i>-1&&n.nodeValue.slice(i+1).trim()===name){n.parentElement.classList.add('v509title');n.parentElement.title=n.nodeValue.trim();n.nodeValue=n.nodeValue.slice(0,i).trim();break;}}}
+function row(){var p=document.getElementById('lisRtPanel'),c=document.getElementById('v505c');
+if(!p||!c||c.parentElement.className==='v509row')return;
+var d=document.createElement('div');d.className='v509row';p.before(d);d.appendChild(p);d.appendChild(c);}
+row();setTimeout(row,1300);
+});</script>

@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block page_title %}{{ t('edit_patient') }} — #{{ visit['registration_number'] }}{% endblock %}
 {% block content %}
+<script src="{{ url_for('static', filename='age_unit.js') }}"></script>
+
 {% set locked = invoice and invoice['is_locked'] %}
 {% if locked %}
 <div class="flash" style="background:#FBE1DE; color:var(--danger); border-color:#f3b8b0;">🔒 هذه الفاتورة مقفلة — لا يمكن التعديل حتى يتم فتحها من صفحة الفواتير.</div>
@@ -40,7 +42,7 @@
       </div>
       <div class="form-field">
         <label>{{ t('age') }}</label>
-        <input type="number" step="any" name="age" value="{{ visit['age'] }}" {{ 'disabled' if locked }}>
+        <input type="text" autocomplete="off" placeholder="40 / 4M / 10D" name="age" value="{{ visit['age'] }}" {{ 'disabled' if locked }}>
       </div>
       <div class="form-field">
         <label>{{ t('age_unit') }}</label>

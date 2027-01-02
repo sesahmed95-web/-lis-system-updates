@@ -1,0 +1,35 @@
+{# v501: أشكال إضافية لتقارير BF و BMA و BMB فوق أي ستايل أساسي #}
+{% set sk = report_skin(skin_kind) %}
+{% if sk.id != 'base' %}<style>
+#rptResults{--sk:{{ sk.color }}}
+#rptResults *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+{% if sk.id == 'bars' %}
+#rptResults :is(.bm-bar,.bm2-h,.bm2-title,.bmb-cn,.rs-bar,.report-heading,th,td.sec){background:var(--sk)!important;color:#fff!important}
+#rptResults :is(.bm-bar,.bm2-h,.bm2-title,.bmb-cn,.rs-bar,.report-heading,th,td.sec) *{color:#fff!important}
+#rptResults :is(.bm-blue,.bm2-box,.bmb-wrap,.bf-box,.data-table,td){border-color:var(--sk)!important}
+#rptResults td:is(.l,.cap){background:color-mix(in srgb,var(--sk) 14%,#fff)!important}
+{% elif sk.id == 'nolines' %}
+#rptResults .bf-box tr:has(td.cap):not(.concl) td{border-top:0!important;border-bottom:0!important}
+#rptResults .bf-box tr:has(td.cap):not(.concl) td.cap{border-right:0!important}
+#rptResults .bf-box tr:has(td.cap):not(.concl) td.cap + td{border-left:0!important}
+{% elif sk.id == 'side' %}
+#rptResults :is(.bm-blue,.bm2-box,.bmb-wrap,.bf-box){border:0!important;border-left:6px solid var(--sk)!important;border-radius:0!important}
+#rptResults :is(.bm-bar,.bm2-h,.bm2-title,.bmb-cn,.rs-bar,.report-heading,th,td.sec){background:transparent!important;color:var(--sk)!important;border-color:#d1d5db!important}
+{% elif sk.id == 'lines' %}
+#rptResults :is(.bm-blue,.bm2-box,.bmb-wrap,.bf-box,.bm-body,.bm2-row,td){border-left:0!important;border-right:0!important;border-top:0!important;border-radius:0!important}
+#rptResults :is(.bm-bar,.bm2-h,.bm2-title,.bmb-cn,.rs-bar,.report-heading,th,td.sec){background:transparent!important;color:var(--sk)!important;border:0!important;border-bottom:2px solid var(--sk)!important}
+{% endif %}</style>{% endif %}
+{% set cm = report_cbc_mode() if skin_kind == 'bf' else 'show' %}
+{% if cm == 'hide' %}<style>#rptResults tr[data-grp="cbc"]{visibility:collapse!important}</style>
+{% elif cm == 'blank' %}<style>#rptResults tr[data-grp="cbc"] :is(td.v,td.v *){visibility:hidden!important}</style>{% endif %}
+{% if session.get('role') %}
+{% if skin_kind == 'bf' %}<div class="no-print" dir="rtl" style="margin-top:10px;font:13px Tahoma,Arial">نتائج CBC الأربعة:
+{% for i, n in [('show','تظهر'),('blank','أسطر بدون نتائج'),('hide','بدون الأسطر')] %}
+<button type="button" onclick="v501Skin('bf','{{ sk.id }}',null,'{{ i }}')" style="margin:2px;{{ 'font-weight:700' if cm == i }}">{{ n }}</button>{% endfor %}</div>{% endif %}
+<div class="no-print" dir="rtl" style="margin-top:10px;font:13px Tahoma,Arial">الشكل:
+{% for i, n in [('base','الأصلي'),('bars','أشرطة ملونة'),('side','خط جانبي'),('lines','خطوط بسيطة')] + ([('nolines','مورفولوجي بدون خطوط')] if skin_kind == 'bf' else []) %}
+<button type="button" onclick="v501Skin('{{ skin_kind }}','{{ i }}')" style="margin:2px;{{ 'font-weight:700' if sk.id == i }}">{{ n }}</button>{% endfor %}
+اللون: <input type="color" value="{{ sk.color }}" onchange="v501Skin('{{ skin_kind }}','{{ sk.id if sk.id != 'base' else 'bars' }}',this.value)"></div>
+<script>function v501Skin(k,i,c,m){fetch('/api/report-skin',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({kind:k,id:i,color:c,cbc:m})}).then(function(r){if(!r.ok)throw 0;location.reload();}).catch(function(){alert('تعذّر الحفظ');});}</script>
+{% endif %}

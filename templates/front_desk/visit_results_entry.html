@@ -10,7 +10,7 @@
 <script>document.addEventListener('click',function(e){document.querySelectorAll('.rb-cardmore[open]').forEach(function(d){if(!d.contains(e.target))d.removeAttribute('open')})});</script>
 <div class="card rb-headcard" style="margin-bottom:8px;">
   <h3>{{ visit['patient_name'] }} <span class="muted mono">#{{ visit['registration_number'] }}</span></h3>
-  <p class="muted rb-sub">{{ visit['gender'] }} · {{ visit['age'] }} {{ visit['age_unit'] }} · {{ visit['created_at'] }}</p>
+  <p class="muted rb-sub">{{ {'Male':'ذكر','Female':'أنثى'}.get(visit['gender'], visit['gender']) if lang|default('')=='ar' else visit['gender'] }} · {{ visit['age'] }} {{ {'Years':'سنة','Months':'شهر','Days':'يوم'}.get(visit['age_unit'], visit['age_unit']) if lang|default('')=='ar' else visit['age_unit'] }} · {{ (visit['created_at'] or '')|string|truncate(16,True,'',0)|replace('T',' ') }}</p>
   <a class="btn small secondary" href="{{ url_for('results_list') }}">{{ t('back') }}</a>
         <button type="button" class="btn small secondary print-link" id="printAllLink"
      onclick="lisTopPrintBtn('{{ url_for('print_visit_full_report', visit_id=visit['id']) }}?autoprint=1', 'طباعة النتائج المكتملة')"
@@ -4359,14 +4359,17 @@ body:not(.v470-all) #visitResultsForm tr.uni-txt td:not(.v470-open)>textarea{cur
     tg.textContent = toolsLabel();
   });
   box.appendChild(tg);
+  var lastTop = null, waiting = false;
+  function later() { if (waiting) return; waiting = true; requestAnimationFrame(function () { waiting = false; mount(); }); }   // v513: مرة وحدة بكل إطار
   function mount() {
     var bar = document.getElementById('lisBar'); if (!bar) return;
     if (box.parentNode !== bar) bar.appendChild(box);
-    document.documentElement.style.setProperty('--v470top', Math.round(bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(bar).top) || 0)) + 'px');
+    var h = Math.round(bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(bar).top) || 0));
+    if (h !== lastTop) { lastTop = h; document.documentElement.style.setProperty('--v470top', h + 'px'); }   // v513
   }
-  mount();
-  new MutationObserver(mount).observe(document.getElementById('visitResultsForm') ? document.querySelector('.content') || document.body : document.body, {childList: true, subtree: true});
-  window.addEventListener('resize', mount);
+  later();
+  new MutationObserver(later).observe(document.getElementById('visitResultsForm') ? document.querySelector('.content') || document.body : document.body, {childList: true, subtree: true});
+  window.addEventListener('resize', later);
 })();
 </script>
 <style>/* v488: ترتيب أعلى صفحة النتائج — مسافات أقل فقط، ما ينخفي شي */
@@ -4424,4 +4427,11 @@ body.v470-all #rbGrid .v494-btn{display:none!important}
   if(document.readyState==='complete') run(); else addEventListener('load',run);
 })();
 </script>
+{% include "front_desk/_v505_collapse.html" %}
+{% include "front_desk/_v506_tidy.html" %}
+{% include "front_desk/_v507_compact.html" %}
+{% include "front_desk/_v508_header.html" %}
+{% include "front_desk/_v509_topbar.html" %}
+{% include "front_desk/_v511_fix.html" %}
+{% include "front_desk/_v516_note.html" %}
 {% endblock %}

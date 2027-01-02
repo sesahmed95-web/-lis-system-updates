@@ -1,0 +1,13 @@
+<style>
+@media screen{
+#lisBar .v470,#lisBar>.v492up{display:contents!important}
+#lisBar button,#lisBar label,#lisBar .btn{font-size:12.5px!important;padding:4px 9px!important;min-height:30px!important;margin:0!important}
+#rbGrid .rb-box table td{position:relative}
+#rbGrid .rb-box table td .lis-lf:not(:empty){position:absolute;right:10px;top:5px;margin:0!important;line-height:1.4;pointer-events:none}
+}
+</style>
+<script>addEventListener('load',function(){
+/* v507: زر إعادة الحساب يبقى رمزاً فقط؛ التسمية تبقى بالتلميح */
+document.querySelectorAll('#visitResultsForm button[onclick^="lisForceRecalc"]').forEach(function(b){
+b.setAttribute('aria-label','إعادة الحساب التلقائي');b.textContent='↻';b.classList.add('v507r');});
+});</script>

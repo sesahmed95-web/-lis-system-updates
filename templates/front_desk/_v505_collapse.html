@@ -1,0 +1,23 @@
+{# v505: طي وفتح التحاليل. إضافة فقط، ما يحذف ولا يغيّر أي وظيفة #}
+<style>
+.rb-box h4{cursor:pointer}
+.rb-box h4::before{content:'▾ ';color:#1f4e79}
+.rb-box.v505shut h4::before{content:'◂ '}
+html body #visitResultsForm .rb-grid .rb-box.rb-box.v505shut>*:not(:has(h4)){display:none!important}
+#v505c{display:flex;gap:8px;margin:6px 0}
+@media print{ #v505c{display:none}.rb-box h4::before{content:none!important}}
+</style>
+<script>document.addEventListener('DOMContentLoaded',function(){
+var grid=document.querySelector('.rb-grid');if(!grid)return;
+function all(shut){document.querySelectorAll('.rb-box').forEach(function(b){b.classList.toggle('v505shut',shut);});}
+var d=document.createElement('div');d.id='v505c';
+[['طي كل التحاليل',true],['فتح كل التحاليل',false]].forEach(function(x){var b=document.createElement('button');b.type='button';b.className='btn small secondary';b.textContent=x[0];b.onclick=function(){all(x[1]);};d.appendChild(b);});
+grid.before(d);
+document.addEventListener('click',function(e){
+var h=e.target.closest('.rb-box h4');if(h){h.closest('.rb-box').classList.toggle('v505shut');return;}
+if(e.target.closest('#lisNext')){all(false);return;}
+var c=e.target.closest('.lb-chip');if(c){var n=c.textContent.replace(/\s*\d+\/\d+$/,'').trim();
+document.querySelectorAll('.rb-box').forEach(function(b){var t=b.querySelector('h4');if(t&&t.textContent.trim()===n){b.classList.remove('v505shut');b.scrollIntoView({behavior:'smooth',block:'start'});}});}
+},true);
+document.addEventListener('invalid',function(e){var b=e.target.closest('.rb-box');if(b)b.classList.remove('v505shut');},true);
+});</script>

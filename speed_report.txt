@@ -1,0 +1,81 @@
+﻿حجم قاعدة البيانات: 0.8 MB
+  patients: 54
+  visits: 52
+  order_tests: 109
+  results: 97
+وقت تشغيل البرنامج (مرة وحدة): 1.0 ث
+عدد التحاليل بالزيارة المقاسة: 5
+
+فتحة 1: 0.55 ث | فتح القاعدة 76 مرة (0.02 ث) | استعلامات 765 (0.11 ث) | إغلاق 0.01 ث | حجم الصفحة 527 KB
+فتحة 2: 0.18 ث | فتح القاعدة 60 مرة (0.02 ث) | استعلامات 678 (0.08 ث) | إغلاق 0.01 ث | حجم الصفحة 527 KB
+فتحة 3: 0.20 ث | فتح القاعدة 60 مرة (0.02 ث) | استعلامات 678 (0.08 ث) | إغلاق 0.01 ث | حجم الصفحة 527 KB
+فتحة 4: 0.20 ث | فتح القاعدة 60 مرة (0.02 ث) | استعلامات 678 (0.09 ث) | إغلاق 0.01 ث | حجم الصفحة 527 KB
+فتحة 5: 0.18 ث | فتح القاعدة 60 مرة (0.01 ث) | استعلامات 678 (0.08 ث) | إغلاق 0.01 ث | حجم الصفحة 527 KB
+
+أبطأ الاستعلامات (عدد المرات، مجموع الوقت):
+    60  0.068  PRAGMA journal_mode=WAL
+   132  0.002  SELECT value FROM settings WHERE key=?
+    42  0.001  SELECT td.code AS c FROM order_tests ot JOIN test_definitions td ON td.id=ot.test_definition_id WHERE ot.id=?
+    42  0.001  SELECT html FROM lis_rich WHERE order_test_id=? AND key=?
+    42  0.001  CREATE TABLE IF NOT EXISTS lis_rich (order_test_id INTEGER NOT NULL, key TEXT NOT NULL, html TEXT NOT NULL DEFAULT ?, updated_at T
+    46  0.001  SELECT * FROM reference_ranges WHERE test_parameter_id=?
+    60  0.001  PRAGMA foreign_keys = ON
+    44  0.000  SELECT * FROM lis_patient_param_overrides WHERE patient_id=? AND test_parameter_id=?
+    44  0.000  SELECT * FROM result_history WHERE order_test_id=? AND test_parameter_id=? ORDER BY id DESC LIMIT ?
+    60  0.000  PRAGMA busy_timeout=?
+
+وين يروح الوقت (الدالة نفسها):
+ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      678    0.080    0.000    0.080    0.000 {function main.<locals>.Timed.execute at 0x000002199F9A4BF0}
+       60    0.015    0.000    0.016    0.000 {built-in method _sqlite3.connect}
+       64    0.010    0.000    0.010    0.000 {function main.<locals>.Timed.close at 0x000002199F9A4A90}
+    80/78    0.010    0.000    0.010    0.000 {method 'encode' of 'str' objects}
+    47/45    0.009    0.000    0.009    0.000 {method 'decode' of 'bytes' objects}
+      681    0.006    0.000    0.006    0.000 {method 'sub' of 're.Pattern' objects}
+        7    0.005    0.001    0.005    0.001 {method 'split' of 're.Pattern' objects}
+      678    0.004    0.000    0.089    0.000 speed_LIS.py:51(execute)
+        1    0.002    0.002    0.076    0.076 app.py:1298(process_response)
+        1    0.002    0.002    0.004    0.004 lab_quickedit.py:677(_apply_title_and_button)
+        1    0.002    0.002    0.009    0.009 app.py:25548(_v313_render_arrows)
+  755/369    0.002    0.000    0.098    0.000 {method 'join' of 'str' objects}
+     2604    0.002    0.000    0.093    0.000 visit_results_entry.html:31(block_content)
+        1    0.002    0.002    0.008    0.008 app.py:8314(_v444_one_barcode_view)
+      118    0.002    0.000    0.002    0.000 {method 'fetchall' of 'sqlite3.Cursor' objects}
+        1    0.002    0.002    0.003    0.003 accounts_daily.py:1193(add_accounts_center)
+       31    0.002    0.000    0.011    0.000 response.py:289(set_data)
+        1    0.002    0.002    0.004    0.004 app.py:8511(_v472_digits)
+        1    0.001    0.001    0.003    0.003 app.py:26549(_v411_inject)
+        1    0.001    0.001    0.004    0.004 app.py:8565(_v474_tools)
+        1    0.001    0.001    0.003    0.003 app.py:26533(_v404_unblock)
+        1    0.001    0.001    0.003    0.003 app.py:8532(_v473_ui)
+      997    0.001    0.000    0.003    0.000 __init__.py:24(escape)
+      133    0.001    0.000    0.001    0.000 {method 'replace' of 'str' objects}
+        1    0.001    0.001    0.003    0.003 app.py:26316(_v391_upload_button)
+
+وين يروح الوقت (مع الي تستدعيه):
+ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.000    0.000    0.207    0.207 test.py:1159(get)
+        1    0.000    0.000    0.207    0.207 testing.py:204(open)
+        1    0.000    0.000    0.207    0.207 test.py:1058(open)
+        1    0.000    0.000    0.207    0.207 test.py:980(run_wsgi_app)
+        1    0.000    0.000    0.207    0.207 test.py:1226(run_wsgi_app)
+        1    0.000    0.000    0.207    0.207 app.py:1529(__call__)
+        1    0.000    0.000    0.207    0.207 app.py:1479(wsgi_app)
+        1    0.000    0.000    0.195    0.195 app.py:904(full_dispatch_request)
+        1    0.000    0.000    0.117    0.117 app.py:879(dispatch_request)
+        1    0.000    0.000    0.117    0.117 app.py:2162(wrapped)
+        1    0.001    0.001    0.116    0.116 app.py:12172(visit_results_entry)
+        1    0.000    0.000    0.103    0.103 templating.py:139(render_template)
+        1    0.000    0.000    0.103    0.103 templating.py:127(_render)
+  755/369    0.002    0.000    0.098    0.000 {method 'join' of 'str' objects}
+        1    0.000    0.000    0.098    0.098 environment.py:1275(render)
+     2889    0.001    0.000    0.097    0.000 visit_results_entry.html:4(root)
+     2889    0.001    0.000    0.096    0.000 base.html:4(root)
+     2604    0.002    0.000    0.093    0.000 visit_results_entry.html:31(block_content)
+       60    0.000    0.000    0.091    0.002 database.py:35(get_db)
+      678    0.004    0.000    0.089    0.000 speed_LIS.py:51(execute)
+      470    0.001    0.000    0.088    0.000 runtime.py:262(call)
+      678    0.080    0.000    0.080    0.000 {function main.<locals>.Timed.execute at 0x000002199F9A4BF0}
+        1    0.000    0.000    0.077    0.077 app.py:922(finalize_request)
+        1    0.002    0.002    0.076    0.076 app.py:1298(process_response)
+       42    0.000    0.000    0.072    0.002 app.py:18575(_lis_plabel)

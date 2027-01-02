@@ -1,0 +1,12 @@
+<style>
+@media screen{
+#visitResultsForm button.v507r{font-size:14px!important;padding:0 10px!important;min-height:22px!important;width:auto!important}
+#visitResultsForm button,#lisBar button,.rb-headcard .btn{box-shadow:none!important}
+}
+</style>
+<script>addEventListener('load',function(){
+/* v506: لوحة صورة الجهاز تبدأ مطوية، وعنوانها (وعدد الصور) يبقى ظاهر */
+document.querySelectorAll('#rbGrid .rb-box details[open]').forEach(function(d){
+var s=d.querySelector(':scope>summary');
+if(s&&s.textContent.indexOf('صورة نتيجة الجهاز')>-1)d.open=false;});
+});</script>

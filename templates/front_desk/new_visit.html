@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block page_title %}{{ t('new_visit') }}{% endblock %}
 {% block content %}
+<script src="{{ url_for('static', filename='age_unit.js') }}"></script>
+
 <style>
   /* تصغير المسافات بهذي الصفحة فقط حتى يصير كل شي ظاهر بدون نزول للأسفل */
   .nv-layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; align-items: start; }
@@ -284,7 +286,7 @@
           </div>
           <div class="form-field">
             <label>{{ t('age') }}</label>
-            <input type="number" step="any" name="age" id="age_input" min="0">
+            <input type="text" autocomplete="off" placeholder="40 / 4M / 10D" name="age" id="age_input">
           </div>
           <div class="form-field">
             <label>{{ t('age_unit') }}</label>
@@ -852,6 +854,7 @@
   // يرجّع null = بدون سعر (مختبر مُرسِل عنده قائمة أسعار والتحليل ليس فيها)
   const NV_OVERRIDE = {};   // v85: سعر معدَّل يدويًا لهذه الزيارة {testId: price}
   function priceFor(testId, doctorId) {
+    if (String(testId) === NV_INR_ID) return 0;
     if (NV_OVERRIDE.hasOwnProperty(testId)) return NV_OVERRIDE[testId];
     const labId = currentLabId();
     window.bmRefresh = function () { refreshPrices(); };
@@ -867,6 +870,23 @@
       return DOCTOR_PRICES[doctorId][testId];
     }
     return DEFAULT_PRICES[testId] || 0;
+  }
+
+  // v500: رموز القوائم تظهر بدون G_ (PT و INR)، و INR تحليل محسوب بلا سعر
+  let NV_PT_ID = null, NV_INR_ID = null, nvPtWas = false;
+  Object.keys(TEST_META).forEach(function (id) {
+    const c = String(TEST_META[id].code || '');
+    if (c.toUpperCase() === 'G_PT') NV_PT_ID = id;
+    if (c.toUpperCase() === 'G_INR') NV_INR_ID = id;
+    TEST_META[id].code = c.replace(/^G_/i, '');
+  });
+  function nvAutoInr() {
+    const pt = NV_PT_ID && document.getElementById('test_' + NV_PT_ID);
+    const inr = NV_INR_ID && document.getElementById('test_' + NV_INR_ID);
+    if (!pt || !inr) return;
+    // يتأشر INR لحظة اختيار PT فقط، فإذا ألغاه المستخدم يبقى ملغي
+    if (!nvRestoring && pt.checked !== nvPtWas) inr.checked = pt.checked;
+    nvPtWas = pt.checked;
   }
 
   function nvNorm(s) { return (s || '').toUpperCase().replace(/[\s.\-_\/]+/g, ''); }
@@ -1204,6 +1224,7 @@
       const sv = document.createElement('button'); sv.type = 'button'; sv.className = 'nv-pin-save'; sv.textContent = '💾'; sv.title = 'حفظ هذا السعر كسعر افتراضي للتحليل';
       sv.addEventListener('click', function () { nvSaveDefaultPrice(id, pin.value); });
       c4.appendChild(sv);
+      if (String(id) === NV_INR_ID) c4.textContent = 'محسوب';
       [c1, c2, c3, c4].forEach(function (c) { tr.appendChild(c); });
       body.appendChild(tr);
     });
@@ -1304,7 +1325,7 @@
     let sum = 0;
     ids.forEach(function (idStr) {
       const p = list.find(function (x) { return String(x.id) === idStr; });
-      if (p && p.price) sum += p.price;
+      if (p && p.price && String(p.name || '').trim().toLowerCase() !== 'inr') sum += p.price;
     });
     return sum;
   }
@@ -1640,6 +1661,7 @@
 
   function refreshPrices() {
     Object.keys(NV_OVERRIDE).forEach(function (k) { const c = document.getElementById('test_' + k); if (!c || !c.checked) { delete NV_OVERRIDE[k]; const h = document.getElementById('price_override_' + k); if (h) h.remove(); } });
+    nvAutoInr();
     nvEnforceRequires();
     const doctorId = currentDoctorId();
     let total = 0;

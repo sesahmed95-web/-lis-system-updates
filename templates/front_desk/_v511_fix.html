@@ -1,0 +1,19 @@
+<style>
+@media screen{ #rbGrid .rb-box>div:first-child{top:var(--v511top,var(--v470top,52px))!important}}
+</style>
+<script>addEventListener('load',function(){
+/* v511: عنوان التحليل يلتصق تحت شريط العمل بالضبط، والعداد ما ينعكس بالعربي */
+var bar=document.getElementById('lisBar'),grid=document.getElementById('rbGrid');if(!bar||!grid)return;
+function scroller(e){for(e=e.parentElement;e&&e!==document.body&&e!==document.documentElement;e=e.parentElement){
+if(/(auto|scroll)/.test(getComputedStyle(e).overflowY)&&e.scrollHeight>e.clientHeight)return e;}return null;}
+function place(){var s=scroller(grid),base=s?s.getBoundingClientRect().top:0,b=bar.getBoundingClientRect(),
+st=parseFloat(getComputedStyle(bar).top)||0;
+var stuck=b.top<=base+st+1;
+grid.style.setProperty('--v511top',Math.max(0,Math.round(stuck?b.bottom-base:st+b.height))+'px');}
+function count(){var w=document.createTreeWalker(bar,NodeFilter.SHOW_TEXT),n;
+while((n=w.nextNode())){if(/✔\s*\d+\s*\/\s*\d+/.test(n.nodeValue)){n.parentElement.dir='ltr';n.parentElement.style.unicodeBidi='isolate';break;}}}
+var q=false;function later(){if(q)return;q=true;requestAnimationFrame(function(){q=false;place();});}
+addEventListener('scroll',later,true);addEventListener('resize',later);
+new MutationObserver(function(){count();later();}).observe(bar,{childList:true,subtree:true,characterData:true});
+count();place();setTimeout(function(){count();place();},1400);
+});</script>

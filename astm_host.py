@@ -209,7 +209,8 @@ def _stale_visit_date(db, order_test_id):
 
 def _patient_for_order_test(db, order_test_id):
     return db.execute(
-        "SELECT p.id AS pid, p.full_name, p.full_name_en, p.gender, p.age, p.age_unit, p.birth_date "
+        "SELECT p.id AS pid, p.full_name, p.full_name_en, p.gender, COALESCE(NULLIF(v.age,''), p.age) AS age, "
+        "COALESCE(NULLIF(v.age_unit,''), p.age_unit) AS age_unit, p.birth_date "
         "FROM order_tests ot JOIN orders o ON o.id = ot.order_id "
         "JOIN visits v ON v.id = o.visit_id JOIN patients p ON p.id = v.patient_id "
         "WHERE ot.id=?", (order_test_id,)
@@ -226,7 +227,7 @@ def _dob_for_astm(pat):
         bd = pat["birth_date"] or ""
     except (KeyError, IndexError):
         bd = ""
-    digits = "".join(ch for ch in str(bd) if ch.isdigit())
+    digits = "".join(str(int(ch)) for ch in str(bd) if ch.isdecimal())   # أرقام إنكليزية فقط
     if len(digits) >= 8:
         return digits[:8]
     try:
@@ -234,6 +235,7 @@ def _dob_for_astm(pat):
     except (TypeError, ValueError, KeyError):
         return ""
     unit = (pat["age_unit"] or "Years").strip().lower()
+    unit = {"سنة": "years", "سنه": "years", "شهر": "months", "اسبوع": "weeks", "أسبوع": "weeks", "يوم": "days"}.get(unit, unit)
     today = datetime.now().date()
     try:
         if unit.startswith("y"):
@@ -330,8 +332,8 @@ def build_query_response(db, specimen_id, analyzer_name=None):
     name = _english_name(pat)
     parts = name.split()
     name_field = (f"{parts[-1]}^{' '.join(parts[:-1])}" if len(parts) > 1 else name)
-    sex = {"male": "M", "female": "F"}.get(((pat["gender"] if pat else "") or "").strip().lower(), "U")
-    pid = str(pat["pid"]) if pat else ""
+    sex = {"male": "M", "female": "F", "ذكر": "M", "انثى": "F", "أنثى": "F"}.get(((pat["gender"] if pat else "") or "").strip().lower(), "U")
+    pid = _registration_no(db, rows[0]["id"]) or (str(pat["pid"]) if pat else "")
 
     def_ids = sorted({r["test_definition_id"] for r in rows})
     codes = []
@@ -375,6 +377,94 @@ def build_query_response(db, specimen_id, analyzer_name=None):
     return [header, p, "|".join(o), "L|1|N"]
 
 
+# ----------------------------------------------------------------------------
+# v499: تنزيل بيانات المريض لقائمة (Worklist) جهاز DxH 500/520 بدون انتظار سؤال منه
+# ----------------------------------------------------------------------------
+def _registration_no(db, order_test_id):
+    row = db.execute(
+        "SELECT v.registration_number AS r FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+        "JOIN visits v ON v.id=o.visit_id WHERE ot.id=?", (order_test_id,)).fetchone()
+    return str(row["r"]) if row and row["r"] not in (None, "") else ""
+
+
+def _analyzer_delims(db):
+    """فواصل الجهاز (تكرار، مكوّن، هروب) كما أعلنها بآخر رسالة منه. الافتراضي لأجهزة DxH: \\!~"""
+    for row in db.execute(
+            "SELECT raw_message FROM host_interface_log WHERE direction='IN' "
+            "AND raw_message LIKE 'H|%' ORDER BY id DESC LIMIT 20").fetchall():
+        d = (row["raw_message"] or "")[2:5]
+        if len(d) == 3 and "|" not in d and not any(c.isalnum() or c.isspace() for c in d):
+            return d
+    return "\\!~"
+
+
+def build_download_message(db, order_test_id, delims):
+    comp = delims[1]
+    pat = _patient_for_order_test(db, order_test_id)
+    sid = _registration_no(db, order_test_id)
+    if not pat or not sid:
+        return None
+    parts = [p.replace(comp, " ").replace("~", " ") for p in _english_name(pat).split()]
+    if not parts:
+        return None
+    name = parts[0] if len(parts) == 1 else parts[-1] + comp + " ".join(parts[:-1])
+    sex = {"male": "M", "female": "F", "ذكر": "M", "انثى": "F", "أنثى": "F"}.get((pat["gender"] or "").strip().lower(), "U")
+    ts = datetime.now().strftime("%Y%m%d%H%M%S")
+    header = "H|" + delims + "|||LIS|||||||P|LIS2-A|" + ts
+    patient = f"P|1||{sid}||{name}||{_dob_for_astm(pat)}|{sex}"
+    o = [""] * 26
+    o[0], o[1], o[2], o[4], o[5], o[11], o[25] = (
+        "O", "1", sid, comp * 3 + (ORDER_CODE_FOR_CBC or "CD"), "R", "A", "O")
+    return [header, patient, "|".join(o), "L|1|N"]
+
+
+def _pending_downloads(db):
+    """تحاليل CBC لزيارات اليوم التي ما إلها نتيجة بعد."""
+    return db.execute(
+        "SELECT ot.id FROM order_tests ot JOIN orders o ON o.id=ot.order_id "
+        "JOIN visits v ON v.id=o.visit_id JOIN test_definitions td ON td.id=ot.test_definition_id "
+        "WHERE substr(v.created_at,1,10)=" + _today_sql() + " "
+        "AND lower(coalesce(td.name,'')||' '||coalesce(td.short_name,'')) LIKE '%cbc%' "
+        "AND coalesce(ot.status,'') NOT IN ('Rejected','Completed','Cancelled') "
+        "AND NOT EXISTS (SELECT 1 FROM results r WHERE r.order_test_id=ot.id) "
+        "ORDER BY ot.id").fetchall()
+
+
+def _push_pending_orders(conn, addr):
+    """يرسل طلباً واحداً جديداً (أو تغيّرت بياناته) بكل مرة، حتى يبقى الاستقبال أولاً."""
+    db = get_db()
+    try:
+        if get_setting(db, "host_push_orders", "1") != "1":
+            return
+        target = (get_setting(db, "host_push_ip", "192.168.1.104") or "").strip()
+        if not addr or addr[0] != target:
+            return
+        db.execute("CREATE TABLE IF NOT EXISTS host_order_sent "
+                   "(order_test_id INTEGER PRIMARY KEY, signature TEXT, sent_at TEXT)")
+        db.commit()
+        delims = _analyzer_delims(db)
+        for row in _pending_downloads(db):
+            msg = build_download_message(db, row["id"], delims)
+            if not msg:
+                continue
+            signature = msg[1] + msg[2]
+            old = db.execute("SELECT signature FROM host_order_sent WHERE order_test_id=?", (row["id"],)).fetchone()
+            if old and old["signature"] == signature:
+                continue
+            ok = _send_astm_message(conn, msg)
+            log_message("OUT", " | ".join(msg), "Sent" if ok else "Error",
+                        "Order download" + ("" if ok else " (no ACK from analyzer)"))
+            if ok:
+                db.execute("INSERT OR REPLACE INTO host_order_sent VALUES (?,?,?)",
+                           (row["id"], signature, datetime.now().isoformat(timespec="seconds")))
+                db.commit()
+            else:
+                time.sleep(10)
+            return
+    finally:
+        db.close()
+
+
 def _extract_query_ids(records):
     ids = []
     for rec in records:
@@ -393,7 +483,7 @@ def _read_ack(conn, timeout=5.0):
             b = conn.recv(1)
             if not b:
                 return None
-            if b[0] in (ACK, NAK):
+            if b[0] in (ACK, NAK, ENQ):
                 return b[0]
     except socket.timeout:
         return None
@@ -596,13 +686,27 @@ def _analyzer_name_for(records, addr, db):
 
 
 def _handle_connection(conn, addr):
-    conn.settimeout(30)
+    conn.settimeout(3)
+    log_message("SYSTEM", "", "Connected", f"Analyzer connected from {addr[0] if addr else '?'}")
     buffer = b""
     frames_text = []
     got_enq = False
     try:
-        while True:
-            data = conn.recv(4096)
+        while not _stop_flag.is_set():
+            try:
+                conn.settimeout(3)
+                data = conn.recv(4096)
+            except socket.timeout:
+                if not buffer and not frames_text and not got_enq:
+                    try:
+                        _push_pending_orders(conn, addr)
+                    except (ConnectionError, OSError):
+                        raise
+                    except Exception as e:
+                        log_message("OUT", "", "Error", f"Order download failed: {e}")
+                else:
+                    got_enq = False
+                continue
             if not data:
                 break
             buffer += data
@@ -677,6 +781,7 @@ def _handle_connection(conn, addr):
     except (ConnectionResetError, OSError):
         pass
     finally:
+        log_message("SYSTEM", "", "Disconnected", f"Analyzer disconnected {addr[0] if addr else '?'}")
         conn.close()
 
 

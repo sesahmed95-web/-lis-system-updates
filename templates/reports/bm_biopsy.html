@@ -96,4 +96,5 @@
   f(); window.addEventListener('beforeprint',f); document.addEventListener('input',f); document.addEventListener('focusout',function(){ setTimeout(f,50); });
 })();
 </script>
+{% set skin_kind = 'bmb' %}{% include 'reports/partials/skins.html' %}
 {% endblock %}

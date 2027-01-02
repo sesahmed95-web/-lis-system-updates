@@ -202,6 +202,10 @@ COMMON_NAME_TRANSLITERATIONS = {
 }
 
 
+from name_en_dict import NAMES as _V499_NAMES, join_compounds as _v499_join
+COMMON_NAME_TRANSLITERATIONS.update(_V499_NAMES)
+
+
 def get_name_translit_overrides(db):
     """تصحيحات ترجمة أسماء يضيفها المختبر بنفسه من الإعدادات (سطر لكل اسم
     بصيغة "عربي=إنكليزي") — تأخذ أولوية حتى فوق القاموس الجاهز أعلاه،
@@ -287,7 +291,7 @@ def transliterate_arabic_name(name, db=None):
         t_ = _lookup(w)
         return t_ if t_ else _translit_word_fallback(w.replace("ى", "ي") if len(w) > 1 else w).capitalize()
 
-    words = [w for w in name.strip().split(" ") if w]
+    words = [w for w in _v499_join(name).split(" ") if w]
     words_out = []
     i = 0
     while i < len(words):
@@ -3519,14 +3523,14 @@ def lis_selfcheck():
                    "complete": (not miss and not diff)}
     except Exception as e:
         release = {"manifest": "ERROR " + str(e)[:80]}
-    return jsonify(version="v496", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
+    return jsonify(version="v514", files=out, markers=mk, routes=routes, release=release, frozen=bool(getattr(sys, "frozen", False)),
                    hint="أي MISSING أو false أو release.complete=false = التحديث ما وصل كامل لهذا الجهاز")
 
 
 @app.route("/lis-version")
 def lis_version_probe():
     """v188: يثبت أي نسخة/أي مجلد يعمل فعلاً (افتح http://127.0.0.1:9090/lis-version)."""
-    return jsonify(version="v496", app_file=os.path.abspath(__file__), has_camera_js=True)
+    return jsonify(version="v514", app_file=os.path.abspath(__file__), has_camera_js=True)
 
 
 @app.route("/front-desk/visits/<int:visit_id>/print/full-report")
@@ -3743,11 +3747,12 @@ def new_visit():
                 if pid_list:
                     placeholders = ",".join("?" * len(pid_list))
                     prows = db.execute(
-                        f"SELECT id, price FROM test_parameters WHERE id IN ({placeholders}) AND test_definition_id=?",
+                        f"SELECT id, price, name FROM test_parameters WHERE id IN ({placeholders}) AND test_definition_id=?",
                         (*pid_list, tid),
                     ).fetchall()
                     if prows:
-                        price = sum((r["price"] or 0) for r in prows)
+                        price = sum((r["price"] or 0) for r in prows
+                                    if str(r["name"] or "").strip().lower() != "inr")   # v500
                         selected_param_ids = ",".join(str(r["id"]) for r in prows)
                     else:
                         price = get_test_price(db, tid, referring_doctor_id, referral_center_id)
@@ -3756,6 +3761,8 @@ def new_visit():
             else:
                 price = get_test_price(db, tid, referring_doctor_id, referral_center_id)
             price = lis_bm.price(db, tid, test_ids, request.form, referral_center_id, price)
+            if str(test["code"] or "").upper() == "G_INR":      # v500: INR محسوب بلا سعر
+                price = 0
             # v85: سعر معدَّل يدويًا لهذه الزيارة فقط (يُكتب من قائمة الطلبات بشاشة "زيارة جديدة")
             _ov_raw = (request.form.get(f"price_override_{tid}") or "").strip().replace(",", "")
             if _ov_raw:
@@ -24912,6 +24919,8 @@ def _v412_curves_html(ot):
         if ot["id"] in shown:
             return ""
         db = get_db()
+        if _v500_curves_hidden(db, ot["id"]):
+            return ""
         row = db.execute("SELECT c.data d FROM cbc_curves c JOIN order_tests t ON t.id=c.order_test_id "
                          "JOIN test_definitions td ON td.id=t.test_definition_id WHERE t.id=? AND td.code='CBC'", (ot["id"],)).fetchone()
         if row:
@@ -24923,7 +24932,74 @@ def _v412_curves_html(ot):
     return ""
 
 
+# ---------- v501: أشكال إضافية لتقارير BF/BMA/BMB ----------
+def _v501_report_skin(kind):
+    try:
+        i, c = get_setting(get_db(), "report_skin_" + kind, "base|#1f4e79").split("|")
+    except Exception:
+        i, c = "base", "#1f4e79"
+    return {"id": i, "color": c}
+
+
+app.jinja_env.globals["report_skin"] = _v501_report_skin
+
+
+def _v503_cbc_mode():
+    try:
+        return get_setting(get_db(), "report_bf_cbc", "show")
+    except Exception:
+        return "show"
+
+
+app.jinja_env.globals["report_cbc_mode"] = _v503_cbc_mode
+
+
+@app.route("/api/report-skin", methods=["POST"])
+@login_required
+def v501_report_skin_save():
+    d = request.get_json(silent=True) or {}
+    kind, sid = str(d.get("kind")), str(d.get("id"))
+    if kind not in ("bf", "bma", "bmb") or sid not in ("base", "bars", "side", "lines", "nolines") or (sid == "nolines" and kind != "bf"):
+        return jsonify(ok=False), 400
+    color = str(d.get("color") or _v501_report_skin(kind)["color"])
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        return jsonify(ok=False), 400
+    db = get_db()
+    set_setting(db, "report_skin_" + kind, sid + "|" + color)
+    if kind == "bf" and d.get("cbc") in ("show", "blank", "hide"):
+        set_setting(db, "report_bf_cbc", d["cbc"])
+    db.commit()
+    return jsonify(ok=True)
+
+
 app.jinja_env.globals["cbc_curves"] = _v412_curves_html
+
+
+def _v500_curves_hidden(db, order_test_id):
+    db.execute("CREATE TABLE IF NOT EXISTS cbc_curves_hidden (order_test_id INTEGER PRIMARY KEY)")
+    return db.execute("SELECT 1 FROM cbc_curves_hidden WHERE order_test_id=?", (order_test_id,)).fetchone() is not None
+
+
+@app.route("/api/cbc-curves/<int:order_test_id>/visibility", methods=["POST"])
+@login_required
+def v500_curves_visibility(order_test_id):
+    db = get_db()
+    _v500_curves_hidden(db, order_test_id)
+    if (request.get_json(silent=True) or {}).get("hidden"):
+        db.execute("INSERT OR IGNORE INTO cbc_curves_hidden VALUES (?)", (order_test_id,))
+    else:
+        db.execute("DELETE FROM cbc_curves_hidden WHERE order_test_id=?", (order_test_id,))
+    db.commit()
+    return jsonify(ok=True)
+
+
+_V500_CURVES_TOGGLE = """<div id="v500box" style="direction:rtl;font:15px Tahoma;padding:12px"></div>
+<script>(function(){var rows=__ROWS__,box=document.getElementById('v500box');
+rows.forEach(function(r){var l=document.createElement('label'),c=document.createElement('input');
+c.type='checkbox';c.checked=!r.hidden;l.style.display='block';
+c.onchange=function(){fetch('/api/cbc-curves/'+r.id+'/visibility',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({hidden:!c.checked})}).then(function(x){if(!x.ok)throw 0;}).catch(function(){c.checked=!c.checked;alert('تعذّر الحفظ');});};
+l.appendChild(c);l.appendChild(document.createTextNode(' إظهار منحنيات '+r.name+' بالتقرير'));box.appendChild(l);});})();</script>"""
 
 
 def _v415_cbc_head(key, default):
@@ -24996,7 +25072,12 @@ def v412_curves_page(visit_id):
                       "JOIN test_definitions td ON td.id=t.test_definition_id LEFT JOIN cbc_curves c ON c.order_test_id=t.id "
                       "WHERE o.visit_id=? AND td.code='CBC'", (visit_id,)).fetchall()
     data = json.dumps([dict(r) for r in rows]).replace("<", "\\u003c")
-    return Response(_V412_CURVES_PAGE.replace("__DATA__", data), mimetype="text/html")
+    flags = json.dumps([{"id": r["id"], "name": r["name"], "hidden": _v500_curves_hidden(db, r["id"])}
+                        for r in rows]).replace("<", "\\u003c")
+    page = _V412_CURVES_PAGE.replace("__DATA__", data)
+    box = _V500_CURVES_TOGGLE.replace("__ROWS__", flags)
+    page = page.replace("</body>", box + "</body>", 1) if "</body>" in page else page + box
+    return Response(page, mimetype="text/html")
 
 
 @app.route("/abbr-dictionary")
@@ -25022,14 +25103,17 @@ def _v309_coag_id(db):
 
 
 def _v309_trigger_sql():
-    whens = " ".join("WHEN '%s' THEN '%s'" % (k, v) for k, v in _V309_COAG_MAP.items())
+    # v500: PT وحده بلا INR؛ INR ينضاف فقط إذا طُلب G_INR (الدمج يجمعهم بصف واحد)
+    new_map = dict(_V309_COAG_MAP, G_PT="pt,pt control")
+    whens = " ".join("WHEN '%s' THEN '%s'" % (k, v) for k, v in new_map.items())
     codes = ",".join("'%s'" % k for k in _V309_COAG_MAP)
     coag = "(SELECT test_definition_id FROM test_parameters WHERE lower(name)='pt control' ORDER BY id LIMIT 1)"
     sel = ("(SELECT group_concat(tp.id) FROM test_parameters tp WHERE tp.test_definition_id=%s AND instr(',' || "
            "(CASE (SELECT code FROM test_definitions WHERE id=NEW.test_definition_id) %s END) || ',', ',' || lower(tp.name) || ',')>0)" % (coag, whens))
     return ("CREATE TRIGGER trg_v309_coag_redirect AFTER INSERT ON order_tests "
             "WHEN (SELECT code FROM test_definitions WHERE id=NEW.test_definition_id) IN (%s) AND %s IS NOT NULL AND %s IS NOT NULL "
-            "BEGIN UPDATE order_tests SET selected_param_ids=%s, test_definition_id=%s WHERE id=NEW.id; END" % (codes, coag, sel, sel, coag))
+            "BEGIN UPDATE order_tests SET price=CASE WHEN (SELECT code FROM test_definitions WHERE id=NEW.test_definition_id)='G_INR' "
+            "THEN 0 ELSE price END, selected_param_ids=%s, test_definition_id=%s WHERE id=NEW.id; END" % (codes, coag, sel, sel, coag))
 
 
 def _v309_migrate_coag_orders(db):
@@ -26752,6 +26836,12 @@ def _v487_default_password_warning(resp):
         app.logger.exception("v487 password warning")
     return resp
 
+
+try:   # v514: تسجيل مؤقت لبطء صفحة النتائج
+    import lis_slowlog
+    lis_slowlog.register(app)
+except Exception:
+    app.logger.exception("slowlog")
 
 if __name__ == "__main__":
     _startup_mark("انتهى تحميل كل الوحدات، بدء init_db")
